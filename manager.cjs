@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.join(process.env.LOCALAPPDATA||__dirname,'Sweep','Controller')
 const home=path.join(root,'current'),previous=path.join(root,'previous'),stage=path.join(root,'staging')
 const named='\\\\.\\pipe\\SweepController-'+crypto.createHash('sha256').update(root).digest('hex').slice(0,20)
-const files=['index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
+const files=['readings.cjs','index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex')
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
 const save=(f,v)=>{fs.writeFileSync(f+'.tmp',JSON.stringify(v));moveWithRetry(f+'.tmp',f)}
@@ -208,7 +208,7 @@ async function main(op){
   if(answer!=='YES')return
   await signal('stop');links(true)
   for(const f of ['yeedi.dpapi','yeedi.dpapi.tmp'])fs.rmSync(path.join(root,'..',f),{force:true})
-  for(const f of ['current','previous','staging','offline','personal-plan.dpapi','priority.dpapi','priority.dpapi.tmp','favorite.dpapi','favorite.dpapi.tmp','recent-route.dpapi','recent-route.dpapi.tmp','monitor-history.json','monitor-history.json.tmp','baseline.json','manager.cjs','publisher.txt'])fs.rmSync(path.join(root,f),{recursive:true,force:true})
+  for(const f of ['current','previous','staging','offline','outlines.dpapi','outlines.dpapi.tmp','personal-plan.dpapi','priority.dpapi','priority.dpapi.tmp','favorite.dpapi','favorite.dpapi.tmp','recent-route.dpapi','recent-route.dpapi.tmp','monitor-history.json','monitor-history.json.tmp','baseline.json','manager.cjs','publisher.txt'])fs.rmSync(path.join(root,f),{recursive:true,force:true})
  }else if(!await signal(op))manage(op==='open')
 }
 if(require.main===module)main(process.argv[2]).catch(e=>{console.error(e.message);process.exitCode=1})

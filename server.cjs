@@ -5,12 +5,15 @@ try{os.networkInterfaces()}catch{os.networkInterfaces=()=>({})}
 const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypto')
 const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/library/command')
 const {checks,charging,project}=require('./sensors.cjs')
+const {probe,job}=require('./readings.cjs')
+const inspectOnly=process.argv.includes('--inspect-robot')
 const planner=require('./planner.cjs')
 const cubeClasses=new Set(['6r6dbt','delg6a'])
-const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDrying',{act:'start'}],'Stop drying':['setAirDrying',{act:'stop'}]}
+const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDring',{act:'start'}],'Stop drying':['setAirDring',{act:'stop'}]}
 Object.assign(actions,{Once:['setCleanCount',{count:1}],Twice:['setCleanCount',{count:2}],Quick:['setAdvancedMode',{enable:0}],Full:['setAdvancedMode',{enable:1}],'Vacuum':['setWorkMode',{mode:1}],'Vac + mop':['setWorkMode',{mode:0}],Quiet:['setSpeed',{speed:1000}],Normal:['setSpeed',{speed:0}],Max:['setSpeed',{speed:1}],Low:['setWaterInfo',{amount:0}],Mid:['setWaterInfo',{amount:1}],High:['setWaterInfo',{amount:2}]})
 const fail=message=>{throw Object.assign(new Error(),{userMessage:message})}
 async function request(bot,name,data={},signal){
+ if(inspectOnly&&!name.startsWith('get'))fail('Read-only session. Robot commands are disabled.')
  const session=bot.ecovacs, command=new Cmd(name,structuredClone(data))
  const params=Cmd.getRequestObject(session,command)
  const url=Cmd.getRequestUrl(session,command,params)
@@ -82,7 +85,7 @@ async function accessAudit(send,map){
  return {...out,at:Date.now()}
 }
 const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
-function controller(vault=require('./vault.cjs'),storage){
+function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
  const status=async()=>{
@@ -90,12 +93,12 @@ function controller(vault=require('./vault.cjs'),storage){
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
-  lastState=['pause','paused'].includes(c.value?.cleanState?.motionState)?'paused':c.value?.state??c.value?.status;lastDock=charging(d.value);lastBattery=Number(battery)
-  return {battery:Number(battery),clean:lastState,dock:charging(d.value),monitor:lastCheck}
+  lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
+  return {battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()
-  if(remember){try{vault.save(api.getAccountSession());saved=true}catch{saved=false}}
+  if(remember&&!readOnly){try{vault.save(api.getAccountSession());saved=true}catch{saved=false}}
   return {saved,warning:remember&&!saved?'Windows could not save this session. You can still use Sweep until you close it.':'',devices:devices.map((d,index)=>({index,name:d.nick||d.name||d.model||'Robot',model:d.class,allowed:cubeClasses.has(d.class)}))}
  }
  async function check(){
@@ -122,6 +125,24 @@ function controller(vault=require('./vault.cjs'),storage){
    const rooms=map.rooms
    const plan={}
    const signature=crypto.createHash('sha256').update(JSON.stringify([bot.ecovacs.vacuum.did,map.mid,rooms.map(r=>[r.id,r.x,r.y])])).digest('hex')
+   // A saved drawing is display-only. Never use it to reconstruct live room IDs.
+   if(!readOnly){
+    const floorKey=crypto.createHash('sha256').update(JSON.stringify([signature,rooms])).digest('hex')
+    try{
+     if(map.outlines){
+      const target=path.join(dir,'outlines.dpapi')
+      const record={floorKey,at:Date.now(),rings:map.outlines.map(r=>[r.id,...r.points.map(p=>p.join(','))].join(';'))}
+      fs.writeFileSync(target+'.tmp',vault.crypt(Buffer.from(JSON.stringify(record)),false))
+      fs.renameSync(target+'.tmp',target)
+     }else{
+      const previous=privateFile('outlines')
+      if(previous?.floorKey===floorKey&&Number.isSafeInteger(previous.at)&&previous.at<=Date.now()){
+       const rings=require('./readings.cjs').outlines({'2':previous.rings},rooms,planner.unpack)
+       if(rings){map.outlines=rings;map.cachedAt=previous.at}
+      }
+     }
+    }catch{} // Storage problems must not prevent a live room read.
+   }
    const saved=privateFile('priority')
    const route=privateFile('favorite')
    activePlan={signature,mid:map.mid,ids:rooms.map(r=>r.id)}
@@ -174,6 +195,7 @@ function controller(vault=require('./vault.cjs'),storage){
  }
  let epoch=0
  const handle=async q=>{
+  if(readOnly&&!['restore','login','logout','verify','select','read','rooms','mapProbe','sensors','settings','position','audit','optimize','replay','job'].includes(q.op))fail('Read-only session. Robot commands are disabled.')
   if(interrupt(q)){
    if(!bot)fail('Select your robot first.')
    epoch++
@@ -207,7 +229,7 @@ function controller(vault=require('./vault.cjs'),storage){
    fs.renameSync(file+'.tmp',file)
    return {ok:true}
   }
-  if(q.op==='logout'){trail=null;stats=null;activePlan=null;lastCheck=null;bot=api=null;devices=[];verified=0;remember=saved=false;try{vault.clear()}catch{fail('Could not delete the Windows session. Remove yeedi.dpapi from the Sweep folder in LocalAppData.')}return {}}
+  if(q.op==='logout'){trail=null;stats=null;activePlan=null;lastCheck=null;bot=api=null;devices=[];verified=0;remember=saved=false;try{if(!readOnly)vault.clear()}catch{fail('Could not delete the Windows session. Remove yeedi.dpapi from the Sweep folder in LocalAppData.')}return {}}
   if(q.op==='restore'){
    if(api&&devices.length)return list()
    try{
@@ -215,34 +237,52 @@ function controller(vault=require('./vault.cjs'),storage){
     if(!session)return {login:true}
     api=new API(id,session.country,'','yeedi.com')
     await api.restoreAccountSession(session)
-    remember=true;return await list()
+    remember=!readOnly;return await list()
    }catch{if(!bot){api=null;devices=[]}fail('Could not resume your session. Retry or sign in again.')}
   }
   if(q.op==='login'){
-   lastCheck=null;bot=null;devices=[];verified=0;remember=q.remember===true;saved=false
+   lastCheck=null;bot=null;devices=[];verified=0;remember=!readOnly&&q.remember===true;saved=false
    if(!/^[a-z]{2}$/.test(q.country)||!q.email||!q.password)fail('Enter your account region, email and password.')
    api=new API(id,q.country,'','yeedi.com')
    try{await api.connect(q.email,q.password)}
-   catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}fail('Yeedi sign-in failed. Check the region and account, or try again later.')}
+   catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}const code=/^\d{4}$/.test(String(e.code))?' ('+e.code+')':''
+    fail('Yeedi sign-in failed'+code+'. '+(e.code==='0005'?'Check client compatibility before trying again.':'Check your account and region.'))}
   }else if(q.op==='verify'&&api){await api.verifyDevice(q.code)}
   else if(q.op==='select'){
    if(!Number.isInteger(q.index)||q.index<0)fail('Choose a listed Cube.')
    activePlan=null;trail=null;stats=null;statsAt=0;const d=devices[q.index]
    if(!d||!cubeClasses.has(d.class))fail('This device class has not been verified as a Cube.')
    if(bot?.ecovacs?.did!==d.did)lastCheck=null;bot=api.getDeviceObj(d,{rejectUnauthorized:true});verified=0
+  }else if(q.op==='mapProbe'){
+   await check()
+   const read=(n,d)=>request(bot,n,d,AbortSignal.timeout(4500))
+   let mid,roomId
+   try{
+    const current=await planner.activeMap(read)
+    mid=String(current.mid)
+    const map=await planner.rooms(read)
+    if(map.mid===mid)roomId=map.rooms[0]?.id
+    else mid=undefined
+   }catch{}
+   return {rows:await probe(read,mid,roomId)}
+  }else if(q.op==='job'){
+   if(!bot)fail('Select your robot first.')
+   const signal=AbortSignal.timeout(2000)
+   const [clean,faults]=await Promise.allSettled(['getCleanInfo_V2','getError'].map(n=>request(bot,n,{},signal)))
+   return {...job(clean.value),faults:project('Faults',faults.value).code}
   }else if(['rooms','audit','optimize','roomStart','profile'].includes(q.op)){
    await check()
    const deadline=q.op==='rooms'?AbortSignal.timeout(8000):undefined
    const send=(n,d)=>request(bot,n,d,deadline)
    if(q.op==='profile')return planner.apply(send,q.profile)
-   const map=await planner.rooms(send).catch(e=>{if(deadline?.aborted)fail('Room lookup timed out. Retry when the Cube is docked.');throw e})
-   if(q.op==='rooms')return {...map,plan:reference(map)}
+   const map=await planner.rooms(send,q.op==='rooms').catch(e=>{if(deadline?.aborted)fail('Room lookup timed out. Retry when the Cube is docked.');throw e})
+   if(q.op==='rooms'){const plan=reference(map);return {...map,plan}}
    if(map.mid!==q.mid||q.signature!==JSON.stringify(map.rooms))fail('Map changed. Load rooms again.')
    if(q.op==='audit')return accessAudit(send,map)
    if(!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||new Set(q.ids).size!==q.ids.length||q.ids.some(id=>!map.rooms.some(r=>r.id===id)))fail('Select 1–12 rooms from the current map.')
    if(q.op==='optimize')return planner.optimize(map.rooms,q.ids,q.base,q.focus)
    const state=await send('getCleanInfo_V2')
-   if((state.state??state.status)!=='idle')fail('Wait for the robot to become idle.')
+   if(job(state).state!=='idle')fail('Wait for the robot to become idle.')
    stillCurrent()
    await send('clean_V2',{act:'start',content:{type:'spotArea',value:q.ids.join(',')}})
    return {ack:true}
@@ -274,13 +314,13 @@ function controller(vault=require('./vault.cjs'),storage){
    if(['Wash','Dry','Empty'].includes(q.action)&&charging(await request(bot,'getChargeState'))!=='charging')fail('Dock the robot before using the station.')
    if(!['Pause','Resume','Stop','Dock','Empty','Wash','Dry','Stop drying'].includes(q.action)){
     const status=await request(bot,'getCleanInfo_V2')
-    if((status.state??status.status)!=='idle')fail('Refresh and wait until the robot is idle.')
+    if(job(status).state!=='idle')fail('Refresh and wait until the robot is idle.')
    }
    stillCurrent()
    await request(bot,...actions[q.action]);return {ack:true}
   }else if(!['read','position','replay','observation'].includes(q.op))fail('Invalid request.')
   if(['login','verify'].includes(q.op)){
-   vault.clear()
+   if(!readOnly)vault.clear()
    return list()
   }
   if(q.op==='replay'||q.op==='observation'){
@@ -361,7 +401,7 @@ if(require.main===module){
   if(req.method==='GET'&&req.url==='/'+secret)return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(fs.readFileSync(__dirname+'/index.html'))
   if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<title>Sweep</title><main style="max-width:28rem;margin:12vh auto;padding:24px;font:18px/1.5 system-ui"><h1>Sweep</h1>Open the full private browser link printed in your current Start.cmd window, including everything after the port. If the window is closed, run Start.cmd again.</main>')
   if(req.method==='GET'&&req.url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(fs.readFileSync(__dirname+'/style.css'))
-  if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
+  if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;window.sweepReadOnly='+inspectOnly+';\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
   if(req.headers['x-sweep-session']!==secret||req.method!=='POST'||req.url!=='/api'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return res.writeHead(403).end()
   res.setHeader('Content-Type','application/json')
   

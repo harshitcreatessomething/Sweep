@@ -22,6 +22,7 @@ const checks={
  'Mop drying':['getAirDring','status'], // Protocol spelling
  'Drying duration':['getDryingDuration','duration'],
  'Lifetime':['getTotalStats','area time count'],
+ Consumables:['getLifeSpan','',[]],
  Trace:['getMapTrace_V2','index serial',{type:'0'}]
 }
 function charging(data){
@@ -31,6 +32,7 @@ function charging(data){
  return data?.state??data?.status
 }
 function project(key,data){
+ if(key==='Consumables')return require('./readings.cjs').parts(data)
  const out={}
  if(key==='Position'){
   const dock=Array.isArray(data?.chargePos)?data.chargePos.length===1?data.chargePos[0]:null:data?.chargePos

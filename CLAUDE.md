@@ -15,4 +15,8 @@ Target Yeedi Cube Pro S1, black variant. Model classes delg6a and 6r6dbt are acc
 
 Run `node --test map-test.cjs` and `node ui-test.cjs`. The synthetic regressions are mandatory. Stop and Pause can interrupt foreground reads and background monitoring for the selected session. Keep Dock behind verification. An interrupt invalidates pending movement checks. A cloud acknowledgement does not establish that the physical robot has stopped.
 
-The client is pinned to 1.0.0-alpha.26. It performs the Yeedi password conversion internally. The mock in test.cjs exercises the real client conversion with synthetic input and replaces the outbound methods. Keep map-mock.cjs test-only. Next, verify Windows startup and account restoration with the owner, then compare the 22 read-only checks against the device. Never post those private responses.
+The client is pinned to 1.0.0-alpha.26. It performs the Yeedi password conversion internally. The mock in test.cjs exercises the real client conversion with synthetic input and replaces the outbound methods. Keep map-mock.cjs test-only. Next, verify Windows startup and account restoration with the owner, then compare the 23 read-only checks against the device. Never post those private responses.
+
+## Read-only Cube checks
+
+Run npm ci --ignore-scripts, npm test, then npm run inspect-robot. Verify the Read only label before entering account details. Check saved session restoration before trying a single fresh login. Do not retry 0005 or change the advertised version without separate verification. Report only sanitized field sizes and availability. No physical actions, map edits, resets or station tests. Check the affected PC's local results privately. MQTT push-only delivery remains unverified. Never disable TLS validation.

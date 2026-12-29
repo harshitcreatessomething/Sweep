@@ -40,6 +40,18 @@ npm start
 
 Open the **full private link** printed in the terminal. Leave that window open while using Sweep. Press **Ctrl+C** to shut it down.
 
+### Inspect a Cube without moving it
+
+From the source folder, after installing dependencies and running the tests, use **`npm run inspect-robot`** instead of `npm start`. Use only the link from this terminal. Close any normal control tabs first. Check for **Read only** next to **Refresh status**.
+
+This server rejects all robot commands, including Stop, Pause and Dock. It can read a saved session without replacing it. **Account → Test fresh sign-in** tries a new login without deleting the saved one. A numerical error code helps distinguish a rejected login from an empty map.
+
+1. **Report → Check connection** reads battery, map status and rooms.
+2. **Check map data** displays recognized field names and sizes for the active map, tile index and one verified room. Missing targets are skipped. This check never displays the response contents.
+3. **Run checks** includes remaining brush, filter and mop life when available. Sweep offers no part resets.
+
+A map can load without a screenshot if Yeedi supplies closed room outlines for every room. Incomplete data falls back to room connections. The installed version can reuse encrypted outlines for a matching robot and layout, labeled **Saved outlines**. The inspection server skips that cache. Sweep still needs Yeedi for live readings.
+
 ### Your first connection
 
 Check the robot name and battery. Open **Report → Check connection** while the Cube is docked. This reads status without starting a cleaning job.
@@ -51,7 +63,9 @@ Sweep accepts device classes `6r6dbt` and `delg6a`. The underlying library infer
 | **Clean** | Review suction, water level, passes and cleaning mode. Use whole-floor controls even when rooms are unavailable. |
 | **Rooms** | Choose up to 12 rooms, set the dock room and compare the estimated number of doorway crossings, including the return trip. |
 | **Station** | Request dustbin emptying, mop washing or drying when supported. |
-| **Report** | Run 22 read-only checks, including faults, position, charging, dock settings and lifetime cleaning totals. Some fields may be unavailable. |
+| **Report** | Run 23 read-only checks, including faults, position, charging, dock settings and lifetime cleaning totals. Some fields may be unavailable. |
+
+After a normal start request, Sweep watches the reported state for about 25 seconds and warns if reported room IDs differ. A cloud acknowledgement alone cannot verify physical movement. A paused job on the dock has separate **Resume** and **End job** controls.
 
 **How the map works** · The live view shows how rooms connect. Sweep checks the floor and room list again before sending a room job. The Cube chooses its own path inside each room. Position samples cannot prove that every spot was cleaned. Sweep leaves firmware, safety sensors and saved Yeedi maps intact.
 

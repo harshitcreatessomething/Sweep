@@ -1,10 +1,11 @@
 'use strict'
+const {outlines,job}=require('./readings.cjs')
 const {decompress}=require('lzma')
 const reject=message=>{throw Object.assign(new Error(message),{userMessage:message})}
 function unpack(value){
  if(Array.isArray(value))return value
  if(typeof value!=='string'||value.length>200000)reject('No complete room list. The robot may deliver rooms through a separate stream.')
- if(value.trim().startsWith('[')){try{return JSON.parse(value)}catch{reject('Room data was cut off. Reload the map.')}}
+ if(/^[{[]/.test(value.trim())){try{return JSON.parse(value)}catch{reject('Room data was cut off. Reload the map.')}}
  const b=Buffer.from(value,'base64')
  if(b.length>=4&&b.readUInt32LE(0)===0xfd2fb528){
   try{return JSON.parse(require('node:zlib').zstdDecompressSync(b,{maxOutputLength:1000000}).toString())}
@@ -19,10 +20,11 @@ function unpack(value){
  }
  reject('Room data could not be decoded. No map changes made.')
 }
-async function rooms(read){
+async function activeMap(read){
  const map={...await read('getMapInfo_V2',{type:'0'}).catch(()=>({}))}
  const valid=m=>['number','string'].includes(typeof m)&&/^[a-zA-Z0-9_-]{1,64}$/.test(String(m))&&String(m)!=='0'
  if(!valid(map.mid)||(map.using!=null&&Number(map.using)!==1)){
+  delete map.info
   const cached=await read('getCachedMapInfo').catch(()=>({}))
   const active=Object.values(cached?.info||{}).filter(m=>m&&Number(m.using)===1&&valid(m.mid))
   const current=[...new Map(active.map(m=>[String(m.mid),m])).values()]
@@ -34,6 +36,10 @@ async function rooms(read){
    map.mid=pos.mid
   }
  }
+ return map
+}
+async function rooms(read,preview=false){
+ const map=await activeMap(read)
  let data=await read('getMapSet_V2',{mid:map.mid,type:'ar'})
  // Assemble only complete batches delivered together. Never mix independent requests.
  if(Array.isArray(data)||Array.isArray(data?.packets)){
@@ -70,7 +76,27 @@ async function rooms(read){
  }
  const known=new Set(result.map(r=>r.id))
  for(const r of result)r.links=[...new Set(r.links.filter(id=>known.has(id)&&id!==r.id))].sort()
- return {mid:String(map.mid),rooms:result}
+ const response={mid:String(map.mid),rooms:result}
+ if(preview){
+  let info=map.info
+  if(!info){
+   try{
+    const detail=await read('getMapInfo_V2',{mid:String(map.mid),type:'0'})
+    if(String(detail?.mid)===String(map.mid)&&(detail.using==null||Number(detail.using)===1))info=detail.info
+   }catch{} // A missing outline should not hide a verified list.
+  }
+  const rings=outlines(info,result,unpack)
+  if(rings)response.outlines=rings
+  const settings={}
+  for(const a of list){
+   if(typeof a[7]==='string'&&/^[12]-(0|1|1000)-[012]$/.test(a[7])){
+    const [passes,speed,water]=a[7].split('-').map(Number)
+    settings[String(a[0])]={passes,speed,water}
+   }
+  }
+  if(Object.keys(settings).length)response.roomSettings=settings
+ }
+ return response
 }
 // Minimum doorway crossings, including the return to the chosen base room.
 function optimize(rooms,ids,base,focus=[]){
@@ -116,7 +142,7 @@ const profiles={
 async function apply(send,profile){
  if(!Object.hasOwn(profiles,profile))reject('Unknown routine.')
  const current=await send('getCleanInfo_V2')
- if((current.state??current.status)!=='idle')reject('Wait for an idle robot before applying a routine.')
+ if(job(current).state!=='idle')reject('Wait for an idle robot before applying a routine.')
  const settings=profiles[profile],changed=[]
  // Check every capability before changing any setting.
  const snapshots=new Map()
@@ -138,5 +164,5 @@ async function apply(send,profile){
  }
  return {changed}
 }
-module.exports={rooms,optimize,apply,unpack}
+module.exports={activeMap,rooms,optimize,apply,unpack}
 

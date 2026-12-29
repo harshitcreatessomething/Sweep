@@ -368,3 +368,79 @@ test('failed telemetry still blocks movement and invalid locations stay hidden',
  assert.deepEqual(project('Faults',{code:['?']}),{})
  assert.deepEqual(project('Faults',{code:['101']}),{code:[101]})
 })
+
+test('inspection rejects writes including urgent actions and keeps the saved session',async()=>{
+ let changes=0
+ const {handle}=controller({clear(){changes++},save(){changes++}},undefined,true)
+ await handle({op:'login',email:'test',password:'fake',country:'ca',remember:true})
+ await handle({op:'select',index:0})
+ for(const op of ['act','roomStart','profile','favorite','pins','observation']){
+  await refused(handle({op,action:'Start'}),/Read-only/)
+ }
+ for(const action of ['Pause','Stop','Wash','Dry','Dock'])await refused(handle({op:'act',action}),/Read-only/)
+ await handle({op:'logout'})
+ assert.equal(changes,0)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('map probe exposes sizes only and does not guess a missing room',async()=>{
+ const {handle}=await withRooms()
+ cloud.data.getMapInfo_V2={mid:'7',using:1,info:'private',secret:'private'}
+ cloud.data.getMajorMap={mid:'7',value:'private'}
+ cloud.data.getMapSubSet={mid:'7',subsets:'private'}
+ const report=await handle({op:'mapProbe'})
+ assert.deepEqual(report.rows.map(r=>r.status),['Received','Received','Received'])
+ assert.equal(report.rows[0].fields.info,7)
+ assert.doesNotMatch(JSON.stringify(report),/private|secret/)
+ cloud.down.add('getMapSet_V2')
+ cloud.sent.length=0
+ assert.equal((await handle({op:'mapProbe'})).rows[2].status,'No verified target')
+ assert.ok(!cloud.sent.includes('getMapSubSet'))
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('only closed outlines on the active map render, without changing command signatures',async()=>{
+ const list=chain(1);list[0][7]='1-0-1'
+ const {handle,map}=await withRooms(list)
+ const ring='1;0,0;1000,0;1000,1000;0,0'
+ const detail=(raw,mid='7')=>{cloud.data.getMapInfo_V2=q=>q.mid?{mid,using:1,info:pack({'2':[raw]})}:{mid:'7',using:1}}
+ detail(ring)
+ const result=await handle({op:'rooms'})
+ assert.equal(result.outlines[0].points.length,4)
+ assert.deepEqual(result.roomSettings['1'],{passes:1,speed:0,water:1})
+ assert.deepEqual(result.rooms,map.rooms)
+ for(const bad of [ring.slice(0,-4),ring.replace('1;','2;'),ring.replace('0,0','nan,0'),'1;'+'0,0;'.repeat(515)+ring.slice(2)]){
+  detail(bad);assert.equal((await handle({op:'rooms'})).outlines,undefined)
+ }
+ detail(ring,'8')
+ assert.equal((await handle({op:'rooms'})).outlines,undefined)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('remaining life is bounded and excludes unknown fields and missing totals',()=>{
+ assert.deepEqual(project('Consumables',[{type:'brush',left:0,total:10},{type:'roundMop',left:1,total:20},{type:'sideBrush',left:'9',total:'10'},{type:'heap',left:5,total:0},{type:'filter',left:45,total:20},{type:'private',left:1,total:2}]),{'Main brush':0,'Mop pad':5,'Side brush':90})
+})
+
+test('paused motion blocks a new job even if top-level status says idle',async()=>{
+ const {handle,job}=await withRooms()
+ cloud.data.getCleanInfo_V2={state:'idle',cleanState:{motionState:'pause',content:{type:'spotArea',value:'3,1'}}}
+ cloud.data.getError={code:['101']}
+ assert.deepEqual(await handle({op:'job'}),{state:'paused',ids:['3','1'],faults:[101]})
+ await assert.rejects(handle(job))
+ await assert.rejects(handle({op:'act',action:'Start'}))
+ await assert.rejects(handle({op:'profile',profile:'Daily'}))
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('login failures expose a numeric code only and never retry',async()=>{
+ const api=require('ecovacs-deebot').EcovacsAPI.prototype,original=api.connect
+ let attempts=0
+ try{
+  api.connect=async()=>{attempts++;throw Object.assign(Error('private cause'),{code:'0005'})}
+  const {handle}=controller({clear(){}})
+  await assert.rejects(handle({op:'login',email:'test',password:'fake',country:'ca'}),e=>{
+   assert.match(e.userMessage,/0005/);assert.doesNotMatch(e.userMessage,/private cause/);return true
+  })
+  assert.equal(attempts,1)
+ }finally{api.connect=original}
+})
