@@ -6,8 +6,15 @@ function unpack(value){
  if(typeof value!=='string'||value.length>200000)reject('No complete room list. The robot may deliver rooms through a separate stream.')
  if(value.trim().startsWith('[')){try{return JSON.parse(value)}catch{reject('Room data was cut off. Reload the map.')}}
  const b=Buffer.from(value,'base64')
- if(b.length<10||b.readUInt32LE(5)>1000000)reject('Unsupported room data. No map changes made.')
- for(const bytes of [b,Buffer.concat([b.subarray(0,9),Buffer.alloc(4),b.subarray(9)])]){
+ if(b.length>=4&&b.readUInt32LE(0)===0xfd2fb528){
+  try{return JSON.parse(require('node:zlib').zstdDecompressSync(b,{maxOutputLength:1000000}).toString())}
+  catch{reject('Room data could not be decoded. No map changes made.')}
+ }
+ if(b.length<10||!b.readUInt32LE(5)||b.readUInt32LE(5)>1000000||b.readUInt32LE(1)>33554432||b[0]>=225)reject('Unsupported room data. No map changes made.')
+ // In the short header the next four bytes are payload, never a size.
+ const candidates=[Buffer.concat([b.subarray(0,9),Buffer.alloc(4),b.subarray(9)])]
+ if(b.length>=13&&b.readUInt32LE(9)===0)candidates.unshift(b)
+ for(const bytes of candidates){
   try{const d=decompress([...new Int8Array(bytes)]);return JSON.parse(typeof d==='string'?d:Buffer.from(d).toString())}catch{}
  }
  reject('Room data could not be decoded. No map changes made.')
@@ -23,7 +30,7 @@ async function rooms(read){
   if(current.length===1)map.mid=current[0].mid
   else{
    const pos=await read('getPos_V2',{mid:'0',type:['deebotPos']}).catch(()=>({}))
-   if(!valid(pos?.mid)||current.length>1||String(pos.mid)===String(map.mid)&&Number(map.using)===0)reject('Yeedi did not return one active map ID. Try again while docked. Your saved map is unchanged.')
+   if(![undefined,0,'0',false].includes(pos?.deebotPos?.invalid)||!valid(pos?.mid)||current.length>1||String(pos.mid)===String(map.mid)&&Number(map.using)===0)reject('Yeedi did not return one active map ID. Try again while docked. Your saved map is unchanged.')
    map.mid=pos.mid
   }
  }
@@ -51,10 +58,16 @@ async function rooms(read){
   if(!Array.isArray(a)||!['string','number'].includes(typeof a[0])||!/^\d{1,8}$/.test(a[0]))reject('Unrecognized room ID. Recheck your map.')
   return {x:coord(a[5]),y:coord(a[6]),id:String(a[0]),name:String(a[1]||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,48),links:String(a[3]??'').split(/[-,]/).map(v=>v.trim()).filter(i=>/^\d+$/.test(i))}
  }).sort((a,b)=>Number(a.id)-Number(b.id))
- if(new Set(result.map(a=>a.id)).size!==result.length)reject('Duplicate room IDs. Reload your map.')
+ if(new Set(result.map(a=>Number(a.id))).size!==result.length)reject('Duplicate room IDs. Reload your map.')
  result.forEach((r,i)=>{if(!r.name)r.name='Room '+(i+1)})
  const labels=result.map(r=>r.name.toLowerCase())
- for(const r of result)if(labels.filter(x=>x===r.name.toLowerCase()).length>1)r.name+=' #'+r.id
+ const reserved=new Set(labels)
+ for(const r of result)if(labels.filter(x=>x===r.name.toLowerCase()).length>1){
+  let label=r.name+' #'+r.id
+  while(reserved.has(label.toLowerCase()))label+='#'
+  reserved.add(label.toLowerCase())
+  r.name=label
+ }
  const known=new Set(result.map(r=>r.id))
  for(const r of result)r.links=[...new Set(r.links.filter(id=>known.has(id)&&id!==r.id))].sort()
  return {mid:String(map.mid),rooms:result}

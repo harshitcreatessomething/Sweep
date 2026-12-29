@@ -2,7 +2,14 @@ const assert=require('node:assert/strict')
 require('os').networkInterfaces=()=>({})
 const {EcovacsAPI:A}=require('ecovacs-deebot')
 const {actions,controller}=require('./server.cjs')
-A.prototype.connect=async function(){this.uid='fake';this.user_access_token='test'}
+// Exercise the pinned client's Yeedi login conversion, replacing all network operations.
+A.prototype.getVerificationPublicKey=async()=>{throw Error('Unexpected login flow')}
+A.prototype.callUserAuthApi=async function(path,body){
+ assert.equal(this.authDomain,'yeedi.com')
+ assert.equal(body.password,A.md5('fake'))
+ return {uid:'fake',accessToken:'test'}
+}
+A.prototype.loginWithAccountToken=async function(uid,token){this.uid=uid;this.user_access_token=token}
 A.prototype.devices=async()=>[{class:'other'},{class:'delg6a',did:'fake',resource:'r',nick:'Test Cube'},{class:'6r6dbt',did:'fake',resource:'r'}]
 let sent=[],bad=false,last,roomData={}
 global.fetch=async(url,o)=>{
@@ -32,7 +39,8 @@ for(let batch=0;batch<12;batch++){
  const r=await h({op:'sensors',batch});rows.push(...r.rows)
  if(!r.more)break
 }
-assert.equal(rows.length,17)
+assert.equal(rows.length,22)
+assert.deepEqual(project('Lifetime',{area:20,time:42,count:2,private:'ignored'}),{area:20,time:42,count:2})
 assert.deepEqual(sent.slice(3),Object.values(checks).map(a=>a[0]))
 assert.ok(sent.every(t=>t.startsWith('get')))
 bad=true;assert.equal((await h({op:'sensors',batch:0})).rows[0].status,'unavailable');bad=false

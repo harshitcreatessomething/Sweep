@@ -1,7 +1,5 @@
 'use strict'
 // Synthetic map, planner and sensor-state tests. No account, network or robot.
-// Tests marked todo reproduce open defects. They run and report, but do not fail
-// npm test. Remove the todo when the defect is fixed.
 const {test,beforeEach}=require('node:test')
 const assert=require('node:assert/strict')
 const path=require('node:path'),http=require('node:http'),zlib=require('node:zlib')
@@ -71,8 +69,7 @@ test('incomplete, duplicate and mixed packets never yield rooms',async()=>{
 test('a truncated or damaged room list is refused or decodes exactly',async()=>{
  const list=chain(8),text=pack(list),bytes=Buffer.from(text,'base64')
  const check=(value,name)=>{let got;try{got=unpack(value)}catch(e){return assert.ok(e.userMessage,name+': '+e)}assert.deepEqual(got,list,name)}
- // Cuts at 24 to 26 characters are left out here. See the todo below.
- for(let n=0;n<text.length;n++)if(n<24||n>26)check(text.slice(0,n),'cut at '+n)
+ for(let n=0;n<text.length;n++)check(text.slice(0,n),'cut at '+n)
  for(let i=0;i<bytes.length;i++){const copy=Buffer.from(bytes);copy[i]^=0xff;check(copy.toString('base64'),'byte '+i)}
  await refused(loadSet({mid:'7',type:'ar',subsets:'[["1","Zone'}),/cut off/)
 })
@@ -267,9 +264,9 @@ test('planner refuses routes that it cannot measure',()=>{
  assert.throws(()=>optimize(list,['2'],'1',['1']),/priority rooms/)
 })
 
-// ---------------------------------------------------------------- open defects
+// ---------------------------------------------------------------- regressions
 
-test('Stop and Pause work after a failed battery read',{todo:'server.cjs check() and status()'},async()=>{
+test('Stop and Pause work after a failed battery read',async()=>{
  const {handle}=await connected()
  cloud.data.getCleanInfo_V2={state:'clean'}
  cloud.down.add('getBattery')
@@ -277,7 +274,7 @@ test('Stop and Pause work after a failed battery read',{todo:'server.cjs check()
  for(const action of ['Pause','Stop'])assert.deepEqual(await handle({op:'act',action}),{ack:true},action)
 })
 
-test('Stop is accepted while a slow read is running',{todo:'server.cjs busy and monitoring gates'},async()=>{
+test('Stop is accepted while a slow read is running',async()=>{
  const child=fork(path.join(__dirname,'server.cjs'),{silent:true,execArgv:['-r',path.join(__dirname,'map-mock.cjs')],
   env:{...process.env,SWEEP_TEST:'1',SWEEP_MANAGED:'',SWEEP_MOCK:JSON.stringify({slow:{getMapInfo_V2:2000}})}})
  try{
@@ -297,13 +294,17 @@ test('Stop is accepted while a slow read is running',{todo:'server.cjs busy and 
   assert.equal(battery,64)
   const slow=post({op:'rooms',binding})
   await new Promise(resolve=>setTimeout(resolve,300))
+  const wrong=await post({op:'act',action:'Stop',binding:'wrong'})
+  assert.ok(wrong.error)
+  const first=await Promise.race([slow.then(()=>'rooms'),post({op:'act',action:'Pause',binding})])
+  assert.deepEqual(first,{ack:true})
   const answer=await post({op:'act',action:'Stop',binding})
   await slow
   assert.deepEqual(answer,{ack:true})
  }finally{child.kill()}
 })
 
-test('a badly truncated room list is refused quickly',{todo:'planner.cjs unpack() first decode attempt'},async()=>{
+test('a badly truncated room list is refused quickly',async()=>{
  const worker=new Worker("const {parentPort,workerData}=require('worker_threads'),{unpack}=require(workerData.file);try{unpack(workerData.text)}catch(e){parentPort.postMessage(e.userMessage)}",
   {eval:true,resourceLimits:{maxOldGenerationSizeMb:256},workerData:{file:path.join(__dirname,'planner.cjs'),text:pack(chain(4)).slice(0,25)}})
  let timer
@@ -316,33 +317,54 @@ test('a badly truncated room list is refused quickly',{todo:'planner.cjs unpack(
  }finally{clearTimeout(timer);await worker.terminate()}
 })
 
-test('an invalid position does not choose the active floor',{todo:'planner.cjs rooms() position fallback'},async()=>{
+test('an invalid position does not choose the active floor',async()=>{
  await refused(load({getPos_V2:{mid:'9',deebotPos:{x:0,y:0,invalid:1}},getMapSet_V2:{mid:'9',type:'ar',subsets:chain(2)}}),/one active map ID/)
 })
 
-test('a paused job is not reported as cleaning',{todo:'server.cjs status() ignores cleanState.motionState'},async()=>{
+test('a paused job is not reported as cleaning',async()=>{
  const {handle}=await connected()
  cloud.data.getCleanInfo_V2={state:'clean',cleanState:{motionState:'pause'}}
  assert.match((await handle({op:'read'})).clean,/^paused?$/)
 })
 
-test('zstd room lists decode like LZMA ones',{todo:'planner.cjs unpack()'},()=>{
+test('zstd room lists decode like LZMA ones',()=>{
  const list=chain(4)
  assert.deepEqual(unpack(zlib.zstdCompressSync(Buffer.from(JSON.stringify(list))).toString('base64')),list)
 })
 
-test('text fault codes are not dropped',{todo:'sensors.cjs project()'},()=>{
+test('text fault codes are not dropped',()=>{
  assert.notDeepEqual(project('Faults',{code:['101']}),project('Faults',{code:[]}))
 })
 
-test('diagnostics read the dock position and the charge state fallback',{todo:'sensors.cjs checks and project()'},()=>{
+test('diagnostics read the dock position and the charge state fallback',()=>{
  assert.equal(project('Position',{chargePos:[{x:5,y:6}]})['chargePos.x'],5)
  assert.equal(project('Charging',{state:'charging'}).reading,'charging')
 })
 
-test('room IDs and labels stay distinct',{todo:'planner.cjs rooms()'},async()=>{
+test('room IDs and labels stay distinct',async()=>{
  const set=subsets=>loadSet({mid:'7',type:'ar',subsets})
  const names=(await set([['1','Den'],['2','Den'],['3','Den #1']])).rooms.map(r=>r.name)
  assert.equal(new Set(names).size,3,names.join(', '))
  await assert.rejects(set([['1','A'],['01','B']]))
+})
+
+test('Stop cancels a room start still checking the map',async()=>{
+ const {handle,job}=await withRooms()
+ cloud.slow.getMapInfo_V2=100
+ const pending=handle(job)
+ await new Promise(resolve=>setTimeout(resolve,20))
+ await handle({op:'act',action:'Stop'})
+ await refused(pending,/Cancelled/)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
+test('failed telemetry still blocks movement and invalid locations stay hidden',async()=>{
+ const {handle}=await connected()
+ cloud.down.add('getBattery')
+ await assert.rejects(handle({op:'read'}))
+ for(const action of ['Start','Resume','Dock'])await assert.rejects(handle({op:'act',action}))
+ assert.deepEqual(cloud.writes(),[])
+ assert.deepEqual(project('Position',{deebotPos:{invalid:1,x:0,y:0}}),{})
+ assert.deepEqual(project('Faults',{code:['?']}),{})
+ assert.deepEqual(project('Faults',{code:['101']}),{code:[101]})
 })

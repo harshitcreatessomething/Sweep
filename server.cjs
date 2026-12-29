@@ -81,6 +81,7 @@ async function accessAudit(send,map){
  if(current.mid!==map.mid||JSON.stringify(current.rooms)!==JSON.stringify(map.rooms))fail('Map changed during access check. Reload the plan.')
  return {...out,at:Date.now()}
 }
+const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
 function controller(vault=require('./vault.cjs'),storage){
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
@@ -89,8 +90,8 @@ function controller(vault=require('./vault.cjs'),storage){
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
-  lastState=c.value?.state??c.value?.status;lastDock=charging(d.value);lastBattery=Number(battery)
-  return {battery:Number(battery),clean:c.value?.state??c.value?.status,dock:charging(d.value),monitor:lastCheck}
+  lastState=['pause','paused'].includes(c.value?.cleanState?.motionState)?'paused':c.value?.state??c.value?.status;lastDock=charging(d.value);lastBattery=Number(battery)
+  return {battery:Number(battery),clean:lastState,dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()
@@ -134,7 +135,7 @@ function controller(vault=require('./vault.cjs'),storage){
   fs.renameSync(file+'.tmp',file);storedAt=Date.now()
  }
  function recordPoint(pos){
-  if(!activePlan||String(pos.mid)!==activePlan.mid||!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST)return null
+  if(![undefined,0,'0',false].includes(pos.deebotPos?.invalid)||!activePlan||String(pos.mid)!==activePlan.mid||!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST)return null
   const {x,y}=pos.deebotPos||{}
   if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000))return null
   if(trail?.signature!==activePlan.signature){
@@ -171,7 +172,16 @@ function controller(vault=require('./vault.cjs'),storage){
   if(archived)return {run:{start:run.start,end:run.end,updated:run.updated,stats:run.stats,count:run.points.length,observed:run.observed,archived:true},earlier}
   return {run,earlier}
  }
+ let epoch=0
  const handle=async q=>{
+  if(interrupt(q)){
+   if(!bot)fail('Select your robot first.')
+   epoch++
+   await request(bot,...actions[q.action])
+   return {ack:true}
+  }
+  const started=epoch
+  const stillCurrent=()=>{if(started!==epoch)fail('Cancelled by Stop or Pause. Check the robot.')}
   if(q.op==='favorite'){
    if(!bot||!verified||!activePlan||q.signature!==activePlan.signature)fail('Reload your map first.')
    const {ids,base}=q
@@ -212,7 +222,7 @@ function controller(vault=require('./vault.cjs'),storage){
    lastCheck=null;bot=null;devices=[];verified=0;remember=q.remember===true;saved=false
    if(!/^[a-z]{2}$/.test(q.country)||!q.email||!q.password)fail('Enter your account region, email and password.')
    api=new API(id,q.country,'','yeedi.com')
-   try{await api.connect(q.email,API.md5(q.password))}
+   try{await api.connect(q.email,q.password)}
    catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}fail('Yeedi sign-in failed. Check the region and account, or try again later.')}
   }else if(q.op==='verify'&&api){await api.verifyDevice(q.code)}
   else if(q.op==='select'){
@@ -233,6 +243,7 @@ function controller(vault=require('./vault.cjs'),storage){
    if(q.op==='optimize')return planner.optimize(map.rooms,q.ids,q.base,q.focus)
    const state=await send('getCleanInfo_V2')
    if((state.state??state.status)!=='idle')fail('Wait for the robot to become idle.')
+   stillCurrent()
    await send('clean_V2',{act:'start',content:{type:'spotArea',value:q.ids.join(',')}})
    return {ack:true}
   }else if(q.op==='sensors'){
@@ -246,7 +257,7 @@ function controller(vault=require('./vault.cjs'),storage){
      return {key,values,status:Object.keys(values).length?'reported':'no recognized fields'}
     }catch{return {key,status:'unavailable',values:{}}}
    }))
-   return {rows,more:(q.batch+1)*2<Object.keys(checks).length}
+   return {rows,total:Object.keys(checks).length,more:(q.batch+1)*2<Object.keys(checks).length}
   }else if(q.op==='settings'){
    await check()
    const result={},signal=AbortSignal.timeout(6000)
@@ -265,6 +276,7 @@ function controller(vault=require('./vault.cjs'),storage){
     const status=await request(bot,'getCleanInfo_V2')
     if((status.state??status.status)!=='idle')fail('Refresh and wait until the robot is idle.')
    }
+   stillCurrent()
    await request(bot,...actions[q.action]);return {ack:true}
   }else if(!['read','position','replay','observation'].includes(q.op))fail('Invalid request.')
   if(['login','verify'].includes(q.op)){
@@ -319,23 +331,25 @@ if(require.main===module){
   setInterval(()=>process.send?.({heartbeat:true}),10000).unref()
   process.on('disconnect',()=>process.exit(0))
  }
- let busy=false,monitoring=false,host,history,binding
+ const interrupts=new Set()
+ let revision=0,busy=false,monitoring=false,host,history,binding
  if(managed&&!process.env.SWEEP_TEST){
   history=journal(require('node:path').join(__dirname,'..','monitor-history.json'))
   async function tick(){
-   if(busy){
+   if(busy||interrupts.size){
     // Yield to a foreground request, then retry this read once.
-    return setTimeout(()=>busy?history.add('busy'):tick(),15000).unref()
+    return setTimeout(()=>busy||interrupts.size?history.add('busy'):tick(),15000).unref()
    }
    busy=true;monitoring=true
+   const start=revision
    try{
     process.send({pending:true})
     const r=await monitor()
     history.add(!r?'waiting':r.monitor.built&&r.monitor.localized&&r.clean&&r.dock?'complete':'partial',
      r?.dock==='charging'?'charging':['goCharging','goCharge'].includes(r?.clean)?'returning':r?.dock==='not charging'?'not charging':'unknown')
-    process.send({safe:!!r&&r.clean==='idle'&&r.dock==='charging'})
+    process.send({safe:start===revision&&!!r&&r.clean==='idle'&&r.dock==='charging'})
    }catch{history.add('failed');process.send({safe:false})}
-   finally{monitoring=false;busy=false;process.send({pending:false})}
+   finally{monitoring=false;busy=false;process.send({pending:interrupts.size>0})}
   }
   setTimeout(tick,25000).unref()
   setInterval(tick,300000).unref()
@@ -351,42 +365,49 @@ if(require.main===module){
   if(req.headers['x-sweep-session']!==secret||req.method!=='POST'||req.url!=='/api'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return res.writeHead(403).end()
   res.setHeader('Content-Type','application/json')
   
-  if(monitoring){
-   // Only an idempotent status read can wait. Never queue a physical command.
-   let text=''
+  let owned=false,priority=null
+  try{
+   let data=''
+   req.setEncoding('utf8')
    for await(const part of req){
-    text+=part
-    if(text.length>32768)return res.writeHead(413).end()
+    data+=part
+    if(data.length>32768)return res.writeHead(413).end()
    }
-   let op
-   try{const query=JSON.parse(text);if(!binding||query.binding!==binding)return res.end(JSON.stringify({error:'Reopen Sweep.'}));op=query.op}catch{return res.writeHead(400).end()}
-   if(op!=='read')return res.end(JSON.stringify({error:'Checking the robot. Please try again shortly.'}))
-   const deadline=Date.now()+27000
-   while(monitoring&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,120))
+   let q
+   try{q=JSON.parse(data)}catch{return res.writeHead(400).end()}
+   if(!q||typeof q.op!=='string')return res.writeHead(400).end()
+   // Only a status read may wait. Revalidate the tab after waiting.
+   if(monitoring&&q.op==='read'){
+    const deadline=Date.now()+27000
+    while(monitoring&&!res.destroyed&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,120))
+   }
    if(res.destroyed)return
-   if(busy)return res.end(JSON.stringify({error:'Status check still running.'}))
-   busy=true
-   try{
-    if(managed)process.send({pending:true})
-    const result=await handle({op:'read'})
-    result.history=history?.summary()
-    if(managed)process.send({safe:result.clean==='idle'&&result.dock==='charging'})
-    return res.end(JSON.stringify(result))
-   }catch{return res.end(JSON.stringify({error:'Status unavailable. Try refreshing.'}))}
-   finally{busy=false;if(managed)process.send({pending:false})}
+   if(!['restore','login','verify','logout','select'].includes(q.op)&&(!binding||q.binding!==binding))fail('Another tab changed the connection. Reopen Sweep.')
+   if(interrupt(q)){
+    if(interrupts.has(q.action)||interrupts.has('Stop'))fail('Stop or Pause already in progress.')
+    priority=q.action
+    interrupts.add(priority)
+    revision++
+    if(managed)process.send({safe:false})
+   }else{
+    if(busy||interrupts.size)fail('Busy. Wait for the previous request.')
+    owned=busy=true
+    if(['login','verify','logout','select'].includes(q.op))binding=null
+   }
+   const start=revision
+   if(managed)process.send({activity:!['read','position'].includes(q.op),pending:true})
+   const result=await handle(q)
+   if(q.op==='select')result.binding=binding=crypto.randomUUID()
+   if(['read','select'].includes(q.op))result.history=history?.summary()
+   if(managed&&['read','select','logout'].includes(q.op))process.send({safe:start===revision&&(q.op==='logout'||result.clean==='idle'&&result.dock==='charging')})
+   res.end(JSON.stringify(result))
+  }catch(e){
+   if(!res.destroyed)res.end(JSON.stringify({error:e.userMessage||'No confirmation from Yeedi. Check the robot and your connection.'}))
+  }finally{
+   if(owned)busy=false
+   if(priority)interrupts.delete(priority)
+   if(managed&&(owned||priority))process.send({pending:busy||interrupts.size>0})
   }
-  if(busy)return res.end(JSON.stringify({error:'Busy. Wait for the previous request.'}))
-  busy=true
-  try{let data='';for await(const part of req){data+=part;if(data.length>32768)fail('Request too large.')}
-  const q=JSON.parse(data)
-  if(['login','verify','logout','select'].includes(q.op))binding=null
-  if(!['restore','login','verify','logout','select'].includes(q.op)&&(!binding||q.binding!==binding))fail('Another tab changed the connection. Reopen Sweep.')
-  if(managed)process.send({activity:!['read','position'].includes(q.op),pending:true})
-  const result=await handle(q)
-  if(q.op==='select')result.binding=binding=crypto.randomUUID()
-  if(['read','select'].includes(q.op))result.history=history?.summary()
-  if(managed&&['read','select','logout'].includes(q.op))process.send({safe:q.op==='logout'||result.clean==='idle'&&result.dock==='charging'})
-  res.end(JSON.stringify(result))}catch(e){res.end(JSON.stringify({error:e.userMessage||'No confirmation from Yeedi. Check the robot and your connection.'}))}finally{busy=false;if(managed)process.send({pending:false})}
  })
  server.listen(0,'127.0.0.1',()=>{
   host='127.0.0.1:'+server.address().port
