@@ -23,14 +23,14 @@ const ctx=vm.createContext({document:dom,window:{},innerWidth:390,ResizeObserver
 const run=code=>vm.runInContext(code,ctx)
 run(fs.readFileSync('app.js','utf8'))
 assert.equal(ids.modal.open,undefined)
-assert.equal(ids.visual.firstChild.children.length,5)
+assert.equal(ids.visual.firstChild.children.filter(c=>c.class==='node').length,5)
 ;(async()=>{
 for(let i=0;i<50;i++){
  const n=i%5
- ids.visual.firstChild.children[n].onclick()
+ ids.visual.firstChild.children.filter(c=>c.class==='node')[n].onclick()
  assert.equal(run('view'),'Rooms')
  assert.equal(run('selection.length'),1)
- ids.visual.firstChild.children[(n+1)%5].onclick()
+ ids.visual.firstChild.children.filter(c=>c.class==='node')[(n+1)%5].onclick()
  assert.equal(run('selection.length'),2)
  run('startRooms()')
  assert.equal(run('device.clean'),'clean')
