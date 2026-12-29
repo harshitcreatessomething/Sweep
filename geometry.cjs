@@ -29,8 +29,13 @@ function decode(info){
    let points=[]
    const finish=()=>{
     if(points.length>=2){
-     const [x,y]=points[0],last=points.at(-1)
-     const closed=type==='2'&&!cut&&points.length>=4&&last[0]===x&&last[1]===y
+     const [x,y]=points[0]
+     // A complete ring ends one step before its start. Add that last step and nothing longer.
+     if(type==='2'&&!cut&&points.length>=4){
+      const end=points.at(-1),gap=Math.hypot(end[0]-x,end[1]-y)
+      if(gap&&gap<=150)points.push([x,y])
+     }
+     const last=points.at(-1),closed=type==='2'&&!cut&&points.length>=4&&last[0]===x&&last[1]===y
      if(type==='2'&&!closed)partial=true
      lines.push({room:type==='2'?id:null,closed,points})
     }

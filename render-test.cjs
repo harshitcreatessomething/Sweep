@@ -38,3 +38,14 @@ test('only HTTPS, one test account and read-only endpoints through edge',async t
  assert.equal((await call('/floor',{op:'act',action:'Start',binding},headers)).code,400)
  assert.deepEqual(cloud.writes(),[])
 })
+test('permit short closing steps only on complete room records',()=>{
+ const {decode}=require('./geometry.cjs')
+ const open='1;0,0;1800,0;1800,1500;0,1500;0,'
+ for(const n of [50,150,151,1000]){
+  const line=decode([['2',open+n]]).lines[0]
+  assert.equal(line.closed,n<=150)
+ }
+ const truncated=open+'50'+';0,5'.repeat(503)
+ assert.ok(truncated.length>=2040&&truncated.length<=2050)
+ assert.equal(decode([['2',truncated]]).lines[0].closed,false)
+})
