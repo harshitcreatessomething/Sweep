@@ -1,0 +1,87 @@
+<style>
+#account{max-width:425px;margin:8vh auto;padding:24px}#account h1{font-size:34px;margin-bottom:12px}#account button{margin:18px 0 0;width:100%}#account p{margin-top:14px}#account small{display:block;margin:18px 0;font-size:13px}#account #error{color:#9c330a}#status{font-size:13px;line-height:1.5;overflow-wrap:anywhere}#account input{text-transform:none}#signout{font-size:14px}header{gap:10px}#badge{margin-left:auto}#summary{margin-bottom:20px;padding:14px 16px;background:#f2f5f0;border-radius:16px}#summary p{margin-top:4px;font-size:13px}#choices button{background:white;text-align:left;padding:17px;border-radius:14px}#back{color:#954121}
+</style>
+<section id="account">
+<h1 id="welcome">Opening Sweep…</h1>
+<form hidden id="signin">
+<p>Use the same account and region you use in Yeedi.</p>
+<label>Email<input name="email" type="email" required maxlength="254" autocomplete="username"></label>
+<label>Password<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
+<label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
+<button class="primary">Sign in to Yeedi</button>
+<small>Sweep is independent of Yeedi. This server processes your password to sign in and keeps a session for up to seven days. Maps and edits are stored encrypted on the server. The receiver can read your Cube while the browser is closed. Sign out on each device to stop collection.</small>
+</form>
+<form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
+<div id="choices" hidden></div><p role="alert" id="error"></p>
+<button hidden id="back">Sign out</button></section>
+<!--client-->
+let tabBinding
+const account=$('account'),login=$('signin'),verification=$('verify'),choices=$('choices')
+const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
+document.querySelector('header').append(out)
+const summary=document.createElement('section');summary.id='summary'
+summary.innerHTML='<b id="status">Checking Cube…</b><p id="connection"></p>'
+$('overview').prepend(summary)
+$('badge').textContent='Read only'
+function promptUser(){
+ main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
+ account.hidden=login.hidden=false
+ $('welcome').textContent='Connect your Cube'
+ $('badge').textContent='Read only'
+ floor=selected=null;undoStack=[];redoStack=[]
+ $('plan').replaceChildren();$('list').replaceChildren()
+}
+async function api(q){
+ const result=await fetch('/floor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...q,binding:tabBinding}),signal:AbortSignal.timeout(35000)})
+ if(result.status===401){promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
+ if(result.status===409)throw Error('The map changed. Cancel and reopen this room.')
+ if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
+ const data=await result.json()
+ if(!result.ok)throw Error(data.error||'Check the account details and try again.')
+ return data
+}
+async function sync(){
+ if(main.hidden||saving||reading||document.hidden)return
+ reading=true
+ try{
+  const before=floor?.revision,result=await api({op:'read',revision:before})
+  if(before!==floor?.revision||main.hidden)return
+  if(!selected&&!saving&&!result.same){
+   floor=result.floor;undoStack=[];redoStack=[];render()
+  }
+  $('badge').textContent=selected&&!result.same?'Map changed':'Read only'
+  $('status').textContent=result.state?result.state.battery+'% battery · '+result.state.clean+' · '+result.state.dock:'Cube unavailable'
+  $('connection').textContent=result.receiver+' · Last status '+new Date(result.at).toLocaleTimeString()
+ }catch{$('badge').textContent='Disconnected'}finally{reading=false}
+}
+async function boot(q={op:'session'}){
+ $('error').textContent=''
+ try{
+  const result=await api(q)
+  if(result.binding)tabBinding=result.binding
+  if(result.login)return promptUser()
+  login.hidden=true;$('back').hidden=false
+  if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
+  verification.hidden=true
+  if(result.selected){account.hidden=true;main.hidden=out.hidden=false;render();await sync();return}
+  choices.hidden=false;choices.replaceChildren()
+  $('welcome').textContent='Choose your Cube'
+  const allowed=result.devices.filter(d=>d.allowed)
+  if(!allowed.length)choices.textContent='No supported Cube was found for this account.'
+  for(const d of allowed){
+   const button=document.createElement('button');button.textContent=d.name+'  ›'
+   button.onclick=()=>boot({op:'select',index:d.index});choices.append(button)
+  }
+  if(allowed.length===1)await boot({op:'select',index:allowed[0].index})
+ }catch(e){$('error').textContent=e.message;if(q.op==='session')promptUser()}
+}
+for(const form of [login,verification])form.onsubmit=async e=>{
+ e.preventDefault()
+ const data=Object.fromEntries(new FormData(form));if(data.country)data.country=data.country.toLowerCase()
+ form.querySelector('button').disabled=true
+ form.querySelector('input[type=password],input[name=code]').value=''
+ try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
+}
+out.onclick=$('back').onclick=async()=>{
+ try{await api({op:'logout'});location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+}

@@ -10,19 +10,21 @@ h1,h2,p{margin:0}h1{font-size:clamp(24px,2.2vw,34px);letter-spacing:-1.3px}h2{fo
 #info{margin-top:6px}#storage{margin-top:20px;font-size:13px}.primary,.secondary{background:#233c33;color:white;border-radius:16px;padding:13px 17px;min-height:50px;flex:1}.secondary{background:#edf0ed;color:#25352f}.actions{gap:10px;margin-top:20px}.segments{background:#f1f1ee;padding:4px;border-radius:15px;margin:18px 0 12px}.segments button{flex:1;border-radius:12px;font-size:14px;min-height:40px}.segments [aria-pressed=true]{background:white;box-shadow:0 1px 4px #0002}
 label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:100%;font-size:16px;margin-top:6px;background:#fff;border:1px solid #ccc;border-radius:13px;padding:13px;font-weight:450}input[type=range]{padding:0;accent-color:#d84a12;min-height:36px;cursor:pointer}#reset{margin-top:10px;color:#a43b13}#notice{color:#aa4111;padding-top:10px}#pair{margin:11vh auto;padding:30px;max-width:420px}#pair input{letter-spacing:5px;font-size:24px}#pair p,#edit p{margin-top:10px}.link{color:#a33913;padding:0;font-size:14px}#waiting{position:absolute;left:12%;right:12%;top:45%;text-align:center}#meta{font-variant-numeric:tabular-nums}#overview>.between{gap:10px}#title{font-size:14px}#undo{font-size:14px;color:#b63c09}#hint{margin-top:8px}
 @media(max-width:760px){header{height:55px;padding:0 18px}.logo{font-size:23px}.logo svg{width:25px}main{display:flex;flex-direction:column;height:auto;min-height:calc(100dvh - 55px)}.stage{height:48dvh;min-height:300px;padding:12px 18px 9px}aside{padding:20px 20px max(32px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;flex:1;overflow:visible}.tools button{width:40px;min-height:40px}#meta{font-size:12px}.room{padding:11px 0}.segments{margin:12px 0 5px}label{margin-top:8px}.actions{margin-top:13px}#list{margin-top:8px}h2{font-size:20px}.stage:has(+aside #edit:not([hidden])){height:40dvh;min-height:240px}}
+.room small{display:block;font-size:13px;font-variant-numeric:tabular-nums}.room b{font-size:16px}#plan polygon{cursor:pointer;transition:fill .14s}#plan polygon:hover{filter:brightness(.96)}#plan text{stroke:none;font-weight:650}#plan .size{font-size:12px;font-weight:500;fill:#3a5147}#plan .knob{cursor:grab;touch-action:none}.link,#undo,#redo{color:#a93510;font-size:14px}#measure{display:flex;gap:8px;margin:16px 0}#measure span{padding:10px;border-radius:10px;flex:1;text-align:center;font-size:14px;font-weight:600}#info,#storage,#hint{line-height:1.55;font-size:14px}#title{font-size:13px;text-align:right}#notice{color:#9c330a}#ratio{width:100%}.room:after{content:"›";font-size:22px;color:#64776d}.room:disabled:after{content:""}#plan polyline{pointer-events:none}#save{background:#154b3b}#canvas{overscroll-behavior:contain}.stage{background-color:#f4f5f1}#edit input:focus{outline:2px solid #177656}#total{font-size:14px;font-weight:550;color:#445d52}#ratioValue{float:right}.segments button{min-height:44px}
+@media(max-width:760px){#plan text{font-size:17px}#plan .size{font-size:14px}#measure{margin:10px 0}#title{max-width:48%}#badge{font-size:12px}#storage{padding-bottom:24px}.stage{height:45dvh}#overview h2{font-size:19px}.room{min-height:58px}#slide{margin:4px 0}.stage:has(+aside #edit:not([hidden])){height:38dvh;min-height:236px}}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
 <main hidden>
-<section class="stage"><div class="between"><h1>My floor</h1><span id="title" class="muted"></span></div>
+<section class="stage"><div class="between"><div><h1>My floor</h1><div id="total"></div></div><span id="title" class="muted"></span></div>
 <div id="canvas"><svg id="plan" viewBox="0 0 560 386" aria-label="Editable room outlines"></svg><p id="waiting" hidden>Waiting for the Cube to report a floor plan.</p></div>
 <div class="between"><small id="meta"></small><div class="tools"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button></div></div></section>
 <aside>
-<section id="overview"><div class="between"><h2>Rooms</h2><button id="undo" hidden>Undo last edit</button></div><p id="info">Choose a room to divide or rename it.</p><div id="list"></div><p id="storage"></p></section>
+<section id="overview"><div class="between"><h2>Rooms</h2><div><button id="undo" hidden>↶ Undo</button><button id="redo" hidden>↷ Redo</button></div></div><p id="info">Tap a room on the map or below to rename or split it.</p><div id="list"></div><p id="storage"></p></section>
 <section id="edit" hidden><div class="between"><h2>Edit room</h2><button id="cancel" class="link">Cancel</button></div>
 <div class="segments"><button id="one">One room</button><button id="x">Left / right</button><button id="y">Top / bottom</button></div>
-<label id="slide">Divider position<input type="range" id="ratio" min="10" max="90" value="50"></label>
-<label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
+<label id="slide"><span id="ratioValue"></span>Drag the dot or slide<input type="range" id="ratio" min="10" max="90" value="50"></label>
+<div id="measure"></div><label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
 <p id="hint">Changes stay in Sweep. The Cube still treats this as one cleaning area.</p>
 <div class="actions"><button class="primary" id="save">Save changes</button></div><button class="link" id="reset">Restore original room</button></section>
 <p id="notice" role="status"></p>
@@ -33,8 +35,15 @@ const DEMO=false
 const $=id=>document.getElementById(id),main=document.querySelector('main')
 const colors=['#d3e5d9','#f2d4b8','#c9dded','#e9d9ee','#eddcb1','#d8ded3','#c8dfdf']
 let ticket='',floor=null,selected=null,axis='',zoom=1,historyEdit=null,saving=false,reading=false
+let undoStack=[],redoStack=[],drag=null
+function area(points){
+ let sum=0
+ for(let i=1;i<points.length;i++)sum+=points[i-1][0]*points[i][1]-points[i][0]*points[i-1][1]
+ return Math.abs(sum)/2000000
+}
+const units=n=>n.toFixed(1)+' m²'
 function example(){
- const coords=[[[0,0],[460,0],[460,180],[370,180],[370,330],[0,330]],[[460,0],[720,0],[720,280],[525,280],[525,180],[460,180]],[[370,180],[525,180],[525,410],[370,410]],[[0,330],[370,330],[370,510],[0,510]],[[525,280],[720,280],[720,510],[525,510]],[[370,410],[525,410],[525,510]]]
+ const coords=[[[0,0],[460,0],[460,180],[370,180],[370,330],[0,330]],[[460,0],[720,0],[720,280],[525,280],[525,180],[460,180]],[[370,180],[525,180],[525,410],[370,410]],[[0,330],[370,330],[370,510],[0,510]],[[525,280],[720,280],[720,510],[525,510]],[[370,410],[525,410],[525,510],[370,510]]]
  return {revision:1,saved:false,at:Date.now(),runs:3,edits:{},walls:[],rooms:coords.map((ring,i)=>({room:String(i+1),name:['Living room','Kitchen','Hall','Bedroom','Office','Bath'][i],closed:true,points:[...ring,ring[0]].map(([x,y])=>[x*10,-y*10])}))}
 }
 function roomLabel(r){return r.name||'Room '+r.room}
@@ -61,10 +70,24 @@ function draw(){
  const s=Math.min(520/Math.max(1,b-a),348/Math.max(1,d-c))
  const xy=([x,y])=>[280+(x-(a+b)/2)*s,193-(y-(c+d)/2)*s]
  const texts=[]
- let valid=true
+ let valid=true,handle=null
  floor.rooms.forEach((r,i)=>{
   const editing=r===selected,change=editing?draft():floor.edits[r.room]
   const shapes=pieces(r,change)
+  if(editing){
+   $('measure').replaceChildren()
+   $('ratioValue').textContent=change.percent+'%'
+   shapes?.forEach((points,n)=>{
+    const tag=document.createElement('span')
+    tag.textContent=units(area(points));tag.style.background=color(i,n);$('measure').append(tag)
+   })
+   if(axis&&shapes){
+    const k=axis==='x'?0:1
+    const vs=r.points.map(p=>p[k]),lo=Math.min(...vs),hi=Math.max(...vs),v=lo+(hi-lo)*change.percent/100
+    const hits=shapes[0].filter(p=>Math.abs(p[k]-v)<1e-6).map(xy).sort((a,b)=>a[1-k]-b[1-k])
+    if(hits.length>=2)handle={a:hits[0],b:hits.at(-1),k,from:xy([lo,lo])[k],to:xy([hi,hi])[k]}
+   }
+  }
   if(editing&&!shapes)valid=false
   ;(shapes||[r.points]).forEach((points,n)=>{
    const pts=points.map(xy),label=change?.names[n]?.trim()||roomLabel(r)
@@ -74,34 +97,53 @@ function draw(){
    shape.onclick=()=>{if(!selected)edit(r)}
    shape.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();shape.onclick()}}
    const pos=labelPoint(pts)
-   if(pos.width>34)texts.push({...pos,label})
+   if(pos.width>34)texts.push({...pos,label,metric:units(area(points))})
   })
  })
  for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'#24352c','stroke-width':3.3,'stroke-linecap':'round'})
- for(const {x,y,width,label} of texts){
-  const size=Math.max(3,Math.floor((width-8)/8))
-  svg('text',{x,y:y+5,'text-anchor':'middle'}).textContent=label.length<=size?label:label.slice(0,size-1)+'…'
+ for(const {x,y,width,label,metric} of texts){
+  const size=Math.max(2,Math.floor((width-12)/9))
+  if(width>94)svg('text',{x,y:y+16,class:'size','text-anchor':'middle'}).textContent=metric
+  svg('text',{x,y:y+(width>94?-2:5),'text-anchor':'middle'}).textContent=label.length<=size?label:label.slice(0,size-1)+'…'
+ }
+ if(handle){
+  const {a,b,k}=handle,cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2
+  svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'#b03609','stroke-width':3})
+  svg('circle',{cx,cy,r:13,fill:'#bd390a',stroke:'white','stroke-width':3})
+  svg('text',{x:cx,y:cy+5,'text-anchor':'middle',style:'fill:white'}).textContent=k?'↕':'↔'
+  const knob=svg('circle',{cx,cy,r:38,fill:'transparent',class:'knob'})
+  knob.onpointerdown=e=>{e.preventDefault();drag=handle;$('plan').setPointerCapture(e.pointerId)}
  }
  if(selected){
   $('notice').textContent=valid?'':'Move the divider so both areas stay connected.'
   $('save').disabled=saving||!valid||draft().names.some(n=>!n.trim())
  }
 }
+$('plan').onpointermove=e=>{
+ if(!drag||!selected)return
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('plan').getScreenCTM().inverse())
+ $('ratio').value=Math.round(100*((drag.k?p.y:p.x)-drag.from)/(drag.to-drag.from))
+ draw()
+}
+$('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=()=>{drag=null}
 function render(){
+ const complete=floor?.rooms.filter(r=>r.closed)||[]
+ $('total').textContent=complete.length?complete.length+' rooms · ≈ '+units(complete.reduce((sum,r)=>sum+area(r.points),0)):''
+ $('redo').hidden=!redoStack.length
  $('edit').hidden= !selected;$('overview').hidden=!!selected
  $('list').replaceChildren()
  $('badge').textContent=DEMO?'Demo · Sample home':'Private map'
- $('undo').hidden=!historyEdit
- $('storage').textContent=DEMO?'Practice here. Reload to reset the sample home.':floor?.saved?'Stored on your computer. Edits only change Sweep.':'This session only. Keep Sweep open.'
+ $('undo').hidden=!undoStack.length
+ $('storage').textContent=DEMO?'Sample home · Reload to reset your edits.':floor?.saved?'Stored on your computer. Edits only change Sweep.':'This session only. Keep Sweep open.'
  $('meta').textContent=!floor?'No drawing yet':DEMO?'Example floor plan':'Last map '+new Date(floor.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
  $('title').textContent=floor?.runs?floor.runs+' cleaning runs seen':''
- $('info').textContent=floor?.rooms.some(r=>r.closed)?'Choose a room to divide or rename it.':'Complete room boundaries are needed to edit.'
+ $('info').textContent=floor?.rooms.some(r=>r.closed)?'Tap a room on the map or below to rename or split it.':'Complete room boundaries are needed to edit.'
  if(floor)floor.rooms.forEach((r,i)=>{
   const el=document.createElement('button');el.className='room';el.disabled=!r.closed
   const sw=document.createElement('span');sw.className='swatch';sw.style.background=color(i)
   const title=document.createElement('b');title.textContent=floor.edits[r.room]?.names.join(' / ')||roomLabel(r)
   if(!r.closed||r.at<floor.at){const note=document.createElement('small');note.textContent=!r.closed?'Partial outline':'Earlier observation';title.append(note)}
-  const arrow=document.createElement('small');arrow.textContent=r.closed?'Edit':''
+  const arrow=document.createElement('small');arrow.textContent=r.closed?units(area(r.points)):''
   el.append(sw,title,arrow);el.onclick=()=>edit(r);$('list').append(el)
  })
  draw()
@@ -139,7 +181,7 @@ async function sync(){
   const before=floor?.revision
   const result=await api({op:'read',revision:before})
   if(before!==floor?.revision)return
-  if(!selected&&!saving&&!result.same){floor=result.floor;historyEdit=null;render()}
+  if(!selected&&!saving&&!result.same){floor=result.floor;historyEdit=null;undoStack=[];redoStack=[];render()}
   $('badge').textContent=selected&&!result.same?'Map changed · Reopen room':'Private map'
  }catch{$('badge').textContent='Disconnected'}finally{reading=false}
 }
@@ -150,14 +192,17 @@ async function change(room,value,undo=false){
  try{
   if(DEMO){if(value.reset)delete floor.edits[room];else floor.edits[room]=value;floor.revision++}
   else floor=(await api({op:'edit',room,revision:floor.revision,...value})).floor
-  selected=null;historyEdit=undo?null:{room,value:previous}
+  selected=null
+  if(undo===true){undoStack.pop();redoStack.push({room,value:previous})}
+  else{if(undo==='redo')redoStack.pop();else redoStack=[];undoStack.push({room,value:previous});if(undoStack.length>40)undoStack.shift()}
   $('notice').textContent='';render()
  }catch(e){$('notice').textContent=e.message}
  finally{saving=false;$('save').disabled=false}
 }
 $('save').onclick=()=>change(selected.room,draft())
 $('reset').onclick=()=>change(selected.room,{reset:true})
-$('undo').onclick=()=>change(historyEdit.room,historyEdit.value,true)
+$('undo').onclick=()=>{const item=undoStack.at(-1);if(item)change(item.room,item.value,true)}
+$('redo').onclick=()=>{const item=redoStack.at(-1);if(item)change(item.room,item.value,'redo')}
 async function pair(code){
  try{
   ticket=(await api({op:'pair',code})).ticket

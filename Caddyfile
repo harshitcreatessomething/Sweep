@@ -1,0 +1,10 @@
+{
+ admin off
+}
+{$SWEEP_HOST} {
+ header Strict-Transport-Security "max-age=86400"
+ reverse_proxy 127.0.0.1:46175 {
+  header_up X-Real-IP {remote_host}
+  header_up X-Forwarded-Proto https
+ }
+}

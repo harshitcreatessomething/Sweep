@@ -24,3 +24,7 @@ Run npm ci --ignore-scripts, npm test, then npm run inspect-robot. Verify the Re
 ## Read-only floor plan pilot
 
 See [PILOT.md](PILOT.md). Use a separate checkout. Run npm test before npm run inspect-robot. Report only receiver status, count of outlines and whether edits persist. No robot actions, account details or map samples.
+
+## Hosted browser work
+
+Read HOSTING.md. Run node hosted-test.cjs for synthetic tenant and session checks. Do not use personal credentials or launch the desktop controller for these tests. The private demo is synthetic and accepts no credentials.

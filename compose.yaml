@@ -1,0 +1,36 @@
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SWEEP_HOST: ${SWEEP_HOST:?Set SWEEP_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+  sweep:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    init: true
+    network_mode: service:edge
+    depends_on:
+      edge:
+        condition: service_started
+        restart: true
+    environment:
+      SWEEP_HOST: ${SWEEP_HOST:?Set SWEEP_HOST}
+      SWEEP_KEY: ${SWEEP_KEY:?Set SWEEP_KEY}
+    volumes:
+      - floors:/var/lib/sweep
+      - ./ca.pem:/srv/sweep/ca.pem:ro
+    healthcheck:
+      test: ["CMD","node","-e","require('http').get({host:'127.0.0.1',port:46175,path:'/health',headers:{Host:process.env.SWEEP_HOST,'X-Forwarded-Proto':'https'}},r=>process.exit(r.statusCode===200?0:1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  floors:
+  tls:

@@ -1,0 +1,30 @@
+# Sweep for browsers
+
+This is an operator test build for a single server. Once hosted, customers open one HTTPS address and sign in with their Yeedi account and two-letter region. They need no desktop helper, pairing code, VPN or installation. The hosted service handles credentials directly for sign-in. This is an unofficial integration. Never send a password to a tester or put one in configuration.
+
+## What is included
+
+A dedicated web endpoint supports login, optional verification, Cube selection, reported cleaning state, charging status, battery, map collection, and editing the Sweep copy. The browser uses a secure session cookie for up to seven days. Logging out ends that browser session. Server restart or upstream expiry can require another login. The last session ending stops collection. A running session can receive updates with every device asleep. Actual delivery depends on the broker, account and firmware.
+
+The map uses room outlines supplied by the Cube. Tap a closed room, choose a divider direction, drag the dot and save. Estimates use millimetre coordinates, so overlapping or incomplete observations can skew the total. Undo and redo are scoped to the current view. A new map revision clears the history. Dividers are annotations and cannot independently target the vacuum. The hosted service provides no robot actions or firmware writes.
+
+## Operator setup after review
+
+Use one always-on Linux host with Docker Compose v2, persistent volumes, a dedicated DNS name, HTTPS and outgoing access to Yeedi over TCP 443 and 8883. Point the hostname directly to this host. Publish only 80 and 443. Caddy terminates HTTPS and proxies to the service on loopback in a shared network namespace. Restrict the initial deployment to trusted testers. Do not expose the desktop controller.
+
+1. For a source checkout place the verified public Yeedi CA in ca.pem beside compose.yaml. The private review archive includes it. The service checks the certificate fingerprint at startup. Never disable verification.
+2. On the host create a private .env file with SWEEP_HOST set to the lowercase hostname without a scheme and SWEEP_KEY set to 64 random lowercase hex characters from a secrets manager. Keep the same key across deployments. Back it up separately from the encrypted floors volume. Never commit either.
+3. Run the following in the deployment folder.
+
+       docker compose config --quiet
+       docker compose up --build -d
+       docker compose ps
+
+4. Verify /health through HTTPS. Check login, region, device selection, read-only status and a map from a normal owner-initiated run. Confirm a second browser can see a saved annotation and that another household cannot. Record only pass or fail and counts. Never log or publish credentials, addresses, session data, layouts or raw messages.
+5. To stop, run docker compose down without removing volumes. Keep the encryption key and volume together across restores. Use one replica only. Sessions, rate counters and active receivers live in memory.
+
+## Review boundaries
+
+The service processes the password transiently and keeps Yeedi sessions in memory. Map files use per-account and device derived keys and persist after sign-out. An operator with the server secret and data can decrypt them. Access controls, data retention and deletion, an independent security review, vendor permission for commercial use, real devices, Safari, normal cleanings and production load all need validation before customer rollout. Disabled debug logging is essential. A working health endpoint establishes process availability only. The demo uses fictional data and cannot accept credentials.
+
+For offline review use Node 24 in the repository with npm ci --ignore-scripts and npm test. The dedicated hosted test uses synthetic accounts and a mock receiver. No Yeedi connection is required.

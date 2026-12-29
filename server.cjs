@@ -85,7 +85,8 @@ async function accessAudit(send,map){
  return {...out,at:Date.now()}
 }
 const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
-function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=inspectOnly&&!process.env.SWEEP_TEST?require('./map-feed.cjs').subscribe:null){
+function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=inspectOnly&&!process.env.SWEEP_TEST?require('./map-feed.cjs').subscribe:null,hosted=null){
+ const deviceId=hosted?.deviceId||id
  let feed,editor,book,currentMid
  function disconnect(){
   feed?.close();feed=null;editor?.revoke();book=null;currentMid=null
@@ -97,7 +98,9 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  }
  function startFeed(selected){
   if(!readOnly||!listen)return
-  if(inspectOnly&&!process.env.SWEEP_TEST){
+  if(hosted){
+   book=hosted.open(api.uid,selected.ecovacs.vacuum.did)
+  }else if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')
    let store
    try{store=lib.privateStore(selected.ecovacs.vacuum.did)}catch{}
@@ -286,7 +289,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    try{
     const session=vault.read()
     if(!session)return {login:true}
-    api=new API(id,session.country,'','yeedi.com')
+    api=new API(deviceId,session.country,'','yeedi.com')
     await api.restoreAccountSession(session)
     remember=!readOnly;return await list()
    }catch{if(!bot){api=null;devices=[]}fail('Could not resume your session. Retry or sign in again.')}
@@ -294,7 +297,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   if(q.op==='login'){
    lastCheck=null;bot=null;devices=[];verified=0;remember=!readOnly&&q.remember===true;saved=false
    if(!/^[a-z]{2}$/.test(q.country)||!q.email||!q.password)fail('Enter your account region, email and password.')
-   api=new API(id,q.country,'','yeedi.com')
+   api=new API(deviceId,q.country,'','yeedi.com')
    try{await api.connect(q.email,q.password)}
    catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}const code=/^\d{4}$/.test(String(e.code))?' ('+e.code+')':''
     fail('Yeedi sign-in failed'+code+'. '+(e.code==='0005'?'Check client compatibility before trying again.':'Check your account and region.'))}
@@ -414,7 +417,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   lastCheck={at:Date.now(),built:map.value?.state==='built'&&Number(map.value?.progress)===100,localized:location.value?.state==='ok'}
   return {...state,monitor:lastCheck}
  }
- return {handle,secret,monitor,disconnect}
+ return {handle,secret,monitor,disconnect,...(hosted?{floor:()=>book,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {})}
 }
 module.exports={journal,accessAudit,controller,request,actions}
 if(require.main===module){
