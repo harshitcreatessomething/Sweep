@@ -5,11 +5,11 @@ const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
-function create({origin,key,dir,listen=subscribe,now=Date.now}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const sessions=new Map(),active=new Map(),attempts=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
- const html=page()
+ const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.').replace('Maps and edits are stored encrypted on the server. The receiver can read your Cube while the browser is closed.', 'Keep this page open during testing. The free server can sleep after 15 minutes of inactivity, clearing your login and temporary map edits.').replace('Saved in your private Sweep map. Edits stay in Sweep.', 'Temporary test map. Server sleep can erase edits.'):page()
  function forget(s){
   sessions.delete(s.token)
   if(s.robot){
@@ -65,6 +65,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now}){
     if(s)return send(409)
     if(typeof q.email!=='string'||q.email.length>254||!/^\S+@\S+$/.test(q.email)||typeof q.country!=='string'||!/^[a-z]{2}$/.test(q.country)||typeof q.password!=='string'||!q.password||q.password.length>512)return send(400)
     if(sessions.size>=100||!limit('all',120)||!limit(hash('ip',req.headers['x-real-ip']),20)||!limit(hash('user',q.email.toLowerCase()),5))return send(429)
+    if(testEmail&&q.email.toLowerCase()!==testEmail)return send(400,{error:'Check your test account, region and password.'})
     const country=q.country
     const hosted={deviceId:crypto.randomBytes(16).toString('hex'),open(uid,did){
      if(!uid||!did)throw Error()

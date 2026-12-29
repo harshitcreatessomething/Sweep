@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: sweep-iphone-pilot
+    runtime: docker
+    plan: free
+    region: ohio
+    branch: codex/render-pilot
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node render-edge.cjs --inspect-robot
+    envVars:
+      - key: SWEEP_TEST_EMAIL
+        sync: false
+      - key: SWEEP_CA_BASE64
+        sync: false

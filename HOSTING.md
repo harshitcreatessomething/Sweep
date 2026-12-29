@@ -28,3 +28,11 @@ Use one always-on Linux host with Docker Compose v2, persistent volumes, a dedic
 The service processes the password transiently and keeps Yeedi sessions in memory. Map files use per-account and device derived keys and persist after sign-out. An operator with the server secret and data can decrypt them. Access controls, data retention and deletion, an independent security review, vendor permission for commercial use, real devices, Safari, normal cleanings and production load all need validation before customer rollout. Disabled debug logging is essential. A working health endpoint establishes process availability only. The demo uses fictional data and cannot accept credentials.
 
 For offline review use Node 24 in the repository with npm ci --ignore-scripts and npm test. The dedicated hosted test uses synthetic accounts and a mock receiver. No Yeedi connection is required.
+
+## Render personal test
+
+Use the codex/render-pilot branch with render.yaml. One free Docker service, no paid disk or database, and no automatic code deploys. Set SWEEP_TEST_EMAIL to the one invited account email. Set SWEEP_CA_BASE64 to the single-line Base64 encoding of the verified public Yeedi app CA PEM file. Keep both values in Render. No Yeedi password belongs in provider settings. Only the matching account may attempt authentication. The page itself is public.
+
+The edge listens on Render's assigned port and forwards only the login/editor page and its narrow read-only API. The controller uses loopback. /health indicates process availability only. Verify the selected plan is free and that the workspace has free hours and no automatic overage charges before creating anything. A restart or idle spin-down ends sessions and can erase all test data. Leave Safari visible during an observation. Do not rely on this pilot to capture unattended cleanings.
+
+Run npm ci --ignore-scripts and npm test on Node 24. The mock test in render-test.cjs checks the proxy, origin, cookie, tester restriction and blocked movement without contacting Yeedi. After deployment, check /health, open the HTTPS root in Safari and verify account, battery and receiver status. Do not start a cleaning run or expose any logs or map data.
