@@ -263,9 +263,8 @@ test('oversized, impossible and mislabeled map data is refused',()=>{
  assert.throws(()=>engine.bytes(change(b=>{b[0]=225})),says('Unsupported'),'impossible coder settings')
  assert.throws(()=>engine.bytes(zlib.zstdCompressSync(Buffer.alloc(2000001)).toString('base64')),says('damaged'),'a small packet that unpacks past the limit')
  assert.throws(()=>engine.bytes(pack(Buffer.alloc(60,1)).slice(0,30)+'%'),says('Unsupported'),'text that is not base64')
- // A stream whose first copy points before the start of the data.
- let refused=0;for(let i=0;i<256;i++){const b=Buffer.from(raw);b[10]=i;b[11]=255-i;try{engine.bytes(b.toString('base64'))}catch(e){assert.ok(e.userMessage);if(/damaged/.test(e.userMessage))refused++}}
- assert.ok(refused>5,'copies from before the start are refused')
+ // These streams begin with a copy although nothing was written yet.
+ for(let i=128;i<240;i+=3)for(const j of [0,90,200])assert.throws(()=>engine.bytes(change(b=>{b[10]=i;b[11]=j})),says('damaged'))
  assert.throws(()=>engine.tile(pack(Buffer.alloc(9999,1))),says('unexpected size'))
  const list=points=>code([['2','1;'+points]])
  assert.throws(()=>engine.sections(list('0,0;100000,0;5,5')),says('invalid point'));assert.throws(()=>engine.sections(list('0,0;x,0;5,5')),says('invalid point'))
@@ -288,6 +287,7 @@ test('each odd map reply is refused on its own',async()=>{
  assert.equal((await status('getMajorMap',v=>({...v,pixel:25}),{outlines:false,tiles:true})).status.tiles,'invalid','another scale')
  const shuffled=await status('getMinorMap',v=>({...v,pieceIndex:v.pieceIndex+1}),{outlines:false,tiles:true});assert.equal(shuffled.grid,null);assert.equal(shuffled.status.tiles,'empty','a tile that names another place')
  const upstairs=await status('getPos_V2',v=>({...v,mid:'200'}));assert.deepEqual([upstairs.dock,upstairs.robot],[null,null],'a position on another floor')
+ const direct=mid=>engine.build({mid:'100',at:0,rooms:[],status:{},parts:{position:{mid,dock:{x:0,y:0,a:0},robot:null}}}).dock;assert.equal(direct('200'),null);assert.ok(direct('100')&&direct('0'))
  const sent=[];await engine.collect((n,a)=>{sent.push(n);return simulation().read(n,a)},{map:{mid:'100',rooms:[]}});assert.ok(sent.every(n=>/^get/.test(n)))
 })
 test('only a gap of normal door width counts as a doorway',()=>{
@@ -316,7 +316,7 @@ test('a floor is learned from driving and split at the doorway, and blanks stay 
  assert.ok(around.rooms.find(r=>r.id==='1').area>10,'furniture on the center does not cost a room its floor')
  const apart=engine.learn(m,engine.footprint(null,mow(20000,0,21000,1200)));assert.equal(apart.rooms.length,0);assert.ok(apart.loose.length,'floor with no room nearby stays unassigned')
  assert.equal(engine.learn(m,null),null);assert.equal(engine.learn(m,{cell:100,cells:{}}),null)
- const known=engine.learn(await model(),driven);assert.ok(known.rooms.every(r=>['1','2'].includes(r.id)),'measured rooms own the cells inside them')
+ const known=engine.learn(await model(),driven);assert.deepEqual(known.rooms.map(r=>r.id).sort(),['1','2']);assert.ok(known.rooms.find(r=>r.id==='1').area>15,'measured rooms own the cells inside them')
 })
 test('a learned floor corrects itself after a robot lost its place',async()=>{
  const m=await model({outlines:false}),kitchen=mow(4800,200,7400,2400);let driven=null,clock=0
@@ -364,6 +364,10 @@ test('the Cube answer pattern: rooms load, silent requests are not repeated, dri
  const root=new Node2('div');F.draw(root,{...saved,live:true},{});const node=[...root.all()].find(n=>/Kitchen/.test(n.attrs['aria-label']||''))
  assert.match(node.attrs['aria-label'],/learned from driving/);assert.match(F.caption({...saved,live:true}),/^Learned by driving · [\d.]+ m²$/);assert.match(F.caption(saved),/^Not live/)
  assert.deepEqual(mock.writes(),[])
+})
+test('the map data check tells an ignored request from a missing outline',async t=>{
+ mock.silent.add('getMajorMap');const {handle}=await online(temp(t),true,cube()),rows=(await handle({op:'mapProbe'})).rows,row=n=>rows.find(r=>r.name===n).status
+ assert.equal(row('getMajorMap'),'Not supported by this robot');assert.equal(row('getMapInfo_V2'),'Answered without an outline')
 })
 test('a robot that offers map tiles gets them on the next reading',async t=>{
  const {handle}=await online(temp(t),false,simulation({outlines:false,tiles:true}));assert.equal((await handle({op:'floor'})).model.level,'room centers')

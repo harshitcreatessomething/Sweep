@@ -50,7 +50,17 @@ This server rejects all robot commands, including Stop, Pause and Dock. It can r
 2. **Check map data** displays recognized field names and sizes for the active map, tile index and one verified room. Missing targets are skipped. This check never displays the response contents.
 3. **Run checks** includes remaining brush, filter and mop life when available. Sweep offers no part resets.
 
-A map can load without a screenshot if Yeedi supplies closed room outlines for every room. Incomplete data falls back to room connections. The installed version can reuse encrypted outlines for a matching robot and layout, labeled **Saved outlines**. The inspection server skips that cache. Sweep still needs Yeedi for live readings.
+For a complete written check, close Sweep's tabs and run **`npm run inspect-report`**. It uses the session already saved on this PC, sends about 120 reads and writes `sweep-report.json` next to the app folder. The file holds field names, types and sizes, with no map content, room names or account data. Read it before you share it.
+
+### Your floor plan
+
+Sweep draws the floor from robot data. It needs no screenshot and never invents a wall.
+
+- **Measured** rooms have solid lines. They appear when the robot sends its outlines. The Cube we tested does not include them in its normal answer.
+- **Learned** floor has flat color. While the robot cleans, Sweep follows its reported position and marks the floor its body covered. Each cleaning adds more. Room borders are a guess, and false patches fade after more cleanings.
+- **Unknown** parts stay blank. Tap **i** on the map to see what is missing.
+
+Keep Sweep running on the PC during a cleaning so that it can learn. The installed version saves plans encrypted on this PC. **View saved map** opens them without an internet connection, and a saved plan is always marked **Not live**.
 
 ### Your first connection
 
@@ -67,7 +77,7 @@ Sweep accepts device classes `6r6dbt` and `delg6a`. The underlying library infer
 
 After a normal start request, Sweep watches the reported state for about 25 seconds and warns if reported room IDs differ. A cloud acknowledgement alone cannot verify physical movement. A paused job on the dock has separate **Resume** and **End job** controls.
 
-**How the map works** · The live view shows how rooms connect. Sweep checks the floor and room list again before sending a room job. The Cube chooses its own path inside each room. Position samples cannot prove that every spot was cleaned. Sweep leaves firmware, safety sensors and saved Yeedi maps intact.
+**How the map works** · Until there is a plan to draw, the live view shows how rooms connect. Sweep checks the floor and room list again before sending a room job. The Cube chooses its own path inside each room. Position samples cannot prove that every spot was cleaned. Sweep leaves firmware, safety sensors and saved Yeedi maps intact.
 
 ## Troubleshooting
 
@@ -90,12 +100,14 @@ After a normal start request, Sweep watches the reported state for about 25 seco
 
 Read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) before editing. Use Node 24 and run `npm test`. The tests use synthetic data. Check Windows startup and real hardware separately.
 
+Background: [what the hardware reports](docs/HARDWARE-CAPABILITIES.md) · [how mapping works](docs/MAPPING-RESEARCH.md) · [working without the Yeedi app](docs/INDEPENDENCE-ROADMAP.md) · [test results](docs/TEST-RESULTS.md) · [handoff](docs/AGENT-HANDOFF.md)
+
 [Report an issue](https://github.com/harshitcreatessomething/Sweep/issues/new) with the Sweep version, tab, steps and expected result. **Keep credentials, device IDs, private links, logs, screenshots and home maps out of public issues.**
 
 <details>
 <summary>Build a Windows package</summary>
 
-Run `npm run build` in a clean checkout without an existing `dist` folder. Distribute the complete contents of `dist` only after review and Windows testing.
+Install the dependencies with `npm ci --ignore-scripts`. On Linux or macOS add `--no-bin-links`, because the builder refuses links. Run `npm run build` in a clean checkout without an existing `dist` folder. Distribute the complete contents of `dist` only after review and Windows testing.
 
 The builder uses a temporary signing key by default. For repeatable updates, set `SWEEP_SIGNING_KEY_PATH` to a protected Ed25519 private key outside the repository before the first build. Keep using that key. The installed supervisor checks `main/updates/release.json` while idle and charging. Publish only a reviewed, signed manifest with a higher version. Supervisor changes require reinstallation.
 
