@@ -175,7 +175,7 @@ async function getMap(){
  if(!online)return local?login():sample()
  const previousMap=JSON.stringify(map),oldBase=base,oldSelection=selection
  trip=null;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;plan=null;points=[];base='';selection=[];drawMap()
- try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}mapIssue=''}catch(e){mapIssue=e.message}
+ try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}else area=null;mapIssue=''}catch(e){mapIssue=e.message}
  drawMap();await getPlan()
  // Room names are known now, so show them for a running job. The reading keeps its own time.
  if(map&&device.jobIds?.length){const seen=device.checked;update(device);$('checked').textContent=device.checked=seen}
@@ -287,7 +287,7 @@ async function savePins(key,value){
  })
 }
 // Sweep's own floor plan. `plan` holds the last reading and says whether it is live.
-let plan=null,planView=null,studied=null
+let plan=null,planView=null,studied=null,zoning=false,area=null
 $('about').onclick=()=>planDetails()
 async function getPlan(){
  try{plan=await api({op:'floor'});if(plan.changes?.length)record('Map changed · '+plan.changes.map(c=>c.text).join(' · '))}
@@ -308,6 +308,7 @@ async function studyRooms(){
   for(const r of result.rooms){
    if(!r.ready){row(p,r.name,'No complete outline');continue}
    row(p,r.name,'About '+r.minutes+' min',null,r.area+' m²'+(r.tight?' · '+r.tight+' m² too tight to reach':'')+(r.last?' · Last trip passed '+r.last.percent+'% ('+r.last.confidence+' confidence)'+(r.last.missed.length?', '+r.last.missed.length+' spots not visited':''):''))
+   if(canZone())for(const m of r.last?.missed.slice(0,2)||[])row(p,'Clean missed spot','›',()=>askArea([m.at[0],m.at[1],m.at[0],m.at[1]]),'About '+m.area+' m² in '+r.name)
   }
   elm(p,'small','Times are estimates for one vacuum pass. Trip figures come from sampled positions and do not prove cleaning.')
   btn(p,'Show simulated path',()=>{studied.shown=true;closeSheet();drawMap()},'text')
@@ -341,10 +342,10 @@ function drawPlan(root){
   if(!usable)return notice(room.name+(plan.live?' · Reload the map to choose rooms.':' · Saved map. Connect to choose rooms.'))
   if(readOnly)return notice(room.name+' · '+(savedSettings(id)||'No room settings'))
   toggle(id)
- },trip:drivenPaths(),simulated:studied?.model===plan.model&&studied.shown?studied.rooms.flatMap(r=>r.path?[r.path]:[]):[]})
+ },trip:drivenPaths(),simulated:studied?.model===plan.model&&studied.shown?studied.rooms.flatMap(r=>r.path?[r.path]:[]):[],area:usable?area:null,onArea:zoning&&canZone()?askArea:null})
  if(studied?.shown&&studied.model===plan.model)btn(root,'Hide simulation',()=>{studied.shown=false;drawMap()},'track')
  $('mapTitle').textContent=plan.live?'Floor plan':'Saved map'
- $('legend').textContent=studied?.shown&&studied.model===plan.model?'Simulated path only':SweepFloor.caption(plan)
+ $('legend').textContent=studied?.shown&&studied.model===plan.model?'Simulated path only':zoning?'Drag over the area to clean':SweepFloor.caption(plan)
  $('minus').disabled=$('plus').disabled=false;$('about').hidden=false
 }
 function drawReceived(svg,shape,drawing){
@@ -503,7 +504,7 @@ async function interrupt(t){
   }
  }
 }
-async function watchStart(requested,start){
+async function watchStart(requested,start,area){
  const until=Date.now()+25000
  if(start!==revision)return
  const faults=new Set()
@@ -520,6 +521,11 @@ async function watchStart(requested,start){
   if(['clean','working','cleaning'].includes(sample.state)){
    const ids=sample.ids||[]
    const mismatch=requested.length&&ids.length&&(ids.length!==requested.length||!requested.every(id=>ids.includes(id)))
+   if(area){
+    // The robot must repeat the same corners. Anything else is not the area that was asked for.
+    const wrong=ids.length||sample.zone&&area.some((v,i)=>Math.abs(v-sample.zone[i])>100),text=(wrong?'Area mismatch. Check the Cube now.':sample.zone?'Cleaning your area.':'Cleaning reported. Area unconfirmed.')+suffix
+    update({...device,clean:sample.state,jobIds:ids,dock:undefined});drawMap();record(text);if(wrong||faults.size)notice(text);feedback(text);return
+   }
    const message=mismatch?'Room mismatch. Check the Cube now.':requested.length&&!ids.length?'Cleaning reported. Rooms unconfirmed.':'Cleaning started.'
    update({...device,clean:sample.state,jobIds:ids,dock:undefined})
    drawMap()
@@ -634,6 +640,17 @@ function startRooms(){
   record('Room request acknowledged');await watchStart(q.ids,start)
  })
 }
+// Draw one rectangle on the plan and send the robot there.
+function askArea(corners){
+ const box=SweepFloor.grow(corners),size=[box[2]-box[0],box[3]-box[1]].map(v=>(v/1000).toFixed(1)).join(' × ')+' m'
+ area=box;zoning=false;drawMap();render()
+ ask('Clean this area?',size+'. The robot drives its own lanes inside it and keeps to your no-go lines. Area cleaning is not confirmed on this Cube yet, so stay with the robot.'+summary(),'Start cleaning',async()=>{
+  const start=revision,r=await api({...args('zoneStart'),corners:box})
+  if(start!==revision)return
+  area=r.box;record('Area request acknowledged');await watchStart([],start,r.box)
+ })
+}
+const canZone=()=>online&&!readOnly&&plan?.live&&!!map&&map.mid===plan.model.mid&&SweepFloor.drawable(plan)&&!showTrack
 function roomPanel(){
  const title=elm(panel,'div','','spread');elm(title,'h2','Room order'+(selection.length?' · '+selection.length:''));btn(title,'Clear',()=>{selection=[];feedback('');render()},'text')
  if(!map){elm(panel,'p',mapIssue||'Read the active map to select rooms.');btn(panel,'Read map again',$('reload').onclick);return}
@@ -641,6 +658,7 @@ function roomPanel(){
   for(const r of map.rooms)row(panel,(map.rooms.indexOf(r)+1)+'. '+r.name,savedSettings(r.id)||'No room settings')
   return
  }
+ if(canZone())btn(panel,zoning?'Cancel area':area?'Draw another area':'Clean an area',()=>{zoning=!zoning;area=null;feedback(zoning?'Drag a rectangle on the map.':'');drawMap();render()},'text')
  if(map.rooms.length<=12)btn(panel,'Select all rooms',()=>{if(!busy||polling){selection=map.rooms.map(r=>r.id);feedback('');render()}},'text')
  const tiles=elm(panel,'div','','tiles')
  for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+(planView?.numbered(r.id)?(map.rooms.indexOf(r)+1)+'. ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}

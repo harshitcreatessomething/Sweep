@@ -7,7 +7,7 @@ const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/li
 const {checks,charging,project}=require('./sensors.cjs')
 const {probe,job}=require('./readings.cjs')
 const inspectOnly=process.argv.includes('--inspect-robot')
-const planner=require('./planner.cjs'),engine=require('./map-engine.cjs'),{mapStore}=require('./map-store.cjs'),{recorder,driving}=require('./recorder.cjs')
+const planner=require('./planner.cjs'),engine=require('./map-engine.cjs'),{mapStore}=require('./map-store.cjs'),zone=require('./zone.cjs'),{recorder,driving}=require('./recorder.cjs')
 const cubeClasses=new Set(['6r6dbt','delg6a'])
 const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDring',{act:'start'}],'Stop drying':['setAirDring',{act:'stop'}]}
 Object.assign(actions,{Once:['setCleanCount',{count:1}],Twice:['setCleanCount',{count:2}],Quick:['setAdvancedMode',{enable:0}],Full:['setAdvancedMode',{enable:1}],'Vacuum':['setWorkMode',{mode:1}],'Vac + mop':['setWorkMode',{mode:0}],Quiet:['setSpeed',{speed:1000}],Normal:['setSpeed',{speed:0}],Max:['setSpeed',{speed:1}],Low:['setWaterInfo',{amount:0}],Mid:['setWaterInfo',{amount:1}],High:['setWaterInfo',{amount:2}]})
@@ -91,7 +91,15 @@ async function accessAudit(send,map){
  return {...out,at:Date.now()}
 }
 const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
-function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=inspectOnly&&!process.env.SWEEP_TEST?require('./map-feed.cjs').subscribe:null){
+// The installed app listens for outlines only when its owner has added the certificate file.
+function receiver(){
+ if(process.env.SWEEP_TEST)return null
+ const {subscribe,trustedCA}=require('./map-feed.cjs')
+ if(inspectOnly)return subscribe
+ const file=require('node:path').join(__dirname,'..','ca.pem')
+ return process.env.SWEEP_MANAGED&&fs.existsSync(file)?(session,floor,options)=>subscribe(session,floor,{...options,trust:(_,pin)=>trustedCA(file,pin)}):null
+}
+function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=receiver()){
  let feed,editor,book,currentMid,outline=null
  function disconnect(){
   feed?.close();feed=null;editor?.revoke();book=null;currentMid=null;outline=null
@@ -102,7 +110,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   currentMid=mid;book.load(mid);book.state(lastState)
  }
  function startFeed(selected){
-  if(!readOnly||!listen)return
+  if(!listen)return
+  if(!readOnly){
+   feed=listen(selected.ecovacs,async()=>{if(bot!==selected)throw Error();return (await planner.activeMap((n,d)=>request(selected,n,d,AbortSignal.timeout(7000)))).mid},
+    {onDrawing:(drawing,info)=>{if(selected===bot)outline={mid:drawing.mid,info}}})
+   return
+  }
   if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')
    let store
@@ -185,7 +198,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  // Sweep's own maps stay on this PC, encrypted for this Windows user. A read-only session
  // can show them and never writes them.
  const keepsMaps=!!storage||!!process.env.SWEEP_MANAGED&&!process.env.SWEEP_TEST
- let maps,lastFloor=null
+ let maps,lastFloor=null,lastLearned=null
  const store=()=>maps||=mapStore({dir,crypt:vault.crypt,readOnly})
  const owner=()=>crypto.createHash('sha256').update(String(bot.ecovacs.vacuum.did)).digest('hex')
  // Learn the floor while the robot drives. Runs beside other reads, so Stop never waits for it.
@@ -205,7 +218,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  }
  const finish=(result,model)=>{
   const {driven,...rest}=result
-  return {...rest,learned:engine.learn(model,driven)}
+  return {...rest,learned:lastLearned=engine.learn(model,driven)}
  }
  async function floor(){
   const limit=AbortSignal.timeout(28000)
@@ -215,14 +228,15 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }
   const map=await planner.rooms(read).catch(()=>null)
   const reading=await engine.collect(read,{map,budget:22000})
-  // Outlines that the robot pushed by itself fill the gap in its normal answer.
+  // The robot sends its outline as a separate message after that question. Wait a moment for it.
+  if(map&&feed&&!readOnly&&!reading.parts.outlines&&outline?.mid!==map.mid)for(let i=0;i<15&&outline?.mid!==map.mid;i++)await new Promise(done=>setTimeout(done,200))
   if(map&&!reading.parts.outlines&&outline?.mid===map.mid)try{const found=engine.sections(outline.info);if(found.rooms.size||found.walls.length){reading.parts.outlines=found;reading.status.outlines='pushed'}}catch{}
   if(map&&!reading.parts.outlines&&!readOnly&&Date.now()-offers.at>3600000)explore(map.mid)
   if(!trail&&activePlan&&keepsMaps)try{const past=privateFile('recent-route');if(past?.owner===owner())trail={...past,runs:past.runs.map(r=>({...r,layout:r.layout||past.signature}))}}catch{}
   const samples=trail&&activePlan&&map?.mid===activePlan.mid?trail.runs.filter(r=>r.layout===activePlan.signature).flatMap(r=>r.points):[]
-  const model=engine.build(reading,{samples:samples.slice(-1500)});lastFloor=model
+  const model=engine.build(reading,{samples:samples.slice(-1500)});lastFloor=model;lastLearned=null
   if(!keepsMaps||readOnly||!model.mid)return {model,live:true,changes:[],versions:[]}
-  try{const saved=store().save(owner(),model,samples);return finish({...saved,live:true},saved.model)}
+  try{const saved=store().save(owner(),model,samples);lastFloor=saved.model;return finish({...saved,live:true},saved.model)}
   catch{return {model,live:true,changes:[],versions:[],warning:'This map could not be saved on this PC.'}}
  }
  let trail=null,storedAt=0,statsAt=0
@@ -369,7 +383,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    const signal=AbortSignal.timeout(2000)
    const [clean,faults]=await Promise.allSettled(['getCleanInfo_V2','getError'].map(n=>request(bot,n,{},signal)))
    return {...job(clean.value),faults:project('Faults',faults.value).code}
-  }else if(['rooms','audit','optimize','roomStart','profile'].includes(q.op)){
+  }else if(['rooms','audit','optimize','roomStart','zoneStart','profile'].includes(q.op)){
    await check()
    const deadline=q.op==='rooms'?AbortSignal.timeout(8000):undefined
    const send=(n,d)=>request(bot,n,d,deadline)
@@ -378,6 +392,15 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(q.op==='rooms'){const plan=reference(map);return {...map,plan}}
    if(map.mid!==q.mid||q.signature!==JSON.stringify(map.rooms))fail('Map changed. Load rooms again.')
    if(q.op==='audit')return accessAudit(send,map)
+   if(q.op==='zoneStart'){
+    // The rectangle must lie on floor that this session has read for the same map.
+    if(lastFloor?.mid!==map.mid)fail('Load the floor plan again before cleaning an area.')
+    const area=zone.plan(q.corners,lastFloor,lastLearned),now=await send('getCleanInfo_V2')
+    if(job(now).state!=='idle')fail('Wait for the robot to become idle.')
+    stillCurrent()
+    await send(...zone.command(area.box))
+    return {ack:true,box:area.box}
+   }
    if(!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||new Set(q.ids).size!==q.ids.length||q.ids.some(id=>!map.rooms.some(r=>r.id===id)))fail('Select 1–12 rooms from the current map.')
    if(q.op==='optimize')return planner.optimize(map.rooms,q.ids,q.base,q.focus)
    const state=await send('getCleanInfo_V2')

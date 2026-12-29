@@ -14,6 +14,8 @@
 | `map-feed.cjs`, `geometry.cjs` | Verified push receiver and its decoder (Codex) |
 | `floor-book.cjs`, `studio.*`, `model.cjs` | Read-only pilot: map editor and pairing (Codex) |
 | `recorder.cjs` | Follows positions during a cleaning |
+| `zone.cjs` | Checks one rectangle and builds its command |
+| `push-check.cjs` | Read-only test of the push channel, `npm run inspect-push` |
 | `map-store.cjs` | Encrypted versions and the driven-floor record |
 | `floor.js` | Draws. Solid is measured, flat color is learned, dashed is incomplete. |
 | `capabilities.cjs`, `inspect.cjs` | Read-only survey and report |
@@ -37,7 +39,7 @@
 ## Open work
 
 1. **Fresh sign-in** with the owner at the keyboard. One attempt.
-2. **Push test** in the read-only pilot with the pinned authority. Report the receiver status and the number of outlines only.
+2. **Push test**: put `ca.pem` next to the app folder and run `npm run inspect-push` while the robot is docked. Repeat it during a cleaning if nothing arrives.
 3. **Supervised cleaning** of one room with version 61 installed. Steps below.
 4. Two windows with push use one client ID. Decide which one listens.
 5. Join the map editor's names with the floor plan. They are stored separately today.
@@ -54,6 +56,7 @@ Only after the owner says so, in the room with the robot, with children, pets an
 4. Compare the learned floor with the real room: size, borders, false patches.
 5. Read the trace and the outline status during the drive. Note only whether data arrived.
 6. Repeat the room once. Check that the plan grows and does not jump.
-7. Press **Dock**. Confirm by eye.
+7. Under Rooms, choose **Clean an area** and draw about 1.5 by 1.5 m on open floor. Check that the robot goes there and nowhere else.
+8. Press **Dock**. Confirm by eye.
 
 Stop the test at any unexpected movement, fault or wrong floor. Use the button on the robot if Stop does not work.

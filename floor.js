@@ -41,7 +41,7 @@ window.SweepFloor=(()=>{
   const pad=Math.max(300,(x1-x0+y1-y0)*.03),w=Math.max(1000,x1-x0)+pad*2,h=Math.max(1000,y1-y0)+pad*2
   return {x:(x0+x1)/2-w/2,y:(y0+y1)/2-h/2,w,h}
  }
- function draw(root,{model,learned,live},{selection=[],active=[],onRoom,trip=[],simulated=[]}={}){
+ function draw(root,{model,learned,live},{selection=[],active=[],onRoom,trip=[],simulated=[],area=null,onArea=null}={}){
   const all=extent(model,learned)
   if(!all)return null
   const id=[model.mid,all.x,all.y,all.w,all.h].map(v=>typeof v==='number'?Math.round(v/500):v).join()
@@ -79,6 +79,9 @@ window.SweepFloor=(()=>{
    if(a&&b)make(svg,'path',{d:line([a,b]),fill:'none',stroke:'#93a5bd','stroke-width':2,'stroke-dasharray':'5 5',...thin}).parentNode.prepend(svg.lastChild)
   }
   for(const p of simulated)if(p.length>1)make(top,'path',{d:line(p),fill:'none',stroke:'#7a4fd0','stroke-width':1.4,'stroke-dasharray':'2 3',...thin})
+  const frame=make(top,'path',{fill:'#ef511f22',stroke:'#c23a0c','stroke-width':2.4,...thin,display:'none'})
+  const outline=box=>{if(!box)return frame.setAttribute('display','none');const [a,b,c,d]=box;frame.removeAttribute('display');frame.setAttribute('d',line([[a,b],[c,b],[c,d],[a,d]],true))}
+  outline(area)
   const marks=[]
   if(model.dock){const g=make(top,'g',{});make(g,'rect',{x:-11,y:-9,width:22,height:18,rx:5,fill:'#30332f'});make(g,'path',{d:'M1-6-4 1h4l-1 5 5-7H0z',fill:'#fff'});marks.push([g,model.dock,0])}
   // On the dock, one mark is clearer than two on top of each other.
@@ -109,7 +112,10 @@ window.SweepFloor=(()=>{
   // Drag to move, pinch or scroll to zoom. A press that moves is not a room tap.
   const fingers=new Map();let moved=false,spread=0
   const at=e=>{const b=svg.getBoundingClientRect(),u=unit(),ox=(b.width-view.w/u)/2,oy=(b.height-view.h/u)/2;return [(e.clientX-b.left-ox)*u/view.w,(e.clientY-b.top-oy)*u/view.h]}
-  svg.onpointerdown=e=>{fingers.set(e.pointerId,[e.clientX,e.clientY]);if(fingers.size===1)moved=false;spread=0}
+  // With `onArea`, one finger draws a rectangle instead of moving the map.
+  const place=e=>{const [x,y]=at(e);return [Math.round(view.x+x*view.w),Math.round(-(view.y+y*view.h))]}
+  let corner=null,drawn=null
+  svg.onpointerdown=e=>{if(onArea&&!fingers.size){corner=place(e);drawn=null}else corner=null;fingers.set(e.pointerId,[e.clientX,e.clientY]);if(fingers.size===1)moved=false;spread=0}
   svg.onpointermove=e=>{
    const from=fingers.get(e.pointerId);if(!from)return
    const now=[e.clientX,e.clientY]
@@ -117,7 +123,9 @@ window.SweepFloor=(()=>{
     const dx=now[0]-from[0],dy=now[1]-from[1]
     if(!moved&&Math.hypot(dx,dy)<6)return
     if(!moved)svg.setPointerCapture?.(e.pointerId)
-    moved=true;const u=unit();view.x-=dx*u;view.y-=dy*u;clamp();apply()
+    moved=true
+    if(corner){const p=place(e);drawn=[...corner,...p];outline(grow(drawn));return}
+    const u=unit();view.x-=dx*u;view.y-=dy*u;clamp();apply()
    }
    fingers.set(e.pointerId,now)
    if(fingers.size===2){
@@ -126,10 +134,17 @@ window.SweepFloor=(()=>{
     spread=d
    }
   }
-  svg.onpointerup=svg.onpointercancel=e=>{fingers.delete(e.pointerId);spread=0;setTimeout(()=>{if(!fingers.size)moved=false},0)}
+  svg.onpointerup=svg.onpointercancel=e=>{
+   if(corner&&fingers.size===1){const done=e.type==='pointerup'?drawn:null;corner=drawn=null;if(done)onArea(grow(done));else outline(area)}
+   fingers.delete(e.pointerId);spread=0;setTimeout(()=>{if(!fingers.size)moved=false},0)}
   svg.addEventListener?.('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),...at(e))},{passive:false})
   apply()
   return {zoom,fit(){view={...all};apply()},level,numbered:id=>labels.some(l=>l.r.id===id&&l.numbered)}
+ }
+ // The same rule as zone.cjs: a side shorter than one metre grows around its middle.
+ function grow([a,b,c,d]){
+  const side=(p,q)=>{const m=(p+q)/2,h=Math.max(Math.abs(p-q),1000)/2;return [Math.round(m-h),Math.round(m+h)]},[x0,x1]=side(a,c),[y0,y1]=side(b,d)
+  return [x0,y0,x1,y1]
  }
  const when=t=>new Date(t).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
  // One short line that never lets a saved or partial map pass for a complete live one.
@@ -153,5 +168,5 @@ window.SweepFloor=(()=>{
   ]
   return {rows,missing:model.missing,notes:model.notes,changes,versions,warning,live}
  }
- return {draw,caption,details,drawable:d=>!!d?.model&&(['floor plan','room outlines','positions'].includes(d.model.level)||d.learned?.area>=1)&&!!extent(d.model,d.learned)}
+ return {draw,grow,caption,details,drawable:d=>!!d?.model&&(['floor plan','room outlines','positions'].includes(d.model.level)||d.learned?.area>=1)&&!!extent(d.model,d.learned)}
 })()

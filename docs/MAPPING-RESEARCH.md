@@ -15,7 +15,7 @@ Tested live on `delg6a`, firmware 6.2.7, idle:
 | Map tiles, older room polygons | No answer | Decoders are ready and tested with made-up data |
 | Cleaning trace | Empty while idle | Needs a movement test |
 
-Notes from other projects say that the plain Cube sends outlines as a push message (`onMapInfo_V2`), mostly while cleaning. That fits this result. It has not been confirmed on this robot.
+ha-yeedi reports that Yeedi robots never put the outline into the answer. They push it as a separate `onMapInfo_V2` message after each `getMapInfo_V2` request, now and then, mostly while cleaning. That fits this result. `npm run inspect-push` checks it on this robot. It only listens and reads.
 
 ## Three levels, always labeled
 
@@ -51,7 +51,7 @@ On the made-up test home, two driven rooms came out at 16.8 of 18 m² and 7.1 of
 
 The push server `mq-*.ecouser.net:8883` uses a certificate from a private Ecovacs authority. A verified connection from the test PC failed with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. The pinned `ecovacs-deebot` library avoids this by **not verifying the server at all** (`rejectUnauthorized` defaults to `false`). Its login then sends the account token to whoever answers.
 
-Sweep does not use that session. `map-feed.cjs` (PR #6) opens its own connection with verification on and trusts one pinned Ecovacs authority. The certificate file is not in this repository. Without it the receiver stays off. The receiver subscribes to one topic, sends no command and runs in the read-only pilot only. It has not been tested with the real server.
+Sweep does not use that session. `map-feed.cjs` (PR #6) opens its own connection with verification on and trusts one pinned Ecovacs authority. The certificate file is not in this repository. Without it the receiver stays off. The receiver subscribes to one topic and sends no command. The installed app uses it only when its owner has put `ca.pem` into Sweep's `Controller` folder. It has not been tested with the real server.
 
 A pushed outline goes through the same engine as any other source. If the normal answer has no outline, the pushed one for the same floor completes the plan.
 

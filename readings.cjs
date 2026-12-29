@@ -32,7 +32,9 @@ function job(data){
  const content=data?.cleanState?.content
  const value=content?.value
  const ids=content?.type==='spotArea'&&typeof value==='string'&&/^\d{1,8}(,\d{1,8}){0,79}$/.test(value)?value.split(','):[]
- return {state,ids}
+ // A job on one rectangle reports its corners.
+ const zone=content?.type==='customArea'&&typeof value==='string'&&/^-?\d{1,6}(\.\d+)?(,-?\d{1,6}(\.\d+)?){3}$/.test(value)?value.split(',').map(Number):null
+ return {state,ids,...(zone&&{zone})}
 }
 function parts(data){
  const labels={brush:'Main brush',sideBrush:'Side brush',heap:'Filter',filter:'Filter',roundMop:'Mop pad'}

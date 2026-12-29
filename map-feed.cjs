@@ -114,12 +114,13 @@ function subscribe(session,activeFloor,options={}){
   client.on('close',()=>{if(!dead&&client.options.reconnectPeriod)status='Disconnected'})
   client.on('connect',()=>{
    if(dead)return
-   client.subscribe(topic,{qos:0},(error,granted)=>{
+   // The push check also counts other message names. Only the outline topic is ever read.
+   client.subscribe(options.observe?topic.replace('onMapInfo_V2','+'):topic,{qos:0},(error,granted)=>{
     if(dead)return
     status=error||granted?.[0]?.qos!==0?'Subscription rejected':'Listening for outlines'
    })
   })
-  client.on('message',receive)
+  client.on('message',(name,bytes,packet)=>{const word=String(name).split('/')[2];if(/^[A-Za-z_0-9]{2,40}$/.test(word))options.observe?.(word,bytes?.length||0);receive(name,bytes,packet)})
  }catch{status='Broker unavailable'}
  return result
 }

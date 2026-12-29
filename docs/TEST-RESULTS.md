@@ -26,6 +26,7 @@ The report ran on an earlier build of this branch. The changes made because of i
 - Fresh sign-in. The owner has to type the password. It may end the saved session, and error 0005 must not be retried.
 - Pushed outlines with the pinned certificate.
 - The learned floor, the position recorder and the trace. They need a supervised cleaning.
+- Cleaning one area. The command is known from other Yeedi models only.
 - Installing version 61 on Windows, and phone pairing.
 - Any movement, station action or setting change.
 
@@ -38,6 +39,7 @@ Node 24 on Linux.
 | Rooms, planner and controller (`map-test`) | 37 of 37 |
 | Push feed (`push-test`) | 8 of 8 |
 | Map editor (`studio-test`) | 5 of 5 |
+| Area cleaning and push check (`zone-test`) | 9 of 9 |
 | Floor engine, storage, recorder, survey, study (`floor-test`) | 41 of 41 |
 | Coverage simulation (`coverage-test`) | 18 of 18 |
 | Planner, sensors, cloud, recovery, interface, loopback | Pass |
@@ -45,7 +47,7 @@ Node 24 on Linux.
 | Offline package | Builds, installs, refuses changed files, restores the previous version, then the original package |
 | Chrome at 320, 390 and 1280 px | Floor plan, learned floor, cut outline, cleaning, zoom, drag, wheel, fit: no sideways scrolling, no script errors |
 
-**Do the tests notice broken code?** 102 guards were removed or changed one at a time in the map, storage, recorder, survey, push and server code. 100 were caught. The other two are second safety nets behind a check that already stops the same case. The first round had missed 31 of 72, so nine tests were added.
+**Do the tests notice broken code?** 116 guards were removed or changed one at a time in the map, storage, recorder, survey, push, area and server code. 114 were caught. The other two are second safety nets behind a check that already stops the same case. The first round had missed 31 of 72, so nine tests were added.
 
 ## 4. Review of PR #5 and PR #6
 
@@ -64,7 +66,7 @@ PR #6 keeps certificate checks on, pins one authority, subscribes to one topic a
 
 ## 5. Improvement cycles
 
-54 cycles, each with a finding, a change and a check. Repeated runs are not counted.
+60 cycles, each with a finding, a change and a check. Repeated runs are not counted.
 
 | # | Found | Changed | Checked by |
 | --- | --- | --- | --- |
@@ -122,3 +124,9 @@ PR #6 keeps certificate checks on, pins one authority, subscribes to one topic a
 | 52 | Own ring rule too generous for corner-only outlines | 15 cm limit | Corner test |
 | 53 | A cut text can lose digits of its last number | Last point dropped | Cut-text test |
 | 54 | Two separate map paths | Pushed outline feeds the floor plan | Push-to-plan test |
+| 55 | The documents said that nothing can steer the robot | Corrected, with evidence for each way | Library and two projects |
+| 56 | No control finer than a room | Draw one rectangle and clean it | Chrome at three sizes, exact corners |
+| 57 | An area could lie off the map | Must cover known floor | Refusal tests |
+| 58 | No way to test the push channel alone | `npm run inspect-push` | Made-up server |
+| 59 | Pushed outlines worked in the pilot only | The installed app waits for them and saves them | Reopen test |
+| 60 | Four rooms could be read as a rectangle, and other messages as outlines | Two tests for those guards | Broken on purpose |

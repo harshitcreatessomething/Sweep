@@ -73,7 +73,7 @@ Sweep accepts device classes `6r6dbt` and `delg6a`. The underlying library infer
 | Tab | What you can do |
 | --- | --- |
 | **Clean** | Review suction, water level, passes and cleaning mode. Use whole-floor controls even when rooms are unavailable. |
-| **Rooms** | Choose up to 12 rooms, set the dock room and compare the estimated number of doorway crossings, including the return trip. |
+| **Rooms** | Draw one area on the floor plan and clean only that. Choose up to 12 rooms, set the dock room and compare the estimated number of doorway crossings, including the return trip. |
 | **Station** | Request dustbin emptying, mop washing or drying when supported. |
 | **Report** | Run 23 read-only checks, including faults, position, charging, dock settings and lifetime cleaning totals. Some fields may be unavailable. |
 

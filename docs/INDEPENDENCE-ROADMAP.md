@@ -33,7 +33,7 @@ It should stay a separate, reversible experiment on a spare network, and only if
 
 ## What Sweep plans, and what it does not
 
-`coverage.cjs` and `study.cjs` calculate lanes, coverage, time and missed spots **in simulation**. The robot does not accept a path, so none is sent. With small obstacles the simulated overlap rises to 36–57%, and speeds are assumptions. Use the numbers to compare rooms, not to promise a result.
+`coverage.cjs` and `study.cjs` calculate lanes, coverage, time and missed spots **in simulation**. The robot does not accept a path, so none is sent. It may accept one rectangle at a time, see [HARDWARE-CAPABILITIES.md](HARDWARE-CAPABILITIES.md). Missed spots from a study can be sent that way, each after a confirmation. With small obstacles the simulated overlap rises to 36–57%, and speeds are assumptions. Use the numbers to compare rooms, not to promise a result.
 
 ## No self-changing code
 

@@ -46,7 +46,19 @@ The public fault-code list covers all Ecovacs models, so a code in that list doe
 
 ## Limits that software cannot remove
 
-- Sweep cannot steer wheels, choose lanes or slow the robot down. It can start whole-floor or room jobs. The robot picks its own path.
+- The robot plans its own lanes inside a room or an area. Sweep has no proven way to choose single lanes.
+
+## Steering: what is known
+
+An earlier version of this page said that no command can steer the robot. **That was too strong.** Nothing here has been tried on this Cube, because every one of these commands moves it.
+
+| Way | Evidence | State in Sweep |
+| --- | --- | --- |
+| Rooms, in a chosen order | Works on Yeedi robots. Room jobs were used with earlier Sweep versions. | Available |
+| **One rectangle** (`clean_V2`, `customArea`) | The Yeedi app offers areas. ha-yeedi uses the command on other Yeedi models and reports lanes about 30 cm apart, and one straight line for a very thin rectangle. | Available under Rooms, marked as not confirmed on this Cube |
+| **Driving by hand** (`move`: forward, backward, turn, stop) | The library contains it with the note that it often fails on newer models. Another project drives a Deebot X9 with it, repeating the command and stopping when the signal ends. A user review says that the Yeedi app has no such control. | Not built. Needs an answer from the owner first. |
+
+Driving by hand depends on a cloud connection. If the connection drops, a stop command can arrive late or not at all. It needs an automatic stop, a clear floor and a person next to the robot.
 - An unreadable sensor stays unreadable without firmware changes, which this project does not make.
 - All of these reads go through Yeedi cloud.
 
