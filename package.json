@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.cjs",
-    "test": "node --check app.js && node test.cjs && node planner-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
+    "test": "node --check app.js && node test.cjs && node planner-test.cjs && node map-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
     "build": "node build.cjs"
   }
 }
