@@ -1,4 +1,7 @@
 'use strict'
+// Some sandboxes deny interface enumeration during dependency loading.
+const os=require("node:os")
+try{os.networkInterfaces()}catch{os.networkInterfaces=()=>({})}
 const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypto')
 const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/library/command')
 const {checks,charging,project}=require('./sensors.cjs')
@@ -113,14 +116,15 @@ function controller(vault=require('./vault.cjs'),storage){
  }
  function reference(map){
   activePlan=null
-  if(!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST)return null
+  if(!storage&&(!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST))return null
   try{
    const rooms=map.rooms
-   const plan=privateFile('personal-plan')||{}
+   const plan={}
    const signature=crypto.createHash('sha256').update(JSON.stringify([bot.ecovacs.vacuum.did,map.mid,rooms.map(r=>[r.id,r.x,r.y])])).digest('hex')
    const saved=privateFile('priority')
+   const route=privateFile('favorite')
    activePlan={signature,mid:map.mid,ids:rooms.map(r=>r.id)}
-   return {...plan,signature,pins:saved?.signature===signature?saved.pins:{}}
+   return {...plan,signature,favorite:route?.signature===signature?route.favorite:null,pins:saved?.signature===signature?saved.pins:{}}
   }catch{return null}
  }
  let trail=null,storedAt=0,statsAt=0
@@ -168,6 +172,19 @@ function controller(vault=require('./vault.cjs'),storage){
   return {run,earlier}
  }
  const handle=async q=>{
+  if(q.op==='favorite'){
+   if(!bot||!verified||!activePlan||q.signature!==activePlan.signature)fail('Reload your map first.')
+   const {ids,base}=q
+   if(!Array.isArray(ids)||ids.length>12||new Set(ids).size!==ids.length||ids.some(i=>!activePlan.ids.includes(i))||(base!==''&&!activePlan.ids.includes(base)))fail('Choose current rooms only.')
+   const file=path.join(dir,'favorite.dpapi')
+   if(!ids.length)fs.rmSync(file,{force:true})
+   else{
+    const record={signature:activePlan.signature,favorite:{ids,base}}
+    fs.writeFileSync(file+'.tmp',vault.crypt(Buffer.from(JSON.stringify(record)),false))
+    fs.renameSync(file+'.tmp',file)
+   }
+   return {ok:true}
+  }
   if(q.op==='pins'){
    if(!bot||!verified||!activePlan||q.mid!==activePlan.mid||q.signature!==activePlan.signature||!q.pins||typeof q.pins!=='object')fail('Reload your floor plan first.')
    const pins={}
@@ -297,12 +314,12 @@ function controller(vault=require('./vault.cjs'),storage){
 module.exports={journal,accessAudit,controller,request,actions}
 if(require.main===module){
  const managed=process.env.SWEEP_MANAGED==='yes'&&process.send
- const {handle,secret,monitor}=controller(process.env.SWEEP_TEST==='1'?{clear(){}}:undefined)
+ const {handle,secret,monitor}=controller(process.env.SWEEP_TEST==='1'?{clear(){},read(){return null}}:undefined)
  if(managed){
   setInterval(()=>process.send?.({heartbeat:true}),10000).unref()
   process.on('disconnect',()=>process.exit(0))
  }
- let busy=false,monitoring=false,host,history
+ let busy=false,monitoring=false,host,history,binding
  if(managed&&!process.env.SWEEP_TEST){
   history=journal(require('node:path').join(__dirname,'..','monitor-history.json'))
   async function tick(){
@@ -342,7 +359,7 @@ if(require.main===module){
     if(text.length>32768)return res.writeHead(413).end()
    }
    let op
-   try{op=JSON.parse(text).op}catch{return res.writeHead(400).end()}
+   try{const query=JSON.parse(text);if(!binding||query.binding!==binding)return res.end(JSON.stringify({error:'Reopen Sweep.'}));op=query.op}catch{return res.writeHead(400).end()}
    if(op!=='read')return res.end(JSON.stringify({error:'Checking the robot. Please try again shortly.'}))
    const deadline=Date.now()+27000
    while(monitoring&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,120))
@@ -362,8 +379,11 @@ if(require.main===module){
   busy=true
   try{let data='';for await(const part of req){data+=part;if(data.length>32768)fail('Request too large.')}
   const q=JSON.parse(data)
+  if(['login','verify','logout','select'].includes(q.op))binding=null
+  if(!['restore','login','verify','logout','select'].includes(q.op)&&(!binding||q.binding!==binding))fail('Another tab changed the connection. Reopen Sweep.')
   if(managed)process.send({activity:!['read','position'].includes(q.op),pending:true})
   const result=await handle(q)
+  if(q.op==='select')result.binding=binding=crypto.randomUUID()
   if(['read','select'].includes(q.op))result.history=history?.summary()
   if(managed&&['read','select','logout'].includes(q.op))process.send({safe:q.op==='logout'||result.clean==='idle'&&result.dock==='charging'})
   res.end(JSON.stringify(result))}catch(e){res.end(JSON.stringify({error:e.userMessage||'No confirmation from Yeedi. Check the robot and your connection.'}))}finally{busy=false;if(managed)process.send({pending:false})}

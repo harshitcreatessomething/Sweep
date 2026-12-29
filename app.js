@@ -12,13 +12,13 @@ function notice(t=''){$('notice').textContent=t;$('notice').hidden=!t}
 const feedback=t=>$('feedback').textContent=t
 const issue=t=>{if($('modal').open)$('issue').textContent=t;else notice(t)}
 const clock=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-let view='Clean',online=false,busy=false,saved=false,device={},map=null,selection=[],base='',points=[],events=[],scan=null,settings={},mapIssue='',generation=0,diagnosing=false,runId=0
+let binding=null,view='Clean',online=false,busy=false,saved=false,device={},map=null,selection=[],base='',points=[],events=[],scan=null,settings={},mapIssue='',generation=0,diagnosing=false,runId=0
 const panel=$('panel'),bar=$('transport');panel.before(bar)
 const names={Daily:'Vacuum · Normal · Full · 1 pass',Deep:'Vacuum · Max · Full · 2 passes',Thorough:'Vac + mop · Max · High water · Full · 2 passes',Mop:'Vac + mop · Normal · Medium water · Full · 1 pass',Quiet:'Vacuum · Quiet · Quick · 1 pass'}
 const record=t=>{if(events.length>=50)events.pop();return events.unshift(clock()+' · '+t)}
 async function api(q){
  if(!local)throw Error('Preview only. Use the Windows app for live readings.')
- const r=await fetch('/api',{signal:AbortSignal.timeout(150000),method:'POST',headers:{'Content-Type':'application/json','X-Sweep-Session':location.pathname.slice(1)},body:JSON.stringify(q)})
+ const r=await fetch('/api',{signal:AbortSignal.timeout(150000),method:'POST',headers:{'Content-Type':'application/json','X-Sweep-Session':location.pathname.slice(1)},body:JSON.stringify({...q,binding})})
  if(!r.ok)throw Error('Open Sweep again with your desktop shortcut.')
  const a=await r.json();if(a.error)throw Error(a.error);return a
 }
@@ -34,6 +34,7 @@ function preview(){
  btn(p,'Back to demo',closeSheet,'primary')
 }
 function login(){
+ if(!local)return preview()
  const p=sheet('Sign in to Yeedi','Your password goes through this PC to Yeedi and is never saved by Sweep.')
  p.insertAdjacentHTML('beforeend','<form><label>Email<input type=email required id=email autocomplete=username></label><label>Password<input type=password id=pw required autocomplete=off></label><label>Account country<input id=region value=CA required maxlength=2 minlength=2></label><label><input type=checkbox id=remember checked>Keep me signed in on this PC</label><small>Windows protects the saved session for this user. You can delete it in Account.</small><button class=primary>Find my robot</button></form>')
  p.querySelector('form').onsubmit=e=>{e.preventDefault();connect({op:'login',email:$('email').value.trim(),password:$('pw').value,country:$('region').value.toLowerCase(),remember:$('remember').checked})}
@@ -57,8 +58,8 @@ async function connect(q){
 }
 async function select(d){
  const result=await api({op:'select',index:d.index})
- closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
- if(['idle',undefined].includes(device.clean))await getMap()
+ binding=result.binding;closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
+ if(device.clean==='idle')await getMap()
  else mapIssue='Reload rooms when ready. Cleaning controls are available.'
  render()
 }
@@ -153,7 +154,7 @@ function mapControls(){
  row.replaceChildren()
  if(!online||!map?.plan)return
  if(comparison||photo||showTrack)btn(row,'Live centers',()=>{comparison=false;photo=null;showTrack=false;drawMap()},'text')
- if(map.plan.paths&&!comparison)btn(row,'Previous plan',()=>{comparison=true;photo=null;showTrack=false;drawMap()},'text')
+ 
  const file=elm(row,'input');file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
  btn(row,'Use screenshot',()=>file.click(),'text')
  file.onchange=async()=>{
@@ -269,30 +270,6 @@ async function savePins(key,value){
   plan.pins=pins;marking='';render();notice(value?'Saved on this PC. No cleaning started.':'Pin removed.')
  })
 }
-function floorRender(root,svg,shape){
- const {paths,labels,dock,walls}=map.plan,pins={}
- root.classList.add('floor')
- svg.setAttribute('viewBox','-6 449 748 768')
- svg.setAttribute('aria-label','Previous floor plan for reference only')
- const colors=['#b4d9f7','#ffd1b7','#ffe6a8','#c8c6f6','#b3e7d0']
- $('mapTitle').textContent='Previous plan'
- for(const [i,r] of paths.map((_,i)=>({name:'Room '+(i+1)})).entries()){
-  const n=0
-  const room=shape('path',{d:paths[i],fill:n?'#126755':colors[i%5],'pointer-events':'none'})
-  const [x,y]=labels[i]
-  const label=shape('text',{x,y:y+10,fill:n?'white':'#122d36','text-anchor':'middle','font-size':32,'font-weight':700,'pointer-events':'none'},r.name)
-  if(label.getComputedTextLength()>(i===3?85:117)){label.setAttribute('lengthAdjust','spacingAndGlyphs');label.setAttribute('textLength',i===3?85:117)}
-  if(n){
-   shape('circle',{cx:x,cy:y-38,r:21,fill:'white','pointer-events':'none'})
-   shape('text',{x,y:y-29,'font-size':26,fill:'#126755','text-anchor':'middle','pointer-events':'none'},String(n))
-  }
- }
- shape('path',{d:walls,fill:'none',stroke:'#405669','stroke-width':8,'stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'none'})
- const [dx,dy]=dock
- shape('circle',{cx:dx,cy:dy,r:33,fill:'#173443',stroke:'white','stroke-width':5,'pointer-events':'none'})
- shape('path',{d:'M'+(dx+4)+' '+(dy-22)+'l-19 25h13l-3 19 20-26h-14Z',fill:'white','pointer-events':'none'})
- $('legend').textContent='Older screenshot · Reference only · No room commands'
-}
 function drawMap(){
  const root=$('visual');root.replaceChildren()
  const rooms=map?.rooms||[],hasCenters=rooms.length&&rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))
@@ -302,7 +279,7 @@ function drawMap(){
  const shape=(tag,attrs,text)=>{const a=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);if(text)a.textContent=text;svg.append(a);return a}
  root.classList.remove('floor')
  mapControls()
- if(map?.plan&&!showTrack&&(comparison||photo))return comparison?floorRender(root,svg,shape):currentFloor(root,svg,shape)
+ if(map?.plan&&!showTrack&&photo)return currentFloor(root,svg,shape)
  if(!local)return demoFloor(svg,shape)
  const model=hasCenters?rooms:rooms.map((r,i)=>({...r,x:Math.sin(i*6.283/rooms.length),y:Math.cos(i*6.283/rooms.length)}))
  const source=rooms.length?model:points
@@ -432,7 +409,7 @@ function clean(){
   for(const [k,v] of Object.entries(names))row(p,k,'›',()=>{closeSheet();profile(k)},v)
  })
  if(online)btn(panel,'Read current settings',()=>task(async()=>{await readSettings();render();feedback(Object.keys(settings).length?'Settings refreshed':'No settings returned. Try again.')}),'text')
- const mode=settings.Mode?.mode
+ const mode=Number(settings.Mode?.mode)
  choices('Mode',['Vacuum','Vac + mop'],['Vac + mop','Vacuum'][mode])
  choices('Suction',['Quiet','Normal','Max'],{1000:'Quiet',0:'Normal',1:'Max'}[settings.Suction?.speed])
  if(mode!==1)choices('Water',['Low','Mid','High'],['Low','Mid','High'][settings.Water?.amount])
@@ -452,7 +429,6 @@ function roomPanel(){
  const title=elm(panel,'div','','spread');elm(title,'h2','Room order'+(selection.length?' · '+selection.length:''));btn(title,'Clear',()=>{selection=[];feedback('');render()},'text')
  if(!map){elm(panel,'p',mapIssue||'Read the active map to select rooms.');btn(panel,'Read map again',$('reload').onclick);return}
  if(map.rooms.length<=12)btn(panel,'Select all rooms',()=>{if(!busy||polling){selection=map.rooms.map(r=>r.id);feedback('');render()}},'text')
- priorityPanel(panel)
  const tiles=elm(panel,'div','','tiles')
  for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}
  const label=elm(panel,'label','Dock room');const s=elm(label,'select')
@@ -471,6 +447,26 @@ function roomPanel(){
  opt.disabled=!base||selection.length<2
  if(online&&Object.values(map.plan?.pins||{}).some(p=>selection.includes(p.id)))elm(panel,'small','Among equally short routes, priority rooms come first where possible.')
  if(opt.disabled)elm(panel,'small',!base?'Choose the dock room to estimate the round trip.':'Select at least two rooms to compare routes.')
+ if(map.plan||!local){
+  const f=map.plan?.favorite||map.favorite
+  const box=elm(panel,'section','','favorite')
+  if(f?.ids.length){
+   row(box,'Favorite route','Use',()=>{selection=[...f.ids];base=f.base;render();feedback('Route loaded. Review before starting.')},f.ids.map(roomName).join(' → '))
+   btn(box,'Remove favorite',()=>saveFavorite([],''),'text')
+  }
+  if(selection.length)btn(box,f?'Replace favorite':'Save favorite route',()=>saveFavorite([...selection],base),'text')
+ }
+ priorityPanel(panel)
+}
+function saveFavorite(ids,base){
+ task(async()=>{
+  const favorite=ids.length?{ids,base}:null
+  if(online){
+   await api({op:'favorite',signature:map.plan.signature,ids,base})
+   map.plan.favorite=favorite
+  }else map.favorite=favorite
+  render();feedback((online?'':'Demo · ')+(favorite?'Route saved':'Favorite removed'))
+ })
 }
 function station(){
  elm(panel,'h2','OMNI station')
@@ -628,7 +624,9 @@ async function scanRobot(){
   for(let batch=0;batch<9;batch++){
    if(id!==runId||!online)return
    while(busy)await new Promise(r=>setTimeout(r,200))
-   const data=await api({op:'sensors',batch});result.rows.push(...data.rows)
+   if(id!==runId)return
+   let data;busy=true;try{data=await api({op:'sensors',batch})}finally{busy=false}
+   result.rows.push(...data.rows)
    for(const r of data.rows)if(r.status==='reported')settings[r.key]=r.values
    if(view==='Report')feedback(result.rows.length+' / 17 checks')
    if(!data.more)break
@@ -751,18 +749,18 @@ function chooseLayout(nodes,weights){
 
 function diagnose(){
  task(async()=>{
-  const p=sheet('Connection check','Read-only · No cleaning commands or map changes.')
+  const p=sheet('Connection check','Read-only · No cleaning commands or map changes.'),token=p.firstChild
   for(const [title,op] of [['Robot status','read'],['Map status',2],['Room list','rooms']]){
-   if(!$('modal').open||!p.querySelector('p'))break
+   if(!$('modal').open||token.parentNode!==p)break
    const label=elm(p,'p',title+' …')
    try{
     const a=await api(typeof op==='number'?{op:'sensors',batch:op}:{op})
     if(op==='read')update(a)
     label.textContent=title+' · '+(op==='read'?a.battery+'% battery':op==='rooms'?a.rooms.length+' rooms':a.rows.map(r=>r.key+' '+(r.values.state||r.status)).join(' · '))
-    if(op==='rooms'){map=a;selection=[];points=[];base='';mapIssue='';photo=null;comparison=showTrack=false;marking='';trip=null;render()}
+    if(op==='rooms'&&token.parentNode===p&&$('modal').open){map=a;selection=[];points=[];base='';mapIssue='';photo=null;comparison=showTrack=false;marking='';trip=null;render()}
    }catch(e){label.textContent=title+' · '+e.message}
   }
-  if($('modal').open)btn(p,'Done',closeSheet,'primary')
+  if($('modal').open&&token.parentNode===p)btn(p,'Done',closeSheet,'primary')
  })
 }
 function demoFloor(svg,shape){
@@ -774,6 +772,11 @@ function demoFloor(svg,shape){
   const [x,y,w,h]=boxes[i],n=selection.indexOf(r.id)+1,ink=n?'#fff':'#163e3a'
   const g=shape('g',{class:'node',role:'button',tabindex:0,'aria-label':r.name,'aria-pressed':!!n})
   g.append(shape('rect',{x,y,width:w,height:h,rx:7,fill:n?'#066957':['#bcdfd3','#f3dcb9','#cedcde','#bccfec','#e5ceed'][i],stroke:n?'#03483c':'#587271','stroke-width':1.6}))
+  const line=(d)=>g.append(shape('path',{d,stroke:ink,'stroke-width':1.6,'stroke-opacity':.52,fill:'none','stroke-linecap':'round','stroke-linejoin':'round'}))
+  if(i===0)line('M31 134h10v40h-10z M42 139h15v30H42 M31 170h26v8H31z M31 130h26v8H31z M69 139h19v29H69z')
+  if(i===1)line('M27 26h132v12H39v61H27Z M69 28h25v8H69z')
+  if(i===3)line('M310 26h72v14h-72z M339 43h19v9h-19z M322 30h10')
+  if(i===4)line('M288 244v-40h86v40Z M288 225h86 M296 230h29v10h-29z M337 230h29v10h-29z')
   const label=(t,cy,size)=>g.append(shape('text',{x:x+w/2,y:cy,fill:ink,'font-size':size,'font-weight':650,'text-anchor':'middle'},t))
   label(r.name,y+h/2+4,14)
   if(n)label(String(n),y+h/2-16,12)

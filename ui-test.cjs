@@ -1,0 +1,44 @@
+// The harness runs the real UI with no network, timer, account or device access.
+'use strict'
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict')
+class Element{
+ constructor(tag){this.tag=tag;this.children=[];this.classList={add(){},remove(){},toggle(){}};this.style={};this.dataset={};this.textContent=''}
+ append(...nodes){for(const n of nodes){n.remove();this.children.push(n);n.parentNode=this}}
+ remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);this.parentNode=null}
+ replaceChildren(...items){for(const c of this.children)c.parentNode=null;this.children=[];this.append(...items)}
+ setAttribute(k,v){this[k]=String(v)}
+ add(v){this.append(v)}
+ before(){} after(){} focus(){} scrollIntoView(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ querySelectorAll(){return []}
+ get parentElement(){return this.parentNode}
+ get firstChild(){return this.children[0]}
+}
+const ids=Object.fromEntries([...fs.readFileSync('index.html','utf8').matchAll(/id="(\w+)"/g)].map(m=>[m[1],new Element(m[1])]))
+const nav=new Element('nav'),stage=new Element('stage')
+stage.append(ids.visual,ids.statusRow)
+const dom={getElementById:k=>ids[k],querySelector:k=>k==='nav'?nav:new Element(k),querySelectorAll:()=>nav.children,body:new Element('body'),documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(ns,t)=>new Element(t),addEventListener(){}}
+const ctx=vm.createContext({document:dom,window:{},innerWidth:390,ResizeObserver:class{observe(){}},getComputedStyle:()=>({fontSize:'16px'}),setInterval(){},Option:Element,structuredClone,console})
+const run=code=>vm.runInContext(code,ctx)
+run(fs.readFileSync('app.js','utf8'))
+assert.equal(ids.modal.open,undefined)
+assert.equal(ids.visual.firstChild.children.length,5)
+;(async()=>{
+for(let i=0;i<50;i++){
+ const n=i%5
+ ids.visual.firstChild.children[n].onclick()
+ assert.equal(run('view'),'Rooms')
+ assert.equal(run('selection.length'),1)
+ ids.visual.firstChild.children[(n+1)%5].onclick()
+ assert.equal(run('selection.length'),2)
+ run('startRooms()')
+ assert.equal(run('device.clean'),'clean')
+ run("command('Pause');command('Resume');command('Dock')")
+ assert.equal(run('device.clean'),'idle')
+ for(const v of nav.children)v.onclick()
+ await ids.reload.onclick()
+ assert.equal(run('selection.length'),0)
+}
+console.log('50 demo interaction cycles passed')
+})()
