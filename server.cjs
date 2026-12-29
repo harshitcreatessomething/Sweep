@@ -1,0 +1,378 @@
+'use strict'
+const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypto')
+const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/library/command')
+const {checks,charging,project}=require('./sensors.cjs')
+const planner=require('./planner.cjs')
+const cubeClasses=new Set(['6r6dbt','delg6a'])
+const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDrying',{act:'start'}],'Stop drying':['setAirDrying',{act:'stop'}]}
+Object.assign(actions,{Once:['setCleanCount',{count:1}],Twice:['setCleanCount',{count:2}],Quick:['setAdvancedMode',{enable:0}],Full:['setAdvancedMode',{enable:1}],'Vacuum':['setWorkMode',{mode:1}],'Vac + mop':['setWorkMode',{mode:0}],Quiet:['setSpeed',{speed:1000}],Normal:['setSpeed',{speed:0}],Max:['setSpeed',{speed:1}],Low:['setWaterInfo',{amount:0}],Mid:['setWaterInfo',{amount:1}],High:['setWaterInfo',{amount:2}]})
+const fail=message=>{throw Object.assign(new Error(),{userMessage:message})}
+async function request(bot,name,data={},signal){
+ const session=bot.ecovacs, command=new Cmd(name,structuredClone(data))
+ const params=Cmd.getRequestObject(session,command)
+ const url=Cmd.getRequestUrl(session,command,params)
+ if(!url.startsWith('https://'))fail('Secure endpoint unavailable.')
+ const r=await fetch(url,{method:'POST',redirect:'error',headers:Cmd.getRequestHeaders(session,params),body:JSON.stringify(params),signal:signal||AbortSignal.timeout(12000)})
+ if(!r.ok)fail('Cloud returned HTTP '+r.status+'. Check the robot before retrying.')
+ const msg=await r.json(),body=msg.resp?.body
+ if((msg.result!=='ok'&&msg.ret!=='ok')||body?.code!==0)fail('No acknowledgement. Check robot status. Code '+(Number(msg.errno||body?.code)||'unknown'))
+ return body.data||{}
+}
+const id=API.getDeviceId(require('node:os').hostname()+'-sweep',0)
+function journal(file,now=Date.now){
+ const states=['complete','partial','failed','busy','waiting']
+ let rows=[],warning=false
+ const chargeStates=['charging','not charging','returning','unknown']
+ const valid=r=>Array.isArray(r)&&(r.length===2||r.length===3&&chargeStates.includes(r[2]))&&Number.isSafeInteger(r[0])&&states.includes(r[1])
+ try{
+  if(fs.existsSync(file)){
+   const data=JSON.parse(fs.readFileSync(file,'utf8'))
+   if(!Array.isArray(data)||!data.every(valid))throw Error()
+   rows=data
+  }
+ }catch{warning=true}
+ function recent(){
+  const t=now()
+  return rows.filter(([at])=>at<=t&&at>t-604800000).sort((a,b)=>a[0]-b[0]).slice(-2200)
+ }
+ function add(result,dock='unknown'){
+  if(!states.includes(result)||!chargeStates.includes(dock))throw Error('Invalid check result')
+  rows=recent().slice(-2199);rows.push([now(),result,dock])
+  try{
+   fs.writeFileSync(file+'.tmp',JSON.stringify(rows))
+   fs.renameSync(file+'.tmp',file)
+  }catch{warning=true}
+ }
+ function summary(){
+  const r=recent(),t=now()
+  const gaps=r.map(([at],i)=>(r[i+1]?.[0]??t)-at)
+  return {warning,charging:r.findLast(x=>x[2]==='charging')?.[0],dock:r.at(-1)?.[2],first:r[0]?.[0],last:r.at(-1)?.[0],result:r.at(-1)?.[1],success:r.findLast(x=>x[1]==='complete')?.[0],
+   gaps:gaps.filter(x=>x>420000).length,longest:Math.max(0,...gaps),total:r.length,
+   counts:Object.fromEntries(states.map(k=>[k,r.filter(x=>x[1]===k).length]))}
+ }
+ return {add,summary}
+}
+async function accessAudit(send,map){
+ const out={}
+ for(const [key,cmd,data] of [['walls','getMapSet_V2',{mid:map.mid,type:'vw'}],['wet','getMapSet_V2',{mid:map.mid,type:'mw'}],['Carpet','getCarpetInfo'],['Mode','getWorkMode'],['Localization','getRelocationState'],['Map','getMapState'],['Faults','getError']]){
+  try{
+   const v=await send(cmd,data)
+   if(data){
+    if(String(v.mid)!==String(map.mid)||v.type!==data.type||Number(v.serial)!==1)continue
+    const items=planner.unpack(v.subsets)
+    if(Array.isArray(items))out[key]=items.length
+   }else out[key]=project(key,v)
+  }catch{}
+ }
+ // A read-only sample at the center of the 8 by 8 tile grid.
+ // Never use a partial tile as a floor plan.
+ out.tile='Unavailable'
+ try{
+  const tile=await send('getMinorMap',{type:'ol',mid:map.mid,pieceIndex:27})
+  if(String(tile.mid)===map.mid&&Number(tile.pieceIndex)===27&&typeof tile.pieceValue==='string'&&tile.pieceValue.length>0){
+   out.tile='Received'
+   out.bytes=tile.pieceValue.length
+  }else out.tile='No matching data'
+ }catch{}
+ const current=await planner.rooms(send)
+ if(current.mid!==map.mid||JSON.stringify(current.rooms)!==JSON.stringify(map.rooms))fail('Map changed during access check. Reload the plan.')
+ return {...out,at:Date.now()}
+}
+function controller(vault=require('./vault.cjs'),storage){
+ let lastState,lastDock,lastBattery,stats
+ let remember=false,saved=false,lastCheck=null
+ const status=async()=>{
+  const [b,c,d]=await Promise.allSettled(['getBattery','getCleanInfo_V2','getChargeState'].map(n=>request(bot,n)))
+  const battery=b.value?.value??b.value?.level??b.value?.battery
+  if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
+  verified=Date.now()
+  lastState=c.value?.state??c.value?.status;lastDock=charging(d.value);lastBattery=Number(battery)
+  return {battery:Number(battery),clean:c.value?.state??c.value?.status,dock:charging(d.value),monitor:lastCheck}
+ }
+ const list=async()=>{
+  devices=await api.devices()
+  if(remember){try{vault.save(api.getAccountSession());saved=true}catch{saved=false}}
+  return {saved,warning:remember&&!saved?'Windows could not save this session. You can still use Sweep until you close it.':'',devices:devices.map((d,index)=>({index,name:d.nick||d.name||d.model||'Robot',model:d.class,allowed:cubeClasses.has(d.class)}))}
+ }
+ async function check(){
+  if(!bot||!verified)fail('Select your robot first.')
+  if(Date.now()-verified>45000){
+   const b=await request(bot,'getBattery')
+   const n=b.value??b.level??b.battery
+   if(!/^(?:100|[0-9]{1,2})$/.test(String(n))||!['number','string'].includes(typeof n))fail('No battery reading. Refresh the robot first.')
+   verified=Date.now()
+  }
+ }
+ let api,devices=[],bot,verified=0,secret=crypto.randomUUID()
+ let activePlan=null
+ const path=require('node:path')
+ const dir=storage||path.join(__dirname,'..')
+ function privateFile(name){
+  const file=path.join(dir,name+'.dpapi')
+  return fs.existsSync(file)?JSON.parse(vault.crypt(fs.readFileSync(file),true).toString()):null
+ }
+ function reference(map){
+  activePlan=null
+  if(!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST)return null
+  try{
+   const rooms=map.rooms
+   const plan=privateFile('personal-plan')||{}
+   const signature=crypto.createHash('sha256').update(JSON.stringify([bot.ecovacs.vacuum.did,map.mid,rooms.map(r=>[r.id,r.x,r.y])])).digest('hex')
+   const saved=privateFile('priority')
+   activePlan={signature,mid:map.mid,ids:rooms.map(r=>r.id)}
+   return {...plan,signature,pins:saved?.signature===signature?saved.pins:{}}
+  }catch{return null}
+ }
+ let trail=null,storedAt=0,statsAt=0
+ function saveTrips(){
+  const file=path.join(dir,'recent-route.dpapi')
+  fs.writeFileSync(file+'.tmp',vault.crypt(Buffer.from(JSON.stringify(trail)),false))
+  fs.renameSync(file+'.tmp',file);storedAt=Date.now()
+ }
+ function recordPoint(pos){
+  if(!activePlan||String(pos.mid)!==activePlan.mid||!process.env.SWEEP_MANAGED||process.env.SWEEP_TEST)return null
+  const {x,y}=pos.deebotPos||{}
+  if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000))return null
+  if(trail?.signature!==activePlan.signature){
+   let prior
+   try{prior=trail||privateFile('recent-route')}catch{return null}
+   const owner=crypto.createHash('sha256').update(String(bot.ecovacs.vacuum.did)).digest('hex')
+   if(prior?.owner&&prior.owner!==owner)return null
+   const runs=(prior?.runs||[]).map(r=>({...r,layout:r.layout||prior.signature}))
+   trail={signature:activePlan.signature,owner,runs}
+  }
+  const at=Date.now(),moving=['clean','cleaning','working'].includes(lastState)
+  let run=trail.runs.at(-1)
+  if(moving&&(!run||run.layout!==activePlan.signature||run.end||at-run.updated>900000)){
+   run={layout:activePlan.signature,roomCount:activePlan.ids.length,start:at,updated:at,points:[],battery:lastBattery};trail.runs.push(run);trail.runs=trail.runs.slice(-5)
+  }
+  if(!run)return null
+  const done=lastState==='idle'&&lastDock==='charging'
+  if(run.layout===activePlan.signature&&!run.end&&(moving||done)){
+   if(moving){
+    const last=run.points.at(-1)
+    if(!last||last.x!==x||last.y!==y)run.points.push({x,y,at})
+    run.points=run.points.slice(-1500)
+    run.updated=at;run.lastBattery=lastBattery
+    if(stats&&statsAt>=run.start-15000)run.stats=stats
+   }else {run.end=at;run.endBattery=lastBattery}
+   if(done||at-storedAt>60000||run.start===at){
+    try{
+     run.warning=false;saveTrips()
+    }catch{run.warning=true}
+   }
+  }
+  const archived=run.layout!==activePlan.signature
+  const earlier=trail.runs.slice(0,-1).map(r=>({start:r.start,count:r.points.length,stats:r.stats,observed:r.observed,archived:r.layout!==activePlan.signature}))
+  if(archived)return {run:{start:run.start,end:run.end,updated:run.updated,stats:run.stats,count:run.points.length,observed:run.observed,archived:true},earlier}
+  return {run,earlier}
+ }
+ const handle=async q=>{
+  if(q.op==='pins'){
+   if(!bot||!verified||!activePlan||q.mid!==activePlan.mid||q.signature!==activePlan.signature||!q.pins||typeof q.pins!=='object')fail('Reload your floor plan first.')
+   const pins={}
+   for(const [key,v] of Object.entries(q.pins)){
+    if(!['door','bath','desk'].includes(key)||(v?.id!=='missing'&&!activePlan.ids.includes(v?.id))||![v.x,v.y].every(n=>Number.isFinite(n)&&Math.abs(n)<2000))fail('Choose a point inside a room.')
+    pins[key]={id:v.id,x:v.x,y:v.y}
+   }
+   const file=path.join(dir,'priority.dpapi')
+   fs.writeFileSync(file+'.tmp',vault.crypt(Buffer.from(JSON.stringify({signature:activePlan.signature,pins})),false))
+   fs.renameSync(file+'.tmp',file)
+   return {ok:true}
+  }
+  if(q.op==='logout'){trail=null;stats=null;activePlan=null;lastCheck=null;bot=api=null;devices=[];verified=0;remember=saved=false;try{vault.clear()}catch{fail('Could not delete the Windows session. Remove yeedi.dpapi from the Sweep folder in LocalAppData.')}return {}}
+  if(q.op==='restore'){
+   if(api&&devices.length)return list()
+   try{
+    const session=vault.read()
+    if(!session)return {login:true}
+    api=new API(id,session.country,'','yeedi.com')
+    await api.restoreAccountSession(session)
+    remember=true;return await list()
+   }catch{if(!bot){api=null;devices=[]}fail('Could not resume your session. Retry or sign in again.')}
+  }
+  if(q.op==='login'){
+   lastCheck=null;bot=null;devices=[];verified=0;remember=q.remember===true;saved=false
+   if(!/^[a-z]{2}$/.test(q.country)||!q.email||!q.password)fail('Enter your account region, email and password.')
+   api=new API(id,q.country,'','yeedi.com')
+   try{await api.connect(q.email,API.md5(q.password))}
+   catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}fail('Yeedi sign-in failed. Check the region and account, or try again later.')}
+  }else if(q.op==='verify'&&api){await api.verifyDevice(q.code)}
+  else if(q.op==='select'){
+   if(!Number.isInteger(q.index)||q.index<0)fail('Choose a listed Cube.')
+   activePlan=null;trail=null;stats=null;statsAt=0;const d=devices[q.index]
+   if(!d||!cubeClasses.has(d.class))fail('This device class has not been verified as a Cube.')
+   if(bot?.ecovacs?.did!==d.did)lastCheck=null;bot=api.getDeviceObj(d,{rejectUnauthorized:true});verified=0
+  }else if(['rooms','audit','optimize','roomStart','profile'].includes(q.op)){
+   await check()
+   const deadline=q.op==='rooms'?AbortSignal.timeout(8000):undefined
+   const send=(n,d)=>request(bot,n,d,deadline)
+   if(q.op==='profile')return planner.apply(send,q.profile)
+   const map=await planner.rooms(send).catch(e=>{if(deadline?.aborted)fail('Room lookup timed out. Retry when the Cube is docked.');throw e})
+   if(q.op==='rooms')return {...map,plan:reference(map)}
+   if(map.mid!==q.mid||q.signature!==JSON.stringify(map.rooms))fail('Map changed. Load rooms again.')
+   if(q.op==='audit')return accessAudit(send,map)
+   if(!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||new Set(q.ids).size!==q.ids.length||q.ids.some(id=>!map.rooms.some(r=>r.id===id)))fail('Select 1–12 rooms from the current map.')
+   if(q.op==='optimize')return planner.optimize(map.rooms,q.ids,q.base,q.focus)
+   const state=await send('getCleanInfo_V2')
+   if((state.state??state.status)!=='idle')fail('Wait for the robot to become idle.')
+   await send('clean_V2',{act:'start',content:{type:'spotArea',value:q.ids.join(',')}})
+   return {ack:true}
+  }else if(q.op==='sensors'){
+   if(!bot||!verified)fail('Select your robot and verify battery first.')
+   if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')
+   const slice=Object.keys(checks).slice(q.batch*2,q.batch*2+2)
+   const rows=await Promise.all(slice.map(async key=>{
+    try{
+     const [name,,args]=checks[key]
+     const values=project(key,await request(bot,name,args))
+     return {key,values,status:Object.keys(values).length?'reported':'no recognized fields'}
+    }catch{return {key,status:'unavailable',values:{}}}
+   }))
+   return {rows,more:(q.batch+1)*2<Object.keys(checks).length}
+  }else if(q.op==='settings'){
+   await check()
+   const result={},signal=AbortSignal.timeout(6000)
+   const keys=['Mode','Suction','Water','Pattern','Passes']
+   for(let i=0;i<keys.length&&!signal.aborted;i+=2){
+    await Promise.allSettled(keys.slice(i,i+2).map(async key=>{
+     const fields=project(key,await request(bot,checks[key][0],{},signal))
+     if(Object.keys(fields).length)result[key]=fields
+    }))
+   }
+   return result
+  }else if(q.op==='act'){
+   await check();if(typeof q.action!=='string'||!Object.hasOwn(actions,q.action))fail('Refresh the device before sending a command.')
+   if(['Wash','Dry','Empty'].includes(q.action)&&charging(await request(bot,'getChargeState'))!=='charging')fail('Dock the robot before using the station.')
+   if(!['Pause','Resume','Stop','Dock','Empty','Wash','Dry','Stop drying'].includes(q.action)){
+    const status=await request(bot,'getCleanInfo_V2')
+    if((status.state??status.status)!=='idle')fail('Refresh and wait until the robot is idle.')
+   }
+   await request(bot,...actions[q.action]);return {ack:true}
+  }else if(!['read','position','replay','observation'].includes(q.op))fail('Invalid request.')
+  if(['login','verify'].includes(q.op)){
+   vault.clear()
+   return list()
+  }
+  if(q.op==='replay'||q.op==='observation'){
+   if(!bot||!activePlan||!trail||q.signature!==activePlan.signature||trail?.signature!==activePlan.signature)fail('Reload this map before reviewing trips.')
+   const r=trail.runs.find(r=>r.start===q.start)
+   if(!r)fail('Trip unavailable.')
+   if(q.op==='observation'){
+    if(!['door','bath','desk'].includes(q.key)||!['unknown','seen','missed'].includes(q.value))fail('Invalid observation.')
+    const before=r.observed
+    r.observed={...before,[q.key]:q.value}
+    try{saveTrips()}catch{r.observed=before;fail('Could not save this observation.')}
+   }
+   return {run:{...r,archived:r.layout!==activePlan.signature}}
+  }
+  if(q.op==='position'){
+   await check()
+   const pos=await request(bot,'getPos_V2',{type:['chargePos','deebotPos'],mid:'0'})
+   if(['clean','cleaning','working'].includes(lastState)&&Date.now()-statsAt>30000){
+    statsAt=Date.now()
+    try{stats=project('Coverage',await request(bot,'getStats'))}catch{stats=null}
+   }
+   const trace=recordPoint(pos)
+   return {...(trace?{trace}:{}),position:project('Position',pos),mid:String(pos.mid??'')}
+  }
+  if(!bot)fail('Select your Cube first.')
+  return status()
+ }
+ async function monitor(){
+  if(!bot){
+   if(api)return
+   const r=await handle({op:'restore'})
+   const candidates=r.devices?.filter(d=>d.allowed)
+   if(candidates?.length!==1)return
+   await handle({op:'select',index:candidates[0].index})
+  }
+  const state=await status()
+  const [map,location]=await Promise.allSettled([request(bot,'getMapState'),request(bot,'getRelocationState')])
+  lastCheck={at:Date.now(),built:map.value?.state==='built'&&Number(map.value?.progress)===100,localized:location.value?.state==='ok'}
+  return {...state,monitor:lastCheck}
+ }
+ return {handle,secret,monitor}
+}
+module.exports={journal,accessAudit,controller,request,actions}
+if(require.main===module){
+ const managed=process.env.SWEEP_MANAGED==='yes'&&process.send
+ const {handle,secret,monitor}=controller(process.env.SWEEP_TEST==='1'?{clear(){}}:undefined)
+ if(managed){
+  setInterval(()=>process.send?.({heartbeat:true}),10000).unref()
+  process.on('disconnect',()=>process.exit(0))
+ }
+ let busy=false,monitoring=false,host,history
+ if(managed&&!process.env.SWEEP_TEST){
+  history=journal(require('node:path').join(__dirname,'..','monitor-history.json'))
+  async function tick(){
+   if(busy){
+    // Yield to a foreground request, then retry this read once.
+    return setTimeout(()=>busy?history.add('busy'):tick(),15000).unref()
+   }
+   busy=true;monitoring=true
+   try{
+    process.send({pending:true})
+    const r=await monitor()
+    history.add(!r?'waiting':r.monitor.built&&r.monitor.localized&&r.clean&&r.dock?'complete':'partial',
+     r?.dock==='charging'?'charging':['goCharging','goCharge'].includes(r?.clean)?'returning':r?.dock==='not charging'?'not charging':'unknown')
+    process.send({safe:!!r&&r.clean==='idle'&&r.dock==='charging'})
+   }catch{history.add('failed');process.send({safe:false})}
+   finally{monitoring=false;busy=false;process.send({pending:false})}
+  }
+  setTimeout(tick,25000).unref()
+  setInterval(tick,300000).unref()
+ }
+ const server=http.createServer(async(req,res)=>{
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');res.setHeader('Referrer-Policy','no-referrer')
+  if(req.headers.host!==host)return res.writeHead(403).end()
+  if(req.method==='GET'&&req.url==='/'+secret)return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(fs.readFileSync(__dirname+'/index.html'))
+  if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<title>Sweep</title><main style="max-width:28rem;margin:12vh auto;padding:24px;font:18px/1.5 system-ui"><h1>Sweep</h1>Open the full private browser link printed in your current Start.cmd window, including everything after the port. If the window is closed, run Start.cmd again.</main>')
+  if(req.method==='GET'&&req.url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(fs.readFileSync(__dirname+'/style.css'))
+  if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
+  if(req.headers['x-sweep-session']!==secret||req.method!=='POST'||req.url!=='/api'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return res.writeHead(403).end()
+  res.setHeader('Content-Type','application/json')
+  
+  if(monitoring){
+   // Only an idempotent status read can wait. Never queue a physical command.
+   let text=''
+   for await(const part of req){
+    text+=part
+    if(text.length>32768)return res.writeHead(413).end()
+   }
+   let op
+   try{op=JSON.parse(text).op}catch{return res.writeHead(400).end()}
+   if(op!=='read')return res.end(JSON.stringify({error:'Checking the robot. Please try again shortly.'}))
+   const deadline=Date.now()+27000
+   while(monitoring&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,120))
+   if(res.destroyed)return
+   if(busy)return res.end(JSON.stringify({error:'Status check still running.'}))
+   busy=true
+   try{
+    if(managed)process.send({pending:true})
+    const result=await handle({op:'read'})
+    result.history=history?.summary()
+    if(managed)process.send({safe:result.clean==='idle'&&result.dock==='charging'})
+    return res.end(JSON.stringify(result))
+   }catch{return res.end(JSON.stringify({error:'Status unavailable. Try refreshing.'}))}
+   finally{busy=false;if(managed)process.send({pending:false})}
+  }
+  if(busy)return res.end(JSON.stringify({error:'Busy. Wait for the previous request.'}))
+  busy=true
+  try{let data='';for await(const part of req){data+=part;if(data.length>32768)fail('Request too large.')}
+  const q=JSON.parse(data)
+  if(managed)process.send({activity:!['read','position'].includes(q.op),pending:true})
+  const result=await handle(q)
+  if(['read','select'].includes(q.op))result.history=history?.summary()
+  if(managed&&['read','select','logout'].includes(q.op))process.send({safe:q.op==='logout'||result.clean==='idle'&&result.dock==='charging'})
+  res.end(JSON.stringify(result))}catch(e){res.end(JSON.stringify({error:e.userMessage||'No confirmation from Yeedi. Check the robot and your connection.'}))}finally{busy=false;if(managed)process.send({pending:false})}
+ })
+ server.listen(0,'127.0.0.1',()=>{
+  host='127.0.0.1:'+server.address().port
+  const url='http://'+host+'/'+secret
+  if(managed){process.send({ready:url});return}
+  console.log('Sweep is running. Keep this window open. Ctrl+C stops the server.\nPrivate browser link (do not share): '+url)
+  if(process.platform==='win32'&&!process.env.SWEEP_TEST)require('node:child_process').spawn('rundll32.exe',['url.dll,FileProtocolHandler',url])
+ })
+}

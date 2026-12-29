@@ -1,0 +1,13 @@
+{
+  "name": "sweep-local",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "ecovacs-deebot": "1.0.0-alpha.24",
+    "lzma": "2.3.2"
+  },
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node --check app.js && node test.cjs && node planner-test.cjs"
+  }
+}
