@@ -21,13 +21,14 @@ async function probe(read,mid,roomId){
    if(mid&&data.mid!=null&&String(data.mid)!==mid){rows.push({name,status:'Different floor'});continue}
    const fields=sizes(data)
    rows.push({name,fields,status:Object.keys(fields).length?'Received':'No recognized fields'})
-  }catch{rows.push({name,status:'Unavailable'})}
+  }catch(e){rows.push({name,status:e?.absent?'Not supported by this robot':'Unavailable'})}
  }
  return rows
 }
 function job(data){
  const motion=data?.cleanState?.motionState
- const state=['pause','paused'].includes(motion)?'paused':data?.state??data?.status
+ // The top-level state stays "clean" while a job is paused or the robot is driving home.
+ const state=['pause','paused'].includes(motion)?'paused':['goCharging','goCharge'].includes(motion)?'goCharging':data?.state??data?.status
  const content=data?.cleanState?.content
  const value=content?.value
  const ids=content?.type==='spotArea'&&typeof value==='string'&&/^\d{1,8}(,\d{1,8}){0,79}$/.test(value)?value.split(','):[]
@@ -44,28 +45,4 @@ function parts(data){
  }
  return result
 }
-// Never invent a closing edge. Only use explicitly closed rings from a single active map.
-function outlines(info,rooms,unpack){
- if(!info)return null
- try{
-  const decoded=typeof info==='string'?unpack(info):info
-  const rows=decoded?.['2']
-  if(!Array.isArray(rows)||rows.length!==rooms.length||!rows.length||rows.length>80)return null
-  const ids=new Set(rooms.map(r=>r.id)),polygons=[]
-  for(const raw of rows){
-   if(typeof raw!=='string'||raw.length>=2040)return null
-   const [id,...pairs]=raw.replace(/;$/,'').split(';')
-   if(!ids.delete(id)||pairs.length<4||pairs[0]!==pairs.at(-1))return null
-   const points=pairs.map(pair=>{
-    if(!/^-?\d{1,6},-?\d{1,6}$/.test(pair))throw Error()
-    return pair.split(',').map(Number)
-   })
-   let area=0
-   for(let i=1;i<points.length;i++)area+=points[i-1][0]*points[i][1]-points[i][0]*points[i-1][1]
-   if(!area)return null
-   polygons.push({id,points})
-  }
-  return ids.size?null:polygons
- }catch{return null}
-}
-module.exports={probe,job,parts,outlines}
+module.exports={probe,job,parts}

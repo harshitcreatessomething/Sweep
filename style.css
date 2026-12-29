@@ -71,7 +71,7 @@ nav{position:fixed;bottom:0;left:0;transform:none;width:100%;gap:0;height:var(--
 nav button{flex:1;flex-direction:column;gap:4px;font-size:11px}nav button[aria-current=true]{color:var(--blue)}nav button[aria-current=true]:after{display:none}
 .stage{height:clamp(305px,50dvh,570px);padding-bottom:8px}
 .maphead{padding:3px 16px 0}.maphead h2{font-size:17px}#reload{font-size:12px}
-#visual>svg{width:100%}#legend{font-size:12px;padding:8px 132px 6px 16px}.tools{bottom:10px;right:12px;border-radius:10px}.tools button{width:34px;min-height:32px;font-size:19px}
+#visual>svg{width:100%}#legend{font-size:12px;padding:8px 172px 6px 16px}.tools{bottom:10px;right:12px;border-radius:10px}.tools button{width:34px;min-height:32px;font-size:19px}
 .sheet{border:0;border-radius:22px 22px 0 0;padding:0 20px;overflow:visible;min-height:calc(100% - 50dvh)}
 .unit,body:not([data-view=Clean]) .unit{padding:14px 0;flex-direction:row;gap:14px;text-align:left}.cube,body:not([data-view=Clean]) .cube{font-size:55px}
 h1,body:not([data-view=Clean]) h1{font-size:21px}#statusRow{justify-content:flex-start;gap:10px;font-size:13px}#statusBtn{min-height:26px;font-size:13px}
@@ -100,3 +100,4 @@ body[data-view=Clean] #panel .spread,body[data-view=Clean] #panel>.text{grid-col
 @media(max-width:860px) and (max-height:740px){
 .stage{height:42dvh;min-height:254px}.unit{padding:8px 0 0}.setting{min-height:48px;padding:6px 0}#panel>.spread button{min-height:32px}.actions{padding:5px 0}.unit .cube{font-size:44px}#panel{padding-bottom:3px}
 }
+.plan{touch-action:none;cursor:grab;user-select:none}.plan:active{cursor:grabbing}.plan .node{cursor:pointer;outline:none}.plan .node:focus-visible .surface{stroke:#ef511f;stroke-width:3.5}#about{font-style:italic;font-weight:600}

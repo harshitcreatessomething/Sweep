@@ -45,6 +45,7 @@ function login(){
  }
  p.querySelector('form').onsubmit=e=>{e.preventDefault();connect({op:'login',email:$('email').value.trim(),password:$('pw').value,country:$('region').value.toLowerCase(),remember:$('remember').checked})}
  btn(p,'Retry saved sign-in',()=>connect({op:'restore'}),'text')
+ btn(p,'View saved map',()=>task(async()=>{await openSaved();closeSheet()}),'text')
  if(!readOnly)btn(p,'Forget saved session',forget,'text')
 }
 async function connect(q){
@@ -64,7 +65,7 @@ async function connect(q){
 }
 async function select(d){
  const result=await api({op:'select',index:d.index})
- binding=result.binding;map=null;selection=[];photo=null;points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
+ binding=result.binding;map=null;plan=null;selection=[];points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
  if(device.clean==='idle')await getMap()
  else mapIssue=readOnly?'Read only. Reload rooms when ready.':'Reload rooms when ready. Cleaning controls are available.'
  render()
@@ -105,7 +106,7 @@ async function refresh(){
  const start=revision
  try{
   const data=await api({op:'read'})
-  if(start===revision){const previous=device;update(data);if(map?.outlines&&(data.clean!==previous.clean||String(data.jobIds)!==String(previous.jobIds)))drawMap()}
+  if(start===revision){const previous=device;update(data);if(plan&&(data.clean!==previous.clean||String(data.jobIds)!==String(previous.jobIds)))drawMap()}
  }catch(e){
   if(start!==revision)return
   // Preserve Pause for a previously active job. Never offer Start or Resume from stale data.
@@ -143,8 +144,11 @@ function simulate(t){
 async function getMap(){
  if(!online)return local?login():sample()
  const previousMap=JSON.stringify(map),oldBase=base,oldSelection=selection
- trip=null;photo=null;comparison=false;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;points=[];base='';selection=[];drawMap()
+ trip=null;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;plan=null;points=[];base='';selection=[];drawMap()
  try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}mapIssue=''}catch(e){mapIssue=e.message}
+ await getPlan()
+ // Room names are known now, so show them for a running job. The reading keeps its own time.
+ if(map&&device.jobIds?.length){const seen=device.checked;update(device);$('checked').textContent=device.checked=seen}
  drawMap();if(map)record('Loaded '+map.rooms.length+' rooms');else record('Room data unavailable')
 }
 $('reload').onclick=()=>task(async()=>{await getMap();render()})
@@ -162,12 +166,13 @@ async function position(){
    const last=points.at(-1)
    if(!last||last.x!==x||last.y!==y)points.push({x,y,mid:d.mid})
    points=points.slice(-160)
+   if(plan?.live&&d.mid===plan.model.mid)plan.model.robot={x,y,a:Number.isFinite(d.position['deebotPos.a'])?d.position['deebotPos.a']:null}
   }else{
    positionIssue='Position unavailable.'
   }
  }catch{positionIssue='Position unavailable.'}
  if($('trip'))tripSummary($('trip'))
- if(!map||showTrack)drawMap()
+ if(!map||showTrack||planView)drawMap()
 }
 const roomName=id=>map?.rooms.find(r=>r.id===id)?.name||'?'
 function toggle(id){if(readOnly)return notice(roomName(id));if(busy&&!polling)return notice('Wait until the current request finishes.');if(selection.length>=12&&!selection.includes(id))return notice("Select up to 12 rooms.");selection=selection.includes(id)?selection.filter(i=>i!==id):selection.concat(id);view='Rooms';feedback('');render();const target=panel.querySelectorAll('.tiles button')[map.rooms.findIndex(r=>r.id===id)];target?.focus({preventScroll:true})}
@@ -177,62 +182,12 @@ const spots=[
  ['desk','Under the desk','Pull the chair out and secure loose cables. Check that the Cube fits between the legs and under the desk.']
 ]
 let marking=''
-let comparison=false,photo=null
 function mapControls(){
  const host=$('visual')
  let row=$('planOptions')
  if(!row){row=elm(host.parentElement,'div','','planOptions');row.id='planOptions';host.after(row)}
  row.replaceChildren()
- if(readOnly||!online||!map?.plan)return
- if(comparison||photo||showTrack)btn(row,'Live centers',()=>{comparison=false;photo=null;showTrack=false;drawMap()},'text')
- 
- const file=elm(row,'input');file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
- btn(row,'Use screenshot',()=>file.click(),'text')
- file.onchange=async()=>{
-  const src=file.files[0];if(!src)return
-  try{
-   if(src.size>15000000||!['image/png','image/jpeg','image/webp'].includes(src.type))throw Error()
-   const img=await createImageBitmap(src)
-   const canvas=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(img.width,img.height))
-   canvas.width=img.width*scale;canvas.height=img.height*scale
-   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close()
-   comparison=false;showTrack=false;photo=canvas;drawMap()
-  }catch{notice('Choose a PNG, JPEG or WebP map under 15 MB.')}
- }
-}
-function currentFloor(root,svg,shape){
- if(photo){
-  root.replaceChildren(photo);$('mapTitle').textContent='Your screenshot'
-  $('legend').textContent='Local reference for this tab only. Choose rooms from the current list.'
-  return
- }
- $('mapTitle').textContent='Current room centers'
- $('legend').textContent='Live room positions · Doorway links · Walls unavailable'
- const rooms=map.rooms
- if(!rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))){
-  root.replaceChildren();elm(root,'p','Yeedi returned room names only. Add the new screenshot for reference.');return
- }
- const xs=rooms.map(r=>r.x),ys=rooms.map(r=>r.y)
- const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2
- const scale=Math.min(300/Math.max(1,Math.max(...xs)-Math.min(...xs)),300/Math.max(1,Math.max(...ys)-Math.min(...ys)))
- svg.setAttribute('viewBox','0 0 410 420')
- svg.setAttribute('aria-label','Live room centers and doorway links')
- root.classList.add('floor')
- const nodes=rooms.map(r=>({...r,x:205+(r.x-cx)*scale,y:210-(r.y-cy)*scale}))
- const seen=new Set()
- for(const a of nodes)for(const id of a.links){
-  const b=nodes.find(r=>r.id===id),k=[a.id,id].sort().join('-')
-  if(!b||seen.has(k))continue
-  seen.add(k);shape('line',{x1:a.x,x2:b.x,y1:a.y,y2:b.y,stroke:'#81999e','stroke-width':2,'stroke-dasharray':'4 6'})
- }
- for(const [i,r] of nodes.entries()){
-  const n=selection.indexOf(r.id)+1,g=shape('g',{role:'button',tabindex:0,'aria-label':r.name,'aria-pressed':!!n,class:'anchor',transform:'translate('+r.x+' '+r.y+')'})
-  g.append(shape('circle',{r:23,fill:n?'#00735e':['#b4d9f7','#ffd1b7','#ffe6a8','#c8c6f6','#b3e7d0'][i%5],stroke:'white','stroke-width':2}))
-  g.append(shape('text',{y:6,'font-size':19,'font-weight':750,'text-anchor':'middle',fill:n?'white':'#10252b'},String(i+1)))
-  g.append(shape('title',{},r.name))
-  g.onclick=()=>toggle(r.id);g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();toggle(r.id)}}
- }
- btn(root,'Position',()=>{showTrack=true;drawMap()},'track')
+ if(online&&map&&showTrack)btn(row,'Floor plan',()=>{showTrack=false;drawMap()},'text')
 }
 async function reviewAccess(){
  if(diagnosing)return notice('Wait for the sensor checks to finish.')
@@ -301,34 +256,71 @@ async function savePins(key,value){
   plan.pins=pins;marking='';render();notice(value?'Saved on this PC. No cleaning started.':'Pin removed.')
  })
 }
-function drawOutlines(svg,shape,floor){
- $('mapTitle').textContent=floor.cachedAt?'Saved outlines':'Room outlines'
- $('legend').textContent=floor.cachedAt?'Saved '+new Date(floor.cachedAt).toLocaleString()+' · Verify layout in Rooms':'Reported by Cube'
- const all=floor.outlines.flatMap(r=>r.points)
- const xs=all.map(p=>p[0]),ys=all.map(p=>p[1])
- const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys)
- const scale=Math.min(372/(x1-x0),264/(y1-y0))
- const xy=([x,y])=>[205+(x-(x0+x1)/2)*scale,151-(y-(y0+y1)/2)*scale]
- for(const ring of floor.outlines){
-  const room=floor.rooms.find(r=>r.id===ring.id)
-  const selected=selection.indexOf(room.id)+1
-  const active=device.jobIds?.includes(room.id)&&['clean','cleaning','working'].includes(device.clean)
-  const g=shape('g',{class:'node',role:'button',tabindex:'0','aria-label':room.name,'aria-pressed':!!selected})
-  g.append(shape('polygon',{class:'surface',points:ring.points.map(p=>xy(p).join(',')).join(' '),fill:selected?'#ffdbc6':active?'#c8e9db':'#fffdf6',stroke:active?'#176647':'#514b42','stroke-width':active?3:1.6,'stroke-linejoin':'round'}))
-  const points=ring.points.map(xy)
-  const bounds=axis=>{const v=points.map(p=>p[axis]);return [Math.min(...v),Math.max(...v)]}
-  const [left,right]=bounds(0),[top,bottom]=bounds(1)
-  if(right-left>20&&bottom-top>18){
-   const label=room.name.length*9<right-left-12?room.name:String(floor.rooms.indexOf(room)+1)
-   g.append(shape('text',{x:(left+right)/2,y:(top+bottom)/2+4,'font-size':15,'text-anchor':'middle',fill:'#282621'},selected?'#'+selected+' '+label:label))
+// Sweep's own floor plan. `plan` holds the last reading and says whether it is live.
+let plan=null,planView=null,studied=null
+$('about').onclick=()=>planDetails()
+async function getPlan(){
+ try{plan=await api({op:'floor'});if(plan.changes?.length)record('Map changed · '+plan.changes.map(c=>c.text).join(' · '))}
+ catch{plan=null} // Rooms and controls work without a drawing.
+}
+async function openSaved(at){
+ const saved=await api({op:'savedFloor',at})
+ if(!saved.model)throw Error(saved.warning||'No saved map on this PC yet. Sweep saves one after it reads your robot.')
+ plan=saved;drawMap()
+}
+async function studyRooms(){
+ await task(async()=>{
+  const p=sheet('Room study','A simulation on your floor plan. Your robot chooses its own path. No command is sent.'),wait=elm(p,'p','Working…'),model=plan.model
+  const result=await api({op:'study',at:plan.live?undefined:plan.at})
+  studied={...result,model,shown:false}
+  if(!$('modal').open||wait.parentNode!==p)return
+  wait.remove()
+  for(const r of result.rooms){
+   if(!r.ready){row(p,r.name,'No complete outline');continue}
+   row(p,r.name,'About '+r.minutes+' min',null,r.area+' m²'+(r.tight?' · '+r.tight+' m² too tight to reach':'')+(r.last?' · Last trip passed '+r.last.percent+'% ('+r.last.confidence+' confidence)'+(r.last.missed.length?', '+r.last.missed.length+' spots not visited':''):''))
   }
-  g.append(shape('title',{},room.name))
-  g.onclick=()=>{if(readOnly){notice(room.name+' · '+(savedSettings(room.id)||'No room settings'));return}toggle(room.id)}
-  g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}}
+  elm(p,'small','Times are estimates for one vacuum pass. Trip figures come from sampled positions and do not prove cleaning.')
+  btn(p,'Show simulated path',()=>{studied.shown=true;closeSheet();drawMap()},'text')
+  btn(p,'Done',closeSheet,'primary')
+ })
+}
+function planDetails(){
+ const d=SweepFloor.details(plan),p=sheet('About this map',d.live?'Read from the robot just now.':'Saved on this PC. Not live.')
+ for(const [k,v,sub] of d.rows)row(p,k,v,null,sub)
+ for(const t of [...d.notes,...(d.missing.length?['Not reported: '+d.missing.join(', ')+'.']:[]),...(d.warning?[d.warning]:[])])elm(p,'p',t)
+ if(d.changes.length){elm(p,'h3','Changed since last time');for(const c of d.changes)elm(p,'p',c.text)}
+ if(d.versions.length>1){
+  elm(p,'h3','Saved versions')
+  for(const v of d.versions)row(p,new Date(v.at).toLocaleString(),'›',()=>{closeSheet();task(()=>openSaved(v.at))},v.rooms+' rooms · '+v.level)
  }
+ if(plan.model.rooms.some(r=>r.quality==='measured'))btn(p,'Study rooms',studyRooms,'text')
+ btn(p,'Done',closeSheet,'primary')
+}
+// Join positions only when they are close in time. A gap stays a gap.
+function drivenPaths(){
+ const paths=[],samples=trip?.run&&!trip.run.end&&!trip.run.archived?trip.run.points||[]:[]
+ samples.forEach((p,i)=>{if(i&&p.at-samples[i-1].at<=20000)paths.at(-1).push([p.x,p.y]);else paths.push([[p.x,p.y]])})
+ return paths
+}
+function drawPlan(root){
+ const active=plan.live&&['clean','cleaning','working'].includes(device.clean)?device.jobIds||[]:[]
+ // A saved map can be looked at. Rooms can only be chosen on the current one.
+ const usable=plan.live&&map?.mid===plan.model.mid
+ planView=SweepFloor.draw(root,plan,{selection:usable?selection:[],active,onRoom:id=>{
+  const room=plan.model.rooms.find(r=>r.id===id)
+  if(!usable)return notice(room.name+(plan.live?' · Reload the map to choose rooms.':' · Saved map. Connect to choose rooms.'))
+  if(readOnly)return notice(room.name+' · '+(savedSettings(id)||'No room settings'))
+  toggle(id)
+ },trip:drivenPaths(),simulated:studied?.model===plan.model&&studied.shown?studied.rooms.flatMap(r=>r.path?[r.path]:[]):[]})
+ if(studied?.shown&&studied.model===plan.model)btn(root,'Hide simulation',()=>{studied.shown=false;drawMap()},'track')
+ $('mapTitle').textContent=plan.live?'Floor plan':'Saved map'
+ $('legend').textContent=studied?.shown&&studied.model===plan.model?'Simulated path only':SweepFloor.caption(plan)
+ $('minus').disabled=$('plus').disabled=false;$('about').hidden=false
 }
 function drawMap(){
  const root=$('visual');root.replaceChildren();root.classList.remove('zoomed');$('minus').disabled=zoom===1;$('plus').disabled=zoom===3
+ planView=null;$('about').hidden=true
+ if(local&&!showTrack&&window.SweepFloor?.drawable(plan)){mapControls();return drawPlan(root)}
  const rooms=map?.rooms||[],hasCenters=rooms.length&&rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))
  $('mapTitle').textContent=rooms.length?'Room connections':'Position history'
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -336,13 +328,6 @@ function drawMap(){
  const shape=(tag,attrs,text)=>{const a=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);if(text)a.textContent=text;svg.append(a);return a}
  root.classList.remove('floor')
  mapControls()
- if(map?.plan&&!showTrack&&photo)return currentFloor(root,svg,shape)
- if(local&&map?.outlines?.length&&!showTrack){
-  drawOutlines(svg,shape,map)
-  if(zoom>1)applyZoom(zoom)
-  btn(root,'Position',()=>{showTrack=true;drawMap()},'track')
-  return
- }
  if(!local){demoFloor(svg,shape);if(zoom>1)applyZoom(zoom);return}
  const model=hasCenters?rooms:rooms.map((r,i)=>({...r,x:Math.sin(i*6.283/rooms.length),y:Math.cos(i*6.283/rooms.length)}))
  const source=rooms.length?model:points
@@ -581,7 +566,7 @@ function roomPanel(){
  }
  if(map.rooms.length<=12)btn(panel,'Select all rooms',()=>{if(!busy||polling){selection=map.rooms.map(r=>r.id);feedback('');render()}},'text')
  const tiles=elm(panel,'div','','tiles')
- for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+(map.outlines?(map.rooms.indexOf(r)+1)+'. ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}
+ for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+(planView?.numbered(r.id)?(map.rooms.indexOf(r)+1)+'. ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}
  const label=elm(panel,'label','Dock room');const s=elm(label,'select')
  s.add(new Option('Select the room with your dock',''));for(const r of map.rooms)s.add(new Option(r.name,r.id));s.value=base
  s.onchange=()=>{base=s.value;feedback('');render()}
@@ -844,9 +829,9 @@ function applyZoom(next){
  root.scrollTop=(root.scrollHeight-root.clientHeight)/2
  $('minus').disabled=zoom<=1;$('plus').disabled=zoom>=3
 }
-$('minus').onclick=()=>applyZoom(zoom-.5)
-$('plus').onclick=()=>applyZoom(zoom+.5)
-$('fit').onclick=()=>applyZoom(1)
+$('minus').onclick=()=>planView?planView.zoom(1/1.5):applyZoom(zoom-.5)
+$('plus').onclick=()=>planView?planView.zoom(1.5):applyZoom(zoom+.5)
+$('fit').onclick=()=>planView?planView.fit():applyZoom(1)
 if(local){$('account').textContent='Sign in';$('state').textContent='Disconnected';$('name').textContent='Yeedi Cube';render();connect({op:'restore'})}else sample()
 
 function previewRoute(rooms,ids,base){
@@ -937,7 +922,7 @@ function diagnose(){
     const a=await api(typeof op==='number'?{op:'sensors',batch:op}:{op})
     if(op==='read')update(a)
     label.textContent=title+' · '+(op==='read'?a.battery+'% battery':op==='rooms'?a.rooms.length+' rooms':a.rows.map(r=>r.key+' '+(r.values.state||r.status)).join(' · '))
-    if(op==='rooms'&&token.parentNode===p&&$('modal').open){map=a;selection=[];points=[];base='';mapIssue='';photo=null;comparison=showTrack=false;marking='';trip=null;render()}
+    if(op==='rooms'&&token.parentNode===p&&$('modal').open){map=a;selection=[];points=[];base='';mapIssue='';showTrack=false;marking='';trip=null;render()}
    }catch(e){label.textContent=title+' · '+e.message}
   }
   if($('modal').open&&token.parentNode===p)btn(p,'Done',closeSheet,'primary')

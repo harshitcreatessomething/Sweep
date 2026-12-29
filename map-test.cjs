@@ -399,22 +399,24 @@ test('map probe exposes sizes only and does not guess a missing room',async()=>{
  assert.deepEqual(cloud.writes(),[])
 })
 
-test('only closed outlines on the active map render, without changing command signatures',async()=>{
- const list=chain(1);list[0][7]='1-0-1'
+test('saved room settings load without changing command signatures',async()=>{
+ const list=chain(2);list[0][7]='1-0-1';list[1][7]='9-9-9'
  const {handle,map}=await withRooms(list)
- const ring='1;0,0;1000,0;1000,1000;0,0'
- const detail=(raw,mid='7')=>{cloud.data.getMapInfo_V2=q=>q.mid?{mid,using:1,info:pack({'2':[raw]})}:{mid:'7',using:1}}
- detail(ring)
  const result=await handle({op:'rooms'})
- assert.equal(result.outlines[0].points.length,4)
- assert.deepEqual(result.roomSettings['1'],{passes:1,speed:0,water:1})
+ assert.deepEqual(result.roomSettings,{1:{passes:1,speed:0,water:1}})
  assert.deepEqual(result.rooms,map.rooms)
- for(const bad of [ring.slice(0,-4),ring.replace('1;','2;'),ring.replace('0,0','nan,0'),'1;'+'0,0;'.repeat(515)+ring.slice(2)]){
-  detail(bad);assert.equal((await handle({op:'rooms'})).outlines,undefined)
- }
- detail(ring,'8')
- assert.equal((await handle({op:'rooms'})).outlines,undefined)
  assert.deepEqual(cloud.writes(),[])
+})
+
+test('a room without a name uses the type that the robot reports',async()=>{
+ const set=[['1','','5',''],['2','','99',''],['3','Den','5',''],['4','','5','']]
+ assert.deepEqual((await loadSet({mid:'7',type:'ar',subsets:set})).rooms.map(r=>r.name),['Kitchen #1','Room 2','Den','Kitchen #4'])
+})
+
+test('driving home is not reported as cleaning',async()=>{
+ const {handle}=await connected()
+ cloud.data.getCleanInfo_V2={state:'clean',cleanState:{motionState:'goCharging'}}
+ assert.equal((await handle({op:'read'})).clean,'goCharging')
 })
 
 test('remaining life is bounded and excludes unknown fields and missing totals',()=>{
