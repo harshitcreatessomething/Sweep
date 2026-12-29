@@ -49,7 +49,7 @@ function outlines(info,rooms,unpack){
  if(!info)return null
  try{
   const decoded=typeof info==='string'?unpack(info):info
-  const rows=decoded?.['2']
+  const rows=require('./geometry.cjs').layer(decoded,'2')
   if(!Array.isArray(rows)||rows.length!==rooms.length||!rows.length||rows.length>80)return null
   const ids=new Set(rooms.map(r=>r.id)),polygons=[]
   for(const raw of rows){

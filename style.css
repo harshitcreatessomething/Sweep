@@ -100,3 +100,6 @@ body[data-view=Clean] #panel .spread,body[data-view=Clean] #panel>.text{grid-col
 @media(max-width:860px) and (max-height:740px){
 .stage{height:42dvh;min-height:254px}.unit{padding:8px 0 0}.setting{min-height:48px;padding:6px 0}#panel>.spread button{min-height:32px}.actions{padding:5px 0}.unit .cube{font-size:44px}#panel{padding-bottom:3px}
 }
+
+.studioLaunch{display:block;text-align:center;padding:14px 18px;background:#243f34;color:#fff;border-radius:15px;font-weight:600;text-decoration:none;margin:16px 0}
+#feedState{font-size:13px;line-height:1.45;margin-top:8px}

@@ -1,6 +1,35 @@
 'use strict'
 const $=id=>document.getElementById(id),local=window.sweepLocal===true
 const readOnly=window.sweepReadOnly===true
+let pushed=null,feedRevision=0,feedBusy=false,feedState='Waiting for receiver'
+function clearFeed(){
+ pushed=null;feedRevision=0;feedState='Waiting for receiver'
+}
+async function syncFeed(){
+ if(!readOnly||!online||!binding||document.hidden||feedBusy)return
+ const session=binding
+ feedBusy=true
+ try{
+  const update=await api({op:'mapFeed',since:feedRevision})
+  if(session!==binding||!online)return
+  const changed=feedState!==update.status
+  feedState=update.status
+  if(changed&&!pushed&&!map)drawMap()
+  if(update.drawing&&update.revision>feedRevision){
+   feedRevision=update.revision
+   pushed=update.drawing
+   if(map&&map.mid!==pushed.mid){
+    map=null;selection=[];points=[];base='';trip=null;mapIssue='Floor changed. Showing the new outline.'
+   }
+   drawMap()
+  }
+ }catch{if(session===binding)feedState='Receiver unavailable'}
+ finally{
+  feedBusy=false
+  if($('feedState'))$('feedState').textContent=feedState
+ }
+}
+if(readOnly)setInterval(syncFeed,2000)
 const paths={Mode:'M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4',Suction:'M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M5 16h8a3 3 0 1 1-3 3',Water:'M12 2C9 7 5 10 5 15a7 7 0 0 0 14 0c0-5-4-8-7-13Z',Passes:'M4 10V8a3 3 0 0 1 3-3h12m-3-3 3 3-3 3M20 14v2a3 3 0 0 1-3 3H5m3-3-3 3 3 3',Pattern:'M4 5h14a2 2 0 0 1 0 4H6a2 2 0 0 0 0 4h12a2 2 0 0 1 0 4H5',Clean:'M3 11L12 3l9 8v9H3z M9 20v-7h6v7',Rooms:'M3 3h18v18H3zM3 13h10V3M13 13h8M9 13v8',Station:'M5 20V4h14v16H5ZM5 10h14M10 7h4M9 16h6',Report:'M3 12h4l3-8 4 16 3-8h4',play:'M7 4l12 8-12 8Z',dock:'M4 19V8l8-5 8 5v11H4ZM8 14h8',pause:'M8 5v14M16 5v14'}
 function icon(k){return '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
 const elm=(parent,tag,text,cls)=>{const x=document.createElement(tag);x.textContent=text??'';if(cls)x.className=cls;parent.append(x);return x}
@@ -64,7 +93,7 @@ async function connect(q){
 }
 async function select(d){
  const result=await api({op:'select',index:d.index})
- binding=result.binding;map=null;selection=[];photo=null;points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
+ clearFeed();binding=result.binding;map=null;selection=[];photo=null;points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
  if(device.clean==='idle')await getMap()
  else mapIssue=readOnly?'Read only. Reload rooms when ready.':'Reload rooms when ready. Cleaning controls are available.'
  render()
@@ -77,7 +106,7 @@ $('account').onclick=()=>{
   const panel=sheet('Read-only session','Your saved sign-in stays on this PC. Close the terminal to end the inspection.')
   btn(panel,'Test fresh sign-in',()=>{
    if(busy)return issue('Wait for the current check to finish.')
-   online=false;binding=null;map=null;scan=null;points=[];device={};settings={};events=[];trip=null
+   clearFeed();online=false;binding=null;map=null;scan=null;points=[];device={};settings={};events=[];trip=null
    $('name').textContent='Yeedi Cube';$('state').textContent='Disconnected';$('battery').textContent='—'
    $('connection').textContent='READ ONLY';render();login()
   })
@@ -154,8 +183,8 @@ async function position(){
  try{
   const d=await api({op:'position'}),x=d.position['deebotPos.x'],y=d.position['deebotPos.y']
   if(Number.isFinite(x)&&Number.isFinite(y)){
-   if(map&&d.mid&&d.mid!=='0'&&map.mid!==d.mid){
-    points=[];map=null;selection=[];base='';mapIssue='The floor changed. Reload rooms before cleaning.';render();return
+   if(d.mid&&d.mid!=='0'&&(map&&map.mid!==d.mid||pushed&&pushed.mid!==d.mid)){
+    pushed=null;points=[];map=null;selection=[];base='';mapIssue='The floor changed. Reload rooms before cleaning.';render();return
    }
    trip=d.trace||null
    if(points.length&&points.at(-1).mid!==d.mid)points=[]
@@ -327,6 +356,45 @@ function drawOutlines(svg,shape,floor){
   g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}}
  }
 }
+function drawReceived(svg,shape,drawing){
+ const points=drawing.lines.flatMap(line=>line.points)
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys)
+ const scale=Math.min(360/Math.max(1,x1-x0),246/Math.max(1,y1-y0))
+ const position=([x,y])=>[205+(x-(x0+x1)/2)*scale,146-(y-(y0+y1)/2)*scale]
+ $('mapTitle').textContent=drawing.partial?'Partial outline':'Floor plan'
+ $('legend').textContent=(drawing.source||'Received')+' · '+new Date(drawing.at).toLocaleTimeString()
+ const labels=[]
+ const palette=['#e2eee7','#f6e4cd','#e2ebf6','#ece2f0']
+ for(const line of [...drawing.lines].sort((a,b)=>Number(!!b.room)-Number(!!a.room))){
+  const room=map?.mid===drawing.mid&&map.rooms.find(r=>r.id===line.room)
+  const active=line.room&&device.jobIds?.includes(line.room)&&['clean','cleaning','working'].includes(device.clean)
+  const coords=line.points.map(position)
+  const surface=shape(line.closed?'polygon':'polyline',{points:coords.map(p=>p.join(',')).join(' '),
+   fill:line.closed?active?'#bde7d0':palette[Number(line.room)%4]:'none',
+   stroke:line.room?active?'#15774b':'#717974':'#292e2a','stroke-width':line.room?1.35:3,
+   'stroke-linejoin':'round','stroke-linecap':'round'})
+  if(!room||!line.closed)continue
+  surface.append(shape('title',{},room.name))
+  // Place the name inside a measured horizontal span, including for concave rooms.
+  const yvals=coords.map(p=>p[1]),low=Math.min(...yvals),high=Math.max(...yvals)
+  if(high-low<18)continue
+  const y=(low+high)/2,intersections=[]
+  for(let i=1;i<coords.length;i++){
+   const [x0,y0]=coords[i-1],[x1,y1]=coords[i]
+   if((y0>y)!==(y1>y))intersections.push(x0+(x1-x0)*(y-y0)/(y1-y0))
+  }
+  intersections.sort((a,b)=>a-b)
+  let width=0,x=0
+  for(let i=1;i<intersections.length;i+=2){
+   const size=intersections[i]-intersections[i-1]
+   if(size>width){width=size;x=intersections[i]-width/2}
+  }
+  if(width>room.name.length*8+10)labels.push({x,y,name:room.name})
+ }
+ for(const label of labels)shape('text',{x:label.x,y:label.y+4,'text-anchor':'middle','font-size':13,fill:'#25372f'},label.name)
+ svg.setAttribute('aria-label',drawing.partial?'Partial floor plan from the robot':'Floor plan from the robot')
+}
 function drawMap(){
  const root=$('visual');root.replaceChildren();root.classList.remove('zoomed');$('minus').disabled=zoom===1;$('plus').disabled=zoom===3
  const rooms=map?.rooms||[],hasCenters=rooms.length&&rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))
@@ -336,6 +404,13 @@ function drawMap(){
  const shape=(tag,attrs,text)=>{const a=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);if(text)a.textContent=text;svg.append(a);return a}
  root.classList.remove('floor')
  mapControls()
+ if(pushed&&map&&map.mid!==pushed.mid)pushed=null
+ if(readOnly&&pushed&&!showTrack){
+  drawReceived(svg,shape,pushed)
+  if(zoom>1)applyZoom(zoom)
+  if(rooms.length)btn(root,'Position',()=>{showTrack=true;drawMap()},'track')
+  return
+ }
  if(map?.plan&&!showTrack&&photo)return currentFloor(root,svg,shape)
  if(local&&map?.outlines?.length&&!showTrack){
   drawOutlines(svg,shape,map)
@@ -349,10 +424,10 @@ function drawMap(){
  if(!source.length){
   root.replaceChildren();const block=elm(root,'div','','empty')
   elm(block,'div','','robot')
-  elm(block,'b',online?(mapIssue==='Loading rooms…'?'Reading rooms…':'Room map unavailable'):'Ready to connect')
-  elm(block,'p',mapIssue||'Sign in on this PC to see your Cube.')
+  elm(block,'b',readOnly&&online?'Waiting for a floor plan':online?(mapIssue==='Loading rooms…'?'Reading rooms…':'Room map unavailable'):'Ready to connect')
+  elm(block,'p',readOnly&&online?feedState:mapIssue||'Sign in on this PC to see your Cube.')
   if(online&&mapIssue!=='Loading rooms…')btn(block,'Check connection',diagnose,'text')
-  $('legend').textContent=online?'Whole-floor controls work independently of the map.':''
+  $('legend').textContent=readOnly?'Waiting for geometry':online?'Whole-floor controls work independently of the map.':''
   return
  }
  const range=k=>{const a=source.map(r=>r[k]);return [Math.min(...a),Math.max(...a)]}
@@ -756,7 +831,29 @@ async function inspectMaps(){
   btn(p,'Done',closeSheet,'primary')
  })
 }
+function inviteStudio(remote){
+ task(async()=>{
+  const i=await api({op:'studio',remote})
+  const p=sheet(remote?'Pair a device':'Your floor plan',remote?'Open this private address on the other device and enter the code within two minutes.':'The editor can rename and divide rooms in Sweep. Your robot map stays unchanged.')
+  if(remote){
+   elm(p,'p',i.url).style.overflowWrap='anywhere'
+   elm(p,'h2',i.code)
+  }else{
+   const link=elm(p,'a','Open map editor','studioLaunch')
+   link.target='_blank';link.rel='noopener noreferrer';link.href=i.url+'/#'+i.code
+  }
+  elm(p,'small','Pairing grants map access and editing for up to 24 hours. Anyone with the code and access to this address can use it once.')
+ })
+}
 function reports(){
+ if(readOnly&&online){
+  const feed=elm(panel,'section','','priority')
+  elm(feed,'h3','Automatic floor plan')
+  btn(feed,'Edit my floor',()=>inviteStudio(false),'primary')
+  btn(feed,'Pair a device',()=>inviteStudio(true),'text')
+  btn(feed,'Revoke editor access',()=>task(async()=>{await api({op:'studio',revoke:true});feedback('Map access revoked.')}),'text')
+  const state=elm(feed,'p',feedState);state.id='feedState';state.setAttribute('role','status')
+ }
  if(online)btn(panel,'Check map data',inspectMaps,'text')
  if(online)btn(panel,'Check connection',diagnose,'text')
  elm(panel,'h2','Robot report')

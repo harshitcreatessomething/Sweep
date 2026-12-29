@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.join(process.env.LOCALAPPDATA||__dirname,'Sweep','Controller')
 const home=path.join(root,'current'),previous=path.join(root,'previous'),stage=path.join(root,'staging')
 const named='\\\\.\\pipe\\SweepController-'+crypto.createHash('sha256').update(root).digest('hex').slice(0,20)
-const files=['readings.cjs','index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
+const files=['model.cjs','floor-book.cjs','studio.cjs','studio.html','studio-test.cjs','map-feed.cjs','geometry.cjs','push-test.cjs','readings.cjs','index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex')
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
 const save=(f,v)=>{fs.writeFileSync(f+'.tmp',JSON.stringify(v));moveWithRetry(f+'.tmp',f)}
@@ -56,7 +56,7 @@ function prepare(pack){
   fs.cpSync(offline,path.join(stage,'node_modules'),{recursive:true})
  }else run(process.env.ComSpec,['/d','/s','/c','npm ci --ignore-scripts --no-fund --no-audit --prefer-offline'],stage)
  for(const f of ['app.js','server.cjs','vault.cjs'])run(process.execPath,['--check',f],stage)
- for(const f of ['map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs'])run(process.execPath,[f],stage)
+ for(const f of ['studio-test.cjs','push-test.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs'])run(process.execPath,[f],stage)
  if(!intact(stage))throw Error('Sweep integrity check failed')
 }
 function promote(){

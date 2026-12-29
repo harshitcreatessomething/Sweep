@@ -85,7 +85,49 @@ async function accessAudit(send,map){
  return {...out,at:Date.now()}
 }
 const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
-function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
+function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=inspectOnly&&!process.env.SWEEP_TEST?require('./map-feed.cjs').subscribe:null){
+ let feed,editor,book,currentMid
+ function disconnect(){
+  feed?.close();feed=null;editor?.revoke();book=null;currentMid=null
+ }
+ function setFloor(mid){
+  if(!book||mid===currentMid)return
+  if(currentMid)editor?.revoke()
+  currentMid=mid;book.load(mid);book.state(lastState)
+ }
+ function startFeed(selected){
+  if(!readOnly||!listen)return
+  if(inspectOnly&&!process.env.SWEEP_TEST){
+   const lib=require('./floor-book.cjs')
+   let store
+   try{store=lib.privateStore(selected.ecovacs.vacuum.did)}catch{}
+   book=lib.book(store)
+   const port=process.env.SWEEP_STUDIO_ORIGIN?46173:0
+   editor??=require('./studio.cjs').studio(()=>{feed?.snapshot(-1);return book},port)
+  }
+  const resolveFloor=async()=>{
+   if(bot!==selected)throw Error()
+   const limit=AbortSignal.timeout(7000)
+   const current=await planner.activeMap((name,data)=>{
+    if(bot!==selected||!name.startsWith('get'))throw Error()
+    return request(selected,name,data,limit)
+   })
+   if(selected!==bot)throw Error()
+   setFloor(String(current.mid))
+   return current
+  }
+  const readOutline=async()=>{
+   const current=await resolveFloor()
+   if(bot!==selected)return
+   if(current.info)return current
+   const detail=await request(selected,'getMapInfo_V2',{type:'0',mid:String(current.mid)},AbortSignal.timeout(6000))
+   if(String(detail?.mid)===String(current.mid))return detail
+  }
+  feed=listen(selected.ecovacs,async()=>(await resolveFloor()).mid,{readOutline,onDrawing:drawing=>{
+   if(selected!==bot)return
+   setFloor(drawing.mid);book?.observe(drawing)
+  }})
+ }
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
  const status=async()=>{
@@ -94,6 +136,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
   lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
+  book?.state(lastState)
   return {battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
@@ -195,6 +238,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
  }
  let epoch=0
  const handle=async q=>{
+  if(q.op==='studio'&&readOnly&&bot&&editor){
+   if(q.revoke===true){editor.revoke();return {revoked:true}}
+   const invitation=editor.issue(q.remote===true)
+   if(!invitation)fail('For phone pairing, configure a private HTTPS address using the instructions in the guide.')
+   return invitation
+  }
+  if(q.op==='mapFeed'&&readOnly&&bot)return feed?.snapshot(q.since)??{status:'Receiver off',revision:0}
+  if(['select','login','logout','verify'].includes(q.op))disconnect()
   if(readOnly&&!['restore','login','logout','verify','select','read','rooms','mapProbe','sensors','settings','position','audit','optimize','replay','job'].includes(q.op))fail('Read-only session. Robot commands are disabled.')
   if(interrupt(q)){
    if(!bot)fail('Select your robot first.')
@@ -346,7 +397,9 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
    return {...(trace?{trace}:{}),position:project('Position',pos),mid:String(pos.mid??'')}
   }
   if(!bot)fail('Select your Cube first.')
-  return status()
+  const result=await status()
+  if(q.op==='select')startFeed(bot)
+  return result
  }
  async function monitor(){
   if(!bot){
@@ -361,7 +414,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
   lastCheck={at:Date.now(),built:map.value?.state==='built'&&Number(map.value?.progress)===100,localized:location.value?.state==='ok'}
   return {...state,monitor:lastCheck}
  }
- return {handle,secret,monitor}
+ return {handle,secret,monitor,disconnect}
 }
 module.exports={journal,accessAudit,controller,request,actions}
 if(require.main===module){
@@ -423,6 +476,7 @@ if(require.main===module){
    }
    if(res.destroyed)return
    if(!['restore','login','verify','logout','select'].includes(q.op)&&(!binding||q.binding!==binding))fail('Another tab changed the connection. Reopen Sweep.')
+   if(inspectOnly&&q.op==='mapFeed')return res.end(JSON.stringify(await handle(q)))
    if(interrupt(q)){
     if(interrupts.has(q.action)||interrupts.has('Stop'))fail('Stop or Pause already in progress.')
     priority=q.action
@@ -454,6 +508,7 @@ if(require.main===module){
   const url='http://'+host+'/'+secret
   if(managed){process.send({ready:url});return}
   console.log('Sweep is running. Keep this window open. Ctrl+C stops the server.\nPrivate browser link (do not share): '+url)
+  if(process.platform==='darwin'&&!process.env.SWEEP_TEST)require('node:child_process').spawn('/usr/bin/open',[url])
   if(process.platform==='win32'&&!process.env.SWEEP_TEST)require('node:child_process').spawn('rundll32.exe',['url.dll,FileProtocolHandler',url])
  })
 }
