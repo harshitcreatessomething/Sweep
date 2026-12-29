@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id),local=window.sweepLocal===true
-const paths={Clean:'M3 11L12 3l9 8v9H3z M9 20v-7h6v7',Rooms:'M3 3h18v18H3zM3 13h10V3M13 13h8M9 13v8',Station:'M5 20V4h14v16H5ZM5 10h14M10 7h4M9 16h6',Report:'M3 12h4l3-8 4 16 3-8h4',play:'M7 4l12 8-12 8Z',dock:'M4 19V8l8-5 8 5v11H4ZM8 14h8',pause:'M8 5v14M16 5v14'}
+const paths={Mode:'M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4',Suction:'M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M5 16h8a3 3 0 1 1-3 3',Water:'M12 2C9 7 5 10 5 15a7 7 0 0 0 14 0c0-5-4-8-7-13Z',Passes:'M4 10V8a3 3 0 0 1 3-3h12m-3-3 3 3-3 3M20 14v2a3 3 0 0 1-3 3H5m3-3-3 3 3 3',Pattern:'M4 5h14a2 2 0 0 1 0 4H6a2 2 0 0 0 0 4h12a2 2 0 0 1 0 4H5',Clean:'M3 11L12 3l9 8v9H3z M9 20v-7h6v7',Rooms:'M3 3h18v18H3zM3 13h10V3M13 13h8M9 13v8',Station:'M5 20V4h14v16H5ZM5 10h14M10 7h4M9 16h6',Report:'M3 12h4l3-8 4 16 3-8h4',play:'M7 4l12 8-12 8Z',dock:'M4 19V8l8-5 8 5v11H4ZM8 14h8',pause:'M8 5v14M16 5v14'}
 function icon(k){return '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
 const elm=(parent,tag,text,cls)=>{const x=document.createElement(tag);x.textContent=text??'';if(cls)x.className=cls;parent.append(x);return x}
 function btn(p,t,fn,cls){const b=elm(p,'button',t,cls);b.onclick=fn;return b}
@@ -13,7 +13,7 @@ const feedback=t=>$('feedback').textContent=t
 const issue=t=>{if($('modal').open)$('issue').textContent=t;else notice(t)}
 const clock=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
 let binding=null,view='Clean',online=false,busy=false,saved=false,device={},map=null,selection=[],base='',points=[],events=[],scan=null,settings={},mapIssue='',generation=0,diagnosing=false,runId=0
-const panel=$('panel'),bar=$('transport');panel.before(bar)
+const panel=$('panel'),bar=$('transport')
 const names={Daily:'Vacuum · Normal · Full · 1 pass',Deep:'Vacuum · Max · Full · 2 passes',Thorough:'Vac + mop · Max · High water · Full · 2 passes',Mop:'Vac + mop · Normal · Medium water · Full · 1 pass',Quiet:'Vacuum · Quiet · Quick · 1 pass'}
 const record=t=>{if(events.length>=50)events.pop();return events.unshift(clock()+' · '+t)}
 async function api(q){
@@ -27,10 +27,10 @@ async function task(f,background=false){
  if(busy)return issue('A request is still in progress. Try again shortly.')
  busy=true;polling=background;notice();$('issue').textContent='';$('connection').textContent='CHECKING…'
  try{await f()}catch(e){issue(e.name==='TimeoutError'?'Timed out. Check the robot before retrying.':e.message==='Failed to fetch'?'Lost the local connection. Reopen Sweep from the desktop shortcut.':e.message)}
- finally{busy=false;polling=false;$('connection').textContent=online?'LIVE  /  YEEDI':local?'ON THIS PC':'INTERACTIVE PREVIEW'}
+ finally{busy=false;polling=false;$('connection').textContent=online?'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
 }
 function preview(){
- const p=sheet('Connect your Cube','The preview uses sample rooms. Live control runs on your Windows PC through Yeedi. Run Install.cmd from the extracted Windows package, or use npm start from the source folder. Node.js 24 is required.')
+ const p=sheet('Connect your Cube','This demo uses sample rooms. For live controls, extract the Windows package and run Install.cmd with Node.js 24 installed. Then open Sweep from your desktop.')
  btn(p,'Back to demo',closeSheet,'primary')
 }
 function login(){
@@ -68,7 +68,7 @@ $('account').onclick=()=>{
  if(!local)return preview()
  if(!online)return login()
  const p=sheet('Account',saved?'Your session is protected by Windows. Yeedi may ask you to sign in again if it expires.':'This session ends when you close the launcher.')
- elm(p,'p','Sweep 57 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
+ elm(p,'p','Sweep 58 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
 }
 function update(data){
  device=data
@@ -89,14 +89,14 @@ async function refresh(){
 $('statusBtn').onclick=()=>task(refresh)
 function sample(){
  if(local)return login()
- $('account').textContent='How to connect'
- $('connection').textContent='INTERACTIVE DEMO'
+ $('account').textContent='Connect robot'
+ $('connection').textContent='Demo'
  $('name').textContent='Yeedi Cube'
  $('reload').textContent='Reset demo'
- $('state').textContent='Docked · Demo'
+ $('state').textContent='Docked'
  $('battery').textContent='86%';$('charge').setAttribute('width',15)
- map={mid:'sample',rooms:[['Living','2-3',0,0],['Kitchen','1-4',0,1],['Hall','1-4-5',1,0],['Office','2-3',1,1],['Bedroom','3',2,0]].map(([name,links,x,y],i)=>({id:String(i+1),name,links:links.split('-'),x,y}))}
- selection=[];base='1';device={clean:'idle'};settings={Mode:{mode:1},Suction:{speed:0},Pattern:{enable:1},Passes:{count:1},Water:{amount:1}}
+ map={mid:'sample',rooms:[['Living room','2-3',0,0],['Kitchen','1',0,1],['Hallway','1-4-5',1,0],['Office','3',1,1],['Bedroom','3',2,0]].map(([name,links,x,y],i)=>({id:String(i+1),name,links:links.split('-'),x,y}))}
+ demoRun=null;zoom=1;selection=[];base='1';device={clean:'idle'};settings={Mode:{mode:1},Suction:{speed:0},Pattern:{enable:1},Passes:{count:1},Water:{amount:1}}
  view='Clean';feedback('');render()
 }
 function simulate(t){
@@ -106,8 +106,9 @@ function simulate(t){
   settings[k]=[{mode:i},{amount:i},{speed:[0,1,1000][i]},{enable:i},{count:i+1}][Object.keys(types).indexOf(k)]
  }
  const state={Start:'clean',Resume:'clean',Pause:'paused',Stop:'idle',Dock:'idle'}[t]
- if(state){device.clean=state;$('state').textContent=({Start:'Cleaning',Resume:'Cleaning',Pause:'Paused',Stop:'Stopped',Dock:'Docked'})[t]+' · Demo'}
- feedback('Demo · '+t+' · No command sent');record('Demo · '+t);render()
+ if(t==='Start')demoRun={ids:view==='Rooms'&&selection.length?[...selection]:map.rooms.map(r=>r.id),base}
+ if(state){device.clean=state;$('state').textContent=({Start:'Cleaning',Resume:'Cleaning',Pause:'Paused',Stop:'Stopped',Dock:'Docked'})[t]}
+ feedback(['Start','Pause','Resume','Dock','Stop'].includes(t)?'':'Demo · '+t);record('Demo · '+t);render()
 }
 async function getMap(){
  if(!online)return local?login():sample()
@@ -271,7 +272,7 @@ async function savePins(key,value){
  })
 }
 function drawMap(){
- const root=$('visual');root.replaceChildren()
+ const root=$('visual');root.replaceChildren();root.classList.remove('zoomed');$('minus').disabled=zoom===1;$('plus').disabled=zoom===3
  const rooms=map?.rooms||[],hasCenters=rooms.length&&rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))
  $('mapTitle').textContent=rooms.length?'Room connections':'Position history'
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -280,7 +281,7 @@ function drawMap(){
  root.classList.remove('floor')
  mapControls()
  if(map?.plan&&!showTrack&&photo)return currentFloor(root,svg,shape)
- if(!local)return demoFloor(svg,shape)
+ if(!local){demoFloor(svg,shape);if(zoom>1)applyZoom(zoom);return}
  const model=hasCenters?rooms:rooms.map((r,i)=>({...r,x:Math.sin(i*6.283/rooms.length),y:Math.cos(i*6.283/rooms.length)}))
  const source=rooms.length?model:points
  if(!source.length){
@@ -308,9 +309,9 @@ function drawMap(){
  }
  if(nodes.length>12){root.replaceChildren();elm(root,'p',nodes.length+' rooms loaded. Use the Rooms list to choose up to 12.')}
  else for(const r of nodes){
-  const n=selection.indexOf(r.id)+1,fill=n?'#006b59':'#fafffc',ink=n?'white':'#17263c'
+  const n=selection.indexOf(r.id)+1,fill=n?'#b53b13':'#ffffff',ink=n?'white':'#17263c'
   const g=shape('g',{class:'node',role:'button',tabindex:'0','aria-label':r.name,'aria-pressed':!!n,transform:'translate('+r.x+' '+r.y+')'})
-  g.append(shape('rect',{x:-49,y:-30,width:98,height:60,rx:19,fill,stroke:n?'#03493f':'#b5cdc6','stroke-width':1.4}))
+  g.append(shape('rect',{x:-49,y:-30,width:98,height:60,rx:19,fill,stroke:n?'#a8390c':'#b5cdc6','stroke-width':1.4}))
   g.append(shape('text',{'text-anchor':'middle',fill:ink,'font-size':14,'font-weight':650,y:0},r.name.length>11?r.name.slice(0,10)+'…':r.name))
   g.append(shape('text',{'text-anchor':'middle',fill:ink,'font-size':11,y:17},(n?'#'+n:'')+(base===r.id?' Dock':n?'':'Select')))
   g.append(shape('title',{},r.name));g.onclick=()=>toggle(r.id);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle(r.id)}}
@@ -375,7 +376,7 @@ function drawBar(){
  const action=active?'Pause':paused?'Resume':'Start'
  const rooms=view==='Rooms'&&selection.length&&!active&&!paused
  const main=btn(bar,'',rooms?startRooms:()=>command(action),'primary')
- main.innerHTML=icon(active?'pause':'play')+(online?'':'Demo · ')+(rooms?'Clean selected ('+selection.length+')':action==='Start'?'Clean all':action)
+ main.innerHTML=icon(active?'pause':'play')+(rooms?'Clean '+selection.length+(selection.length===1?' room':' rooms'):action==='Start'?'Clean all':action)
  if(local&&!online){main.textContent='Sign in to Yeedi';main.onclick=login;return}
  if(online&&!active&&!paused&&device.clean!=='idle'){
   main.disabled=true
@@ -386,7 +387,7 @@ function drawBar(){
  if(marking){main.disabled=true;main.textContent='Place pin on map'}
  if(view==='Rooms'&&!active&&!paused&&!rooms){main.disabled=true;main.textContent='Choose rooms'}
  if(active||paused)btn(bar,'Stop',()=>command('Stop'))
- btn(bar,'Dock',()=>command('Dock'))
+ btn(bar,'Dock',()=>command('Dock')).innerHTML=icon('dock')+'Dock'
 }
 function profile(key){
  const line=names[key]
@@ -400,11 +401,19 @@ function profile(key){
  })
 }
 function choices(title,items,selected){
- elm(panel,'h3',title);const group=elm(panel,'div','','switch')
- for(const t of items){const b=btn(group,t,()=>command(t));b.setAttribute('aria-pressed',t===selected)}
+ const label={Mode:'Cleaning mode',Suction:'Suction',Water:'Water level',Passes:'Passes',Pattern:'Pattern'}[title]
+ const b=btn(panel,'',()=>{
+  const p=sheet(label)
+  for(const t of items){
+   const item=btn(p,t,()=>{closeSheet();command(t)})
+   item.setAttribute('aria-pressed',String(t===selected))
+  }
+ },'setting')
+ b.innerHTML=icon(title)+label
+ elm(b,'span',selected||'Choose')
 }
 function clean(){
- const title=elm(panel,'div','','spread');elm(title,'h2','Cleaning');btn(title,'Routines',()=>{
+ const title=elm(panel,'div','','spread');elm(title,'h2','Cleaning');btn(title,'Routines ›',()=>{
   const p=sheet('Routines','Choose a profile to review before applying it.')
   for(const [k,v] of Object.entries(names))row(p,k,'›',()=>{closeSheet();profile(k)},v)
  })
@@ -618,7 +627,7 @@ function reports(){
 async function scanRobot(){
  if(!online){if(local)return login();scan={checked:Date.now(),rows:Object.entries(settings).map(([key,values])=>({key,values,status:'reported'}))};render();return feedback('Demo · Sample settings only')}
  if(diagnosing||busy)return
- diagnosing=true;const id=++runId;const result={version:57,checked:new Date().toISOString(),rows:[]}
+ diagnosing=true;const id=++runId;const result={version:58,checked:new Date().toISOString(),rows:[]}
  render()
  try{
   for(let batch=0;batch<9;batch++){
@@ -646,10 +655,10 @@ function render(){
  ;({Clean:clean,Rooms:roomPanel,Station:station,Report:reports})[view]()
  drawBar();drawMap()
  document.body.dataset.view=view
- $('foot').textContent=online?'Sweep 57 · Yeedi cloud · Tap battery to refresh':local?'Sweep 57 · Windows controller':'Sweep 57 · Demo · No robot connected.'
+ $('foot').textContent=online?'Sweep 58 · Yeedi cloud · Tap battery to refresh':local?'Sweep 58 · Windows controller':'Sweep 58 · Demo · No robot connected.'
 }
 for(const v of ['Clean','Rooms','Station','Report']){
- const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();if(innerWidth<791&&v!=='Clean')document.querySelector('.sheet').scrollIntoView({block:'nearest'})})
+ const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();document.querySelector('.sheet').scrollTop=0;document.querySelector('main').scrollTop=innerWidth<=860&&['Report','Station'].includes(v)?document.querySelector('.stage').offsetHeight:0})
  b.innerHTML=icon(v)+v
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&online&&!busy&&!diagnosing&&!$('modal').open)task(refresh,true)})
@@ -659,16 +668,22 @@ setInterval(()=>{
  if(Date.now()-lastInput<3500||!online||busy||diagnosing||document.hidden||($('modal').open&&!$('body').querySelector('.scatter')))return
  const msg=$('notice').textContent;task(async()=>{await refresh();if(msg&&!msg.startsWith('Lost the local'))notice(msg);if(device.clean!=='idle'||(trip&&!trip.run.archived&&!trip.run.end)||showTrack||++ticks%4===0)await position()},true)
 },10000)
+let zoom=1,demoRun=null
+function applyZoom(next){
+ zoom=Math.max(1,Math.min(3,next))
+ const root=$('visual'),svg=root.firstChild
+ if(!svg?.style)return
+ root.classList.toggle('zoomed',zoom>1)
+ svg.style.width=svg.style.height=zoom===1?'':zoom*100+'%'
+ root.scrollLeft=(root.scrollWidth-root.clientWidth)/2
+ root.scrollTop=(root.scrollHeight-root.clientHeight)/2
+ $('minus').disabled=zoom<=1;$('plus').disabled=zoom>=3
+}
+$('minus').onclick=()=>applyZoom(zoom-.5)
+$('plus').onclick=()=>applyZoom(zoom+.5)
+$('fit').onclick=()=>applyZoom(1)
 if(local){$('account').textContent='Sign in';$('state').textContent='Disconnected';$('name').textContent='Yeedi Cube';render();connect({op:'restore'})}else sample()
 
-const resizeControls=()=>{
- const nav=document.querySelector('nav')
- document.body.classList.toggle('largeType',parseFloat(getComputedStyle(nav.firstElementChild).fontSize)>20&&innerWidth<600)
- document.querySelector('main').style.paddingBottom=(nav.offsetHeight+40)+'px'
- document.documentElement.style.scrollPaddingBottom=(nav.offsetHeight+24)+'px'
-}
-new ResizeObserver(resizeControls).observe(document.querySelector('nav'))
-resizeControls()
 function previewRoute(rooms,ids,base){
  const dist=new Map(rooms.map(r=>[r.id,new Map([[r.id,0]])]))
  if(!dist.has(base)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(i=>!dist.has(i)))throw Error('Select a base and 1–12 rooms.')
@@ -763,25 +778,76 @@ function diagnose(){
   if($('modal').open&&token.parentNode===p)btn(p,'Done',closeSheet,'primary')
  })
 }
+// Original illustrative apartment. Never projected onto cloud room IDs.
 function demoFloor(svg,shape){
- $('mapTitle').textContent='Sample home'
- $('legend').textContent='Tap rooms in cleaning order'
- svg.setAttribute('viewBox','0 0 410 272')
- const boxes=[[18,117,151,138],[18,17,151,95],[174,117,91,138],[174,17,218,95],[270,117,122,138]]
+ $('mapTitle').textContent='Main floor'
+ $('legend').textContent=selection.length&&view==='Rooms'?selection.map(roomName).join(' → '):'Tap rooms in cleaning order'
+ svg.setAttribute('viewBox','0 0 760 602')
+ const defs=shape('defs',{})
+ defs.innerHTML=`
+ <pattern id="wood" width="106" height="32" patternUnits="userSpaceOnUse"><rect width="106" height="32" fill="#e9dfce"/><path d="M0 0h106M0 16h106M28 0v16m52 0v16" stroke="#c8b598" stroke-width="1" opacity=".55"/><path d="M0 2h106M0 18h106" stroke="#fff" opacity=".5"/></pattern>
+ <pattern id="tile" width="29" height="29" patternUnits="userSpaceOnUse"><rect width="29" height="29" fill="#d6dcd7"/><path d="M0 29V0H29" fill="none" stroke="white" stroke-width="2"/></pattern>
+ <pattern id="rug" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#c6bea9"/><path d="M0 0h4v4" fill="none" stroke="#e7dfce"/></pattern>
+ <linearGradient id="fabric" x2=".2" y2="1"><stop stop-color="#fffdf5"/><stop offset="1" stop-color="#ddd9ce"/></linearGradient>
+ <linearGradient id="steel" x2=".6" y2="1"><stop stop-color="#616566"/><stop offset=".6" stop-color="#202423"/><stop offset="1" stop-color="#3f4241"/></linearGradient>
+ <g id="leaves"><circle r="14" fill="#a68a6c"/><g fill="#658465" stroke="#557954"><ellipse cy="-12" rx="6" ry="12"/><ellipse cy="-12" rx="7" ry="13" transform="rotate(115)"/><ellipse cy="-10" rx="7" ry="13" transform="rotate(235)"/></g><g fill="#91a576"><ellipse cy="-10" rx="5" ry="11" transform="rotate(58)"/><ellipse cy="-10" rx="6" ry="11" transform="rotate(166)"/><ellipse cy="-9" rx="5" ry="10" transform="rotate(290)"/></g></g>
+ <g id="seat"><rect width="29" height="29" rx="9" fill="#ab8560"/><rect x="2" y="3" width="25" height="25" rx="7" fill="#ebddc5"/></g>`
+ const specs=[
+ ['M42 258H354V552H42Z','url(#wood)',203,311],
+ ['M42 48H354V258H42Z','url(#tile)',209,119],
+ ['M354 160H484V494H354Z','#e1d9c9',419,345],
+ ['M484 90H718V300H484Z','url(#wood)',593,233],
+ ['M484 300H718V552H484Z','url(#wood)',592,363]]
+ const art=[
+ `<rect x="86" y="353" width="166" height="155" fill="url(#rug)" stroke="#bcb39e"/><rect x="95" y="362" width="148" height="137" fill="none" stroke="#f4f0e3" stroke-width="3"/>
+ <g fill="url(#fabric)" stroke="#aea99d"><rect x="59" y="340" width="66" height="175" rx="11"/><rect x="61" y="344" width="17" height="165" rx="7"/><rect x="79" y="349" width="45" height="51" rx="5"/><rect x="79" y="401" width="45" height="51" rx="5"/><rect x="79" y="453" width="85" height="58" rx="6"/></g>
+ <rect x="71" y="361" width="26" height="25" rx="6" transform="rotate(12 84 372)" fill="#8da393"/><rect x="76" y="472" width="23" height="25" rx="5" transform="rotate(-14 87 484)" fill="#bc8065"/>
+ <rect x="160" y="389" width="49" height="82" rx="24" fill="#b9966e" stroke="#967857"/><rect x="171" y="405" width="22" height="26" fill="#eee8d9" transform="rotate(12 182 420)"/><circle cx="184" cy="449" r="9" fill="#f1eee4"/>
+ <rect x="310" y="384" width="31" height="112" rx="3" fill="#bd9b76"/><rect x="319" y="394" width="6" height="92" rx="2" fill="#393b37"/><use href="#leaves" x="77" y="296"/>`,
+ `<path d="M52 238V58H338V99H96V238Z" fill="#faf8ef" stroke="#bab7ab"/><path d="M96 58v42m86-42v41m89-41v41M52 152h44m-44 56h44" stroke="#d0cabc"/>
+ <rect x="116" y="66" width="51" height="26" rx="5" fill="#a1aeaf"/><rect x="120" y="69" width="43" height="20" rx="4" fill="#c9d2d2"/><path d="M141 62v15" stroke="#767f80" stroke-width="4"/>
+ <rect x="208" y="63" width="46" height="30" rx="3" fill="#424644"/><g fill="none" stroke="#999"><circle cx="220" cy="78" r="9"/><circle cx="242" cy="78" r="8"/></g>
+ <use href="#seat" x="172" y="142"/><use href="#seat" x="231" y="142"/><use href="#seat" x="172" y="207"/><use href="#seat" x="231" y="207"/><rect x="152" y="158" width="129" height="63" rx="23" fill="#c4a47d" stroke="#a5805a"/><circle cx="216" cy="189" r="13" fill="#f7f1e8"/><circle cx="216" cy="189" r="7" fill="#c99b55"/>`,
+ `<rect x="378" y="203" width="82" height="189" fill="url(#rug)" rx="3"/><rect x="384" y="209" width="70" height="177" fill="none" stroke="#fff8"/><rect x="368" y="172" width="103" height="21" rx="3" fill="#ad8c68"/><use href="#leaves" x="391" y="185"/>`,
+ `<rect x="540" y="108" width="130" height="50" rx="4" fill="#c19d74"/><rect x="568" y="117" width="67" height="7" rx="2" fill="#4b4e4b"/><rect x="580" y="133" width="43" height="13" rx="2" fill="#f3f1ee"/><rect x="581" y="158" width="45" height="36" rx="13" fill="#686c66"/><rect x="582" y="186" width="43" height="10" rx="5" fill="#464943"/><use href="#leaves" x="681" y="261"/><rect x="682" y="101" width="25" height="111" fill="#b99a73"/>`,
+ `<rect x="524" y="388" width="162" height="139" fill="url(#rug)"/><rect x="563" y="397" width="143" height="125" rx="6" fill="url(#fabric)" stroke="#acaaa6"/><rect x="667" y="404" width="32" height="50" rx="8" fill="#fffdf5" stroke="#d4d2c7"/><rect x="667" y="463" width="32" height="50" rx="8" fill="#fffdf5" stroke="#d4d2c7"/><rect x="559" y="394" width="100" height="131" rx="6" fill="#99adaa"/><rect x="638" y="394" width="23" height="131" rx="3" fill="#c7d6d1"/><path d="M571 397v125" stroke="#78928d" stroke-width="3"/><rect x="671" y="348" width="36" height="36" rx="4" fill="#b28c65"/><circle cx="689" cy="366" r="12" fill="#fbf5df"/><use href="#leaves" x="515" y="519"/>`]
  for(const [i,r] of map.rooms.entries()){
-  const [x,y,w,h]=boxes[i],n=selection.indexOf(r.id)+1,ink=n?'#fff':'#163e3a'
+  const [d,fill,x,y]=specs[i],n=view==='Rooms'?selection.indexOf(r.id)+1:0
   const g=shape('g',{class:'node',role:'button',tabindex:0,'aria-label':r.name,'aria-pressed':!!n})
-  g.append(shape('rect',{x,y,width:w,height:h,rx:7,fill:n?'#066957':['#bcdfd3','#f3dcb9','#cedcde','#bccfec','#e5ceed'][i],stroke:n?'#03483c':'#587271','stroke-width':1.6}))
-  const line=(d)=>g.append(shape('path',{d,stroke:ink,'stroke-width':1.6,'stroke-opacity':.52,fill:'none','stroke-linecap':'round','stroke-linejoin':'round'}))
-  if(i===0)line('M31 134h10v40h-10z M42 139h15v30H42 M31 170h26v8H31z M31 130h26v8H31z M69 139h19v29H69z')
-  if(i===1)line('M27 26h132v12H39v61H27Z M69 28h25v8H69z')
-  if(i===3)line('M310 26h72v14h-72z M339 43h19v9h-19z M322 30h10')
-  if(i===4)line('M288 244v-40h86v40Z M288 225h86 M296 230h29v10h-29z M337 230h29v10h-29z')
-  const label=(t,cy,size)=>g.append(shape('text',{x:x+w/2,y:cy,fill:ink,'font-size':size,'font-weight':650,'text-anchor':'middle'},t))
-  label(r.name,y+h/2+4,14)
-  if(n)label(String(n),y+h/2-16,12)
-  if(base===r.id)label('● Dock',y+h-14,11)
-  g.onclick=()=>toggle(r.id)
-  g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();toggle(r.id)}}
+  g.innerHTML='<path d="'+d+'" fill="'+fill+'"/><g style="filter:drop-shadow(1px 3px 2px #34281235)" pointer-events="none">'+art[i]+'</g><path class="surface" fill="'+(n?'#fc672d40':'transparent')+'" d="'+d+'"/>'
+  const narrow=innerWidth<600,sz=narrow?25:18,label=narrow&&i===2?'Hall':narrow&&i===0?'Living':r.name
+  const w=label.length*sz*.53+28+(n?sz*1.34:0),h=narrow?44:34
+  g.append(shape('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:h/2,fill:n?'#bd390c':'white',style:'filter:drop-shadow(0 2px 3px #17150c30)'}))
+  g.append(shape('text',{x,y:y+sz*.33,'text-anchor':'middle','font-weight':600,'font-size':sz,fill:n?'white':'#242623'},(n?n+' · ':'')+label))
+  g.onclick=()=>toggle(r.id);g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();toggle(r.id)}}
+ }
+ const walls=shape('g',{'pointer-events':'none'})
+ walls.innerHTML=`<g stroke="#41433e" fill="none" stroke-linejoin="round"><path d="M42 48H354V160H484V90H718V552H484V494H354V552H42Z" stroke-width="11"/><path d="M42 258H156M254 258H354M354 160V276M354 355V494M484 160V213M484 276V368M484 437V494M484 300H718" stroke-width="7"/></g>
+ <path d="M100 48H186M42 135V212M42 324V465M174 552H267M541 90H652M718 153V224M718 385V499M548 552H634" stroke="#f9fbfa" stroke-width="7"/>
+ <path d="M100 48H186M42 135V212M42 324V465M174 552H267M541 90H652M718 153V224M718 385V499M548 552H634" stroke="#94afbc" stroke-width="2"/>
+ <path d="M484 213h63a63 63 0 0 1-63 63M484 437h69a69 69 0 0 0-69-69" stroke="#9b958a" stroke-width="1.5" fill="none"/>`
+ const [dx,dy]=[[293,518],[311,158],[419,451],[520,128],[530,336]][Number(base)-1]||[]
+ if(dx&&device.clean==='idle'){
+  shape('g',{transform:'translate('+dx+' '+dy+')','pointer-events':'none'}).innerHTML='<rect x="-22" y="4" width="44" height="23" rx="6" fill="#30332f"/><circle r="24" fill="#fff" opacity=".7"/><circle r="20" fill="url(#steel)" stroke="#1c211d" stroke-width="2"/><circle r="13" fill="none" stroke="#ffffff65"/><circle r="4" fill="#a8ee9b"/>'
+ }
+ if(['clean','paused'].includes(device.clean)){
+  // Each branch starts in the hall and follows the open doors to its target.
+  const routes=[['354 316','282 316','282 376'],['354 316','282 316','282 270','204 270','204 242','307 242','307 148'],['417 420'],['418 244','484 244','550 244'],['458 412','484 412','528 412']]
+  let prev=routes[Number(demoRun.base||1)-1],trace=[prev.at(-1)]
+  for(const id of demoRun.ids){
+   const next=routes[Number(id)-1]
+   let common=0
+   while(common<next.length&&next[common]===prev[common])common++
+   trace.push(...prev.slice(0,-1).reverse().slice(0,Math.max(0,prev.length-common)))
+   if(!common)trace.push('418 310')
+   trace.push(...next.slice(common))
+   prev=next
+  }
+  const path=trace.join(' L')
+  const [sx,sy]=[[293,518],[311,158],[419,451],[520,128],[530,336]][Number(demoRun.base)-1]||[293,518]
+  shape('path',{d:'M'+sx+' '+sy+' L'+path,stroke:'#eb501f','stroke-width':4,'stroke-dasharray':'8 6',fill:'none','pointer-events':'none'})
+  const [cx,cy]=path.split(' L').at(-1).split(' ')
+  shape('circle',{cx,cy,r:16,fill:'#272b29',stroke:'white','stroke-width':3,'pointer-events':'none'})
+  $('legend').textContent='Simulated route · '+(device.clean==='paused'?'Paused':'Cleaning')
  }
 }
