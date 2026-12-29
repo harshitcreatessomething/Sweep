@@ -1,32 +1,88 @@
-# Sweep 58
+![Sweep — Yeedi Cube Pro S1 controller](sweep.svg)
 
-An unofficial Windows web controller for the Yeedi Cube Pro S1. Open index.html for a simulated home. The demo never signs in or sends robot commands. The controller runs on this PC and needs Yeedi cloud for live data.
+# Sweep
 
-## Windows package
+Pick rooms, compare cleaning routes and check what your Yeedi Cube Pro S1 is reporting from a browser on your PC.
 
-1. Install Node.js 24 LTS. Extract the whole Windows ZIP into one folder.
-2. Run Install.cmd once as your ordinary Windows user while the robot is idle. This installs to LocalAppData, creates the Sweep desktop shortcut and starts the supervisor at sign-in. Use Sweep - Uninstall in Start to remove it.
-3. Open Sweep from the shortcut. Sign in locally using the country of your Yeedi account. Optional saved sessions use Windows user encryption. Account → Sign out and forget this PC clears the login. Keep the launch link private.
-4. Verify the robot name and battery. Select Report → Check connection for a read-only check. If the room list fails, try Reload map while docked. Use Clean for whole-floor control. Review current settings before starting. Keep the floor clear and supervise initial tests.
+**Unofficial · Windows · No Home Assistant required**
 
-## Source checkout
+[Try the demo](#try-the-demo) · [Connect a Cube](#connect-a-cube) · [Troubleshooting](#troubleshooting) · [Contribute](#contribute)
 
-Use Node 24. From the project root run
+## Try the demo
 
-    npm ci --ignore-scripts
-    npm test
-    npm start
+1. [Download the source ZIP](https://github.com/harshitcreatessomething/Sweep/archive/refs/heads/main.zip) and select **Extract all**.
+2. Open the extracted folder and double-click **index.html**.
+3. Choose **Rooms**, tap two rooms and choose the room with the dock. Select **Optimize round trip** to compare the routes.
 
-Open the full private link in the terminal. Ctrl+C stops this development server. The managed Windows installation also enables encrypted favorite routes, trip storage, background monitoring and restart recovery. Use one active controller tab. Selecting a robot again invalidates earlier tabs.
+The demo uses a fictional home. You can try a whole cleaning cycle without an account, an installation or a connection to a robot.
 
-## Planning
+## Connect a Cube
 
-Select rooms in order, set the room with the dock, then optimize. Sweep compares estimated doorway crossings including the return and prioritizes assigned rooms on equal routes. Saved routes are scoped to a robot and map. Live room links are schematic. Inspect position samples and recent trips from Report. Keep the controller visible to collect samples. The robot chooses the path within each room. No automatic map deletion, firmware replacement or sensor modification.
+For live control you need a Cube already paired to your Yeedi account, an internet connection and [Node.js 24](https://nodejs.org/en/download). Sweep runs on your PC and sends live requests through Yeedi cloud.
 
-## Recovery and updates
+> **Which ZIP do I have?** A Windows package includes `release.json` and `publisher.txt`. GitHub's **Download ZIP** gives you source code. Choose the matching instructions below.
 
-The supervisor validates local files and can restore its baseline. The release builder uses an ephemeral key by default. These standalone packages need a new installation for upgrades. For repeatable signed updates, set SWEEP_SIGNING_KEY_PATH to a protected external Ed25519 private key file before the first production build and keep using that key. Run npm run build in a clean tree with no existing dist folder. The installed manager checks main/updates/release.json while idle and charging. Publish only a reviewed signed manifest with a higher version. Test on Windows before distribution. Supervisor changes require reinstalling. No public production feed is active yet.
+### Windows package
 
-## Development
+1. While the Cube is idle, extract the **entire** Windows package. Run **Install.cmd** from that folder as your usual Windows user.
+2. Open the **Sweep** desktop shortcut. The background service starts automatically when you sign in to Windows.
+3. Enter your Yeedi account details and the two-letter country code you registered with, such as `CA`. Choose **Find my robot** and select your Cube.
 
-Read AGENTS.md and CLAUDE.md. Tests use synthetic responses and a minimal DOM harness. Verify actual rendering, Windows startup and physical commands separately. Never post raw logs, credentials, device IDs, floor plans, screenshots, recordings or private launch links. Include only sanitized reproduction steps. The upstream dependency may warn about dynamic identification of a Cube variant. Confirm the device class and model before use.
+### GitHub source
+
+Open a terminal in the folder containing `package.json`. Run each command in order.
+
+```sh
+npm ci --ignore-scripts
+npm test
+npm start
+```
+
+Open the **full private link** printed in the terminal. Leave that window open while using Sweep. Press **Ctrl+C** to shut it down.
+
+### Your first connection
+
+Check the robot name and battery. Open **Report → Check connection** while the Cube is docked. This reads status without starting a cleaning job.
+
+Sweep accepts device classes `6r6dbt` and `delg6a`. The underlying library infers the second model. Confirm the selected device before using controls. Availability varies by firmware and account region.
+
+| Tab | What you can do |
+| --- | --- |
+| **Clean** | Review suction, water level, passes and cleaning mode. Use whole-floor controls even when rooms are unavailable. |
+| **Rooms** | Choose up to 12 rooms, set the dock room and compare the estimated number of doorway crossings, including the return trip. |
+| **Station** | Request dustbin emptying, mop washing or drying when supported. |
+| **Report** | Run 22 read-only checks, including faults, position, charging, dock settings and lifetime cleaning totals. Some fields may be unavailable. |
+
+**How the map works** · The live view shows how rooms connect. Sweep checks the floor and room list again before sending a room job. The Cube chooses its own path inside each room. Position samples cannot prove that every spot was cleaned. Sweep leaves firmware, safety sensors and saved Yeedi maps intact.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| The map freezes or rooms are missing | Check the battery reading first. Try **Report → Check connection**, then **Reload map** while docked. A working battery reading and a missing map can occur together. Keep your saved map. |
+| The robot state is unknown | Use **Refresh**. **Stop** and **Dock** remain visible. Dock can move the robot and still requires a verified battery reading. |
+| Stop or Pause has no confirmation | Check the robot directly. Cloud delivery can fail. Sweep never automatically retries a physical command. |
+| Access denied or HTTP 403 | Reopen the desktop shortcut or use the complete link from the current terminal. Close older tabs. |
+| Windows cannot find `manager.cjs` | Extract all files together. If your folder lacks `release.json`, follow the GitHub source steps above. |
+
+## Privacy and recovery
+
+- The controller listens only on this PC. Keep the launch link private. Use one controller tab at a time.
+- **Keep me signed in** saves a session protected by your Windows user account. Yeedi can still expire that session. Choose **Account → Sign out and forget this PC** to remove it.
+- The installed version can save encrypted favorite routes and trips, monitor status and repair damaged app files. Use **Sweep - Uninstall** in the Start menu to remove it.
+- Standalone packages require a fresh install to upgrade. A public automatic update feed is not active.
+
+## Contribute
+
+Read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) before editing. Use Node 24 and run `npm test`. The tests use synthetic data. Check Windows startup and real hardware separately.
+
+[Report an issue](https://github.com/harshitcreatessomething/Sweep/issues/new) with the Sweep version, tab, steps and expected result. **Keep credentials, device IDs, private links, logs, screenshots and home maps out of public issues.**
+
+<details>
+<summary>Build a Windows package</summary>
+
+Run `npm run build` in a clean checkout without an existing `dist` folder. Distribute the complete contents of `dist` only after review and Windows testing.
+
+The builder uses a temporary signing key by default. For repeatable updates, set `SWEEP_SIGNING_KEY_PATH` to a protected Ed25519 private key outside the repository before the first build. Keep using that key. The installed supervisor checks `main/updates/release.json` while idle and charging. Publish only a reviewed, signed manifest with a higher version. Supervisor changes require reinstallation.
+
+</details>

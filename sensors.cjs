@@ -2,9 +2,9 @@
 // Fixed read operations from the CC client. No device IDs, map geometry or network details in reports.
 const checks={
  Battery:['getBattery','value level battery isLow'],
- Charging:['getChargeState','isCharging mode'],
+ Charging:['getChargeState','isCharging mode state status'],
  Faults:['getError','code'],
- Cleaning:['getCleanInfo_V2','state status content.type'],
+ Cleaning:['getCleanInfo_V2','state status content.type cleanState.motionState'],
  Map:['getMapState','state progress'],
  Localization:['getRelocationState','state status'],
  Position:['getPos_V2','deebotPos.x deebotPos.y deebotPos.rotate chargePos.x chargePos.y',{type:['chargePos','deebotPos'],mid:'0'}],
@@ -17,6 +17,11 @@ const checks={
  Pattern:['getAdvancedMode','enable'],
  Mode:['getWorkMode','mode'],
  Resume:['getBreakPoint','enable'],
+ 'Auto-empty':['getAutoEmpty','enable status'],
+ 'Wash interval':['getWashInterval','interval'],
+ 'Mop drying':['getAirDring','status'], // Protocol spelling
+ 'Drying duration':['getDryingDuration','duration'],
+ 'Lifetime':['getTotalStats','area time count'],
  Trace:['getMapTrace_V2','index serial',{type:'0'}]
 }
 function charging(data){
@@ -27,13 +32,21 @@ function charging(data){
 }
 function project(key,data){
  const out={}
+ if(key==='Position'){
+  const dock=Array.isArray(data?.chargePos)?data.chargePos.length===1?data.chargePos[0]:null:data?.chargePos
+  const valid=p=>[undefined,0,'0',false].includes(p?.invalid)?p:null
+  data={chargePos:valid(dock),deebotPos:valid(data?.deebotPos)}
+ }
  for(const field of checks[key][1].split(' ')){
   const v=field.split('.').reduce((o,k)=>o?.[k],data)
   if(typeof v==='boolean'||Number.isFinite(v)||(typeof v==='string'&&/^[a-zA-Z0-9_. -]{1,30}$/.test(v)))out[field]=v
-  if(field==='code'&&Array.isArray(v))out.code=v.filter(Number.isInteger).slice(0,32)
+  if(field==='code'&&Array.isArray(v)){
+   const codes=v.filter(n=>Number.isSafeInteger(n)||typeof n==='string'&&/^-?\d{1,10}$/.test(n)).slice(0,32)
+   if(codes.length||!v.length)out.code=codes.map(Number)
+  }
  }
  if(key==='Trace'&&typeof data.info==='string')out.traceCharacters=data.info.length
- if(key==='Charging'&&charging(data)&&Object.keys(out).length)out.reading=charging(out)
+ if(key==='Charging'&&charging(out)!=null)out.reading=charging(out)
  if(key==='Pattern'&&[0,1].includes(out.enable))out.setting=['Quick','Full'][out.enable]
  return out
 }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 222" role="img" aria-labelledby="title">
+<title id="title">Sweep • Yeedi Cube Pro S1 controller</title>
+<rect width="1000" height="222" rx="24" fill="#f5f3ed"/>
+<g fill="none" stroke="#dc4917" stroke-width="9" stroke-linecap="round" transform="translate(46 48) scale(2.25)">
+<path stroke-width="4.5" d="M33 5H17A13 13 0 0 0 4 18m-1 13h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/>
+</g>
+<g font-family="Arial,Helvetica,sans-serif" fill="#232420"><text x="147" y="116" font-weight="700" font-size="82" letter-spacing="-4">Sweep</text><text x="55" y="172" font-size="28">Yeedi Cube Pro S1 controller</text></g>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#c8c5bb" stroke-width="5" d="M563 38H803V12H943V182H803V204H563ZM689 38V92M689 146V204M803 38V56M803 108V182M803 131H829M895 131H943"/>
+<path stroke="#dd511f" stroke-width="5" stroke-dasharray="5 11" d="M626 151V82H596V118H747V82H880V47H844V83H862V157"/>
+</g>
+<circle cx="862" cy="157" r="9" fill="#db4718"/>
+<g transform="translate(626 151)"><circle r="34" fill="#292a26"/><circle r="29" stroke="#71736b" fill="none"/><path d="M-28 -5H28" stroke="#71736b"/><circle cy="-14" r="4" fill="#b8eec9"/></g>
+</svg>

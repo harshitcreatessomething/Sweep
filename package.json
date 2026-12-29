@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "dependencies": {
-    "ecovacs-deebot": "1.0.0-alpha.24",
+    "ecovacs-deebot": "1.0.0-alpha.26",
     "lzma": "2.3.2"
   },
   "scripts": {

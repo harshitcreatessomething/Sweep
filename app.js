@@ -22,9 +22,10 @@ async function api(q){
  if(!r.ok)throw Error('Open Sweep again with your desktop shortcut.')
  const a=await r.json();if(a.error)throw Error(a.error);return a
 }
-let polling=false
+const pendingInterrupts=new Set()
+let revision=0,polling=false
 async function task(f,background=false){
- if(busy)return issue('A request is still in progress. Try again shortly.')
+ if(busy||pendingInterrupts.size)return issue('A request is still in progress. Try again shortly.')
  busy=true;polling=background;notice();$('issue').textContent='';$('connection').textContent='CHECKING…'
  try{await f()}catch(e){issue(e.name==='TimeoutError'?'Timed out. Check the robot before retrying.':e.message==='Failed to fetch'?'Lost the local connection. Reopen Sweep from the desktop shortcut.':e.message)}
  finally{busy=false;polling=false;$('connection').textContent=online?'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
@@ -68,7 +69,7 @@ $('account').onclick=()=>{
  if(!local)return preview()
  if(!online)return login()
  const p=sheet('Account',saved?'Your session is protected by Windows. Yeedi may ask you to sign in again if it expires.':'This session ends when you close the launcher.')
- elm(p,'p','Sweep 58 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
+ elm(p,'p','Sweep 59 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
 }
 function update(data){
  device=data
@@ -84,7 +85,19 @@ function update(data){
 }
 async function refresh(){
  if(!online)return local?login():preview()
- try{update(await api({op:'read'}))}catch(e){$('state').textContent='Reading unavailable';$('checked').textContent=device.checked?'Last seen '+device.checked:'No recent status';throw e}
+ const start=revision
+ try{
+  const data=await api({op:'read'})
+  if(start===revision)update(data)
+ }catch(e){
+  if(start!==revision)return
+  // Preserve Pause for a previously active job. Never offer Start or Resume from stale data.
+  if(!['clean','cleaning','working'].includes(device.clean))device.clean=undefined
+  drawBar()
+  $('state').textContent='Reading unavailable'
+  $('checked').textContent=device.checked?'Last seen '+device.checked:'No recent status'
+  throw e
+ }
 }
 $('statusBtn').onclick=()=>task(refresh)
 function sample(){
@@ -344,7 +357,7 @@ function drawMap(){
 function ask(title,description,action,fn){
  const p=sheet(title,description)
  const b=btn(p,action,async()=>{
-  if(busy)return issue('A request is still in progress.')
+  if(busy||pendingInterrupts.size)return issue('A request is still in progress.')
   b.disabled=true;closeSheet();await task(fn)
  },'primary')
  btn(p,'Cancel',closeSheet)
@@ -358,6 +371,27 @@ function summary(){
  const count=settings.Passes?.count
  return ' Last read · '+[mode||'Mode unknown',speed||'Suction unknown',count?count+(Number(count)===1?' pass':' passes'):'Passes unknown'].join(' · ')+(mode==='Vacuum + mop'?'. Check that the floor is safe to mop.':'.')
 }
+async function interrupt(t){
+ if(pendingInterrupts.has(t)||pendingInterrupts.has('Stop'))return
+ pendingInterrupts.add(t)
+ revision++
+ const start=revision
+ feedback('Sending '+t+'…')
+ try{
+  await api({op:'act',action:t})
+  record(t+' acknowledged')
+  if(start===revision)feedback(t+' acknowledged. Refresh to verify the robot.')
+ }catch(e){if(start===revision)issue(t+' unconfirmed. Check the robot directly. '+e.message)}
+ finally{
+  pendingInterrupts.delete(t)
+  if(start===revision){
+   device.clean=undefined
+   $('state').textContent='Check robot status'
+   drawBar()
+   if(!busy&&!pendingInterrupts.size)await task(refresh)
+  }
+ }
+}
 function command(t){
  if(local&&!online)return login()
  if(!online)return simulate(t)
@@ -367,7 +401,8 @@ function command(t){
    if(!['Start','Stop','Dock','Pause','Resume','Wash','Empty','Dry','Stop drying'].includes(t)){await readSettings();render()}
   }catch(e){feedback('Check the device before retrying.');throw e}
  }
- if(['Stop','Pause','Stop drying'].includes(t))return task(send)
+ if(['Stop','Pause'].includes(t))return interrupt(t)
+ if(t==='Stop drying')return task(send)
  ask(t,t==='Start'?'Start automatic cleaning of the whole floor with your current settings?'+summary():'Send “'+t+'” to '+$('name').textContent+' now?',t,send)
 }
 function drawBar(){
@@ -379,14 +414,15 @@ function drawBar(){
  main.innerHTML=icon(active?'pause':'play')+(rooms?'Clean '+selection.length+(selection.length===1?' room':' rooms'):action==='Start'?'Clean all':action)
  if(local&&!online){main.textContent='Sign in to Yeedi';main.onclick=login;return}
  if(online&&!active&&!paused&&device.clean!=='idle'){
-  main.disabled=true
-  main.textContent=['goCharging','goCharge'].includes(device.clean)?'Returning to dock':'Waiting for idle'
-  btn(bar,'Refresh',()=>task(refresh))
+  main.textContent='Refresh'
+  main.onclick=()=>task(refresh)
+  btn(bar,'Stop',()=>command('Stop'))
+  btn(bar,'Dock',()=>command('Dock')).innerHTML=icon('dock')+'Dock'
   return
  }
  if(marking){main.disabled=true;main.textContent='Place pin on map'}
  if(view==='Rooms'&&!active&&!paused&&!rooms){main.disabled=true;main.textContent='Choose rooms'}
- if(active||paused)btn(bar,'Stop',()=>command('Stop'))
+ if(online||active||paused)btn(bar,'Stop',()=>command('Stop'))
  btn(bar,'Dock',()=>command('Dock')).innerHTML=icon('dock')+'Dock'
 }
 function profile(key){
@@ -605,7 +641,7 @@ function reports(){
  if(online){const u=elm(panel,'section','','priority');u.id='trip';tripSummary(u)}
  if(online){const t=elm(panel,'section','','priority');t.id='timeline';showHistory(t)}
 
- elm(panel,'p','17 read-only checks for navigation, settings and faults. Missing data is not a fault.')
+ elm(panel,'p','22 read-only checks for navigation, settings, dock and faults. Missing data is not a fault.')
  btn(panel,diagnosing?'Checking…':'Run checks',scanRobot,'primary').disabled=diagnosing
  if(diagnosing)btn(panel,'Cancel checks',()=>{runId++;feedback('Stopping after this read.')},'text')
  if(scan){
@@ -615,6 +651,9 @@ function reports(){
   for(const r of scan.rows){
    let value=Object.entries(r.values).map(([k,v])=>k+' '+JSON.stringify(v).replaceAll('"','')).join(' · ')||r.status
    if(r.key==='Coverage'&&r.values.area!=null)value=r.values.area+' m² · '+duration(r.values.time)
+   if(r.key==='Lifetime')value=[r.values.count!=null?r.values.count+' runs':'',r.values.area!=null?r.values.area+' m²':'',r.values.time!=null?duration(r.values.time):''].filter(Boolean).join(' · ')||value
+   if(r.key==='Mop drying')value=({1:'Drying',2:'Idle'})[r.values.status]||value
+   if(r.key==='Auto-empty')value=({0:'Off',1:'On'})[r.values.enable]||value
    if(r.key==='Position')value=Object.keys(r.values).length?'Position received':'No position reported'
    if(r.key==='Carpet')value=({1:'Avoid carpets',0:'Lift mop and cross'})[r.values.mode]||value
    if(r.key==='Faults'&&String(r.values.code)==='0')value='No fault reported'
@@ -627,17 +666,17 @@ function reports(){
 async function scanRobot(){
  if(!online){if(local)return login();scan={checked:Date.now(),rows:Object.entries(settings).map(([key,values])=>({key,values,status:'reported'}))};render();return feedback('Demo · Sample settings only')}
  if(diagnosing||busy)return
- diagnosing=true;const id=++runId;const result={version:58,checked:new Date().toISOString(),rows:[]}
+ diagnosing=true;const id=++runId;const result={version:59,checked:new Date().toISOString(),rows:[]}
  render()
  try{
-  for(let batch=0;batch<9;batch++){
+  for(let batch=0;batch<32;batch++){
    if(id!==runId||!online)return
-   while(busy)await new Promise(r=>setTimeout(r,200))
+   while(busy||pendingInterrupts.size)await new Promise(r=>setTimeout(r,200))
    if(id!==runId)return
    let data;busy=true;try{data=await api({op:'sensors',batch})}finally{busy=false}
    result.rows.push(...data.rows)
    for(const r of data.rows)if(r.status==='reported')settings[r.key]=r.values
-   if(view==='Report')feedback(result.rows.length+' / 17 checks')
+   if(view==='Report')feedback(result.rows.length+' / '+data.total+' checks')
    if(!data.more)break
    await new Promise(r=>setTimeout(r,320))
   }
@@ -655,7 +694,7 @@ function render(){
  ;({Clean:clean,Rooms:roomPanel,Station:station,Report:reports})[view]()
  drawBar();drawMap()
  document.body.dataset.view=view
- $('foot').textContent=online?'Sweep 58 · Yeedi cloud · Tap battery to refresh':local?'Sweep 58 · Windows controller':'Sweep 58 · Demo · No robot connected.'
+ $('foot').textContent=online?'Sweep 59 · Yeedi cloud · Tap battery to refresh':local?'Sweep 59 · Windows controller':'Sweep 59 · Demo · No robot connected.'
 }
 for(const v of ['Clean','Rooms','Station','Report']){
  const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();document.querySelector('.sheet').scrollTop=0;document.querySelector('main').scrollTop=innerWidth<=860&&['Report','Station'].includes(v)?document.querySelector('.stage').offsetHeight:0})

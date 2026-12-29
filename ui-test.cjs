@@ -41,4 +41,26 @@ for(let i=0;i<50;i++){
  assert.equal(run('selection.length'),0)
 }
 console.log('50 demo interaction cycles passed')
+for(const width of [320,390,1280]){
+ ctx.innerWidth=width
+ for(const state of [undefined,'somethingNew','goCharge']){
+  ctx.reading=state
+  run('online=true;device.clean=reading;drawBar()')
+  const buttons=ids.transport.children
+  assert.equal(buttons.length,3)
+  assert.equal(buttons[0].textContent,'Refresh')
+  assert.equal(buttons[1].textContent,'Stop')
+  assert.match(buttons[2].innerHTML,/Dock$/)
+  assert(buttons.every(b=>!b.disabled))
+ }
+}
+run("busy=true;api=async q=>{window.sent=q.action};device.clean='clean';drawBar()")
+run("api=async()=>{throw Error('battery unavailable')}")
+await assert.rejects(run('refresh()'))
+run("api=async q=>{window.sent=q.action}")
+await ids.transport.children[0].onclick()
+assert.equal(ctx.window.sent,'Pause')
+await ids.transport.children[1].onclick()
+assert.equal(ctx.window.sent,'Stop')
+console.log('Unknown-state controls and busy interrupts passed')
 })()
