@@ -20,7 +20,7 @@ async function probe(read,mid,roomId){
    const data=await read(name,args)
    if(mid&&data.mid!=null&&String(data.mid)!==mid){rows.push({name,status:'Different floor'});continue}
    const fields=sizes(data)
-   rows.push({name,fields,status:Object.keys(fields).length?'Received':'No recognized fields'})
+   rows.push({name,fields,status:name==='getMapInfo_V2'&&fields.mid&&!fields.info?'Answered without an outline':Object.keys(fields).length?'Received':'No recognized fields'})
   }catch(e){rows.push({name,status:e?.absent?'Not supported by this robot':'Unavailable'})}
  }
  return rows

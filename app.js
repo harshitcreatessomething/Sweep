@@ -66,8 +66,7 @@ async function connect(q){
 async function select(d){
  const result=await api({op:'select',index:d.index})
  binding=result.binding;map=null;plan=null;selection=[];points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
- if(device.clean==='idle')await getMap()
- else mapIssue=readOnly?'Read only. Reload rooms when ready.':'Reload rooms when ready. Cleaning controls are available.'
+ await getMap()
  render()
 }
 function forget(){task(async()=>{await api({op:'logout'});location.reload()})}
@@ -85,7 +84,7 @@ $('account').onclick=()=>{
   return
  }
  const p=sheet('Account',saved?'Your session is protected by Windows. Yeedi may ask you to sign in again if it expires.':'This session ends when you close the launcher.')
- elm(p,'p','Sweep 60 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
+ elm(p,'p','Sweep 61 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
 }
 function update(data){
  device=data
@@ -146,7 +145,7 @@ async function getMap(){
  const previousMap=JSON.stringify(map),oldBase=base,oldSelection=selection
  trip=null;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;plan=null;points=[];base='';selection=[];drawMap()
  try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}mapIssue=''}catch(e){mapIssue=e.message}
- await getPlan()
+ drawMap();await getPlan()
  // Room names are known now, so show them for a running job. The reading keeps its own time.
  if(map&&device.jobIds?.length){const seen=device.checked;update(device);$('checked').textContent=device.checked=seen}
  drawMap();if(map)record('Loaded '+map.rooms.length+' rooms');else record('Room data unavailable')
@@ -777,7 +776,7 @@ function reports(){
 async function scanRobot(){
  if(!online){if(local)return login();scan={checked:Date.now(),rows:Object.entries(settings).map(([key,values])=>({key,values,status:'reported'}))};render();return feedback('Demo · Sample settings only')}
  if(diagnosing||busy)return
- diagnosing=true;const id=++runId;const result={version:60,checked:new Date().toISOString(),rows:[]}
+ diagnosing=true;const id=++runId;const result={version:61,checked:new Date().toISOString(),rows:[]}
  render()
  try{
   for(let batch=0;batch<32;batch++){
@@ -805,7 +804,7 @@ function render(){
  ;({Clean:clean,Rooms:roomPanel,Station:station,Report:reports})[view]()
  drawBar();drawMap()
  document.body.dataset.view=view
- $('foot').textContent=online?'Sweep 60 · Yeedi cloud · Tap battery to refresh':local?'Sweep 60 · Windows controller':'Sweep 60 · Demo · No robot connected.'
+ $('foot').textContent=online?'Sweep 61 · Yeedi cloud · Tap battery to refresh':local?'Sweep 61 · Windows controller':'Sweep 61 · Demo · No robot connected.'
 }
 for(const v of ['Clean','Rooms','Station','Report']){
  const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();document.querySelector('.sheet').scrollTop=0;document.querySelector('main').scrollTop=innerWidth<=860&&['Report','Station'].includes(v)?document.querySelector('.stage').offsetHeight:0})

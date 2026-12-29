@@ -49,6 +49,8 @@ function mapStore({dir,crypt,readOnly=false,now=Date.now}){
   write()
   return {model,changes,driven:s.seen[key],versions:versions(owner,live.mid),...(warning&&{warning})}
  }
+ // Points from the position recorder. They only add to the driven floor.
+ function drive(owner,mid,samples){const s=load(),key=owner+':'+mid;s.seen[key]=footprint(s.seen[key],samples);write()}
  // The newest map, or the version that was last seen at `at`.
  function open(at,owner){
   const s=load(),list=s.maps.filter(m=>!owner||m.owner===owner).sort((a,b)=>a.last-b.last)
@@ -56,6 +58,6 @@ function mapStore({dir,crypt,readOnly=false,now=Date.now}){
   if(!entry)return warning?{model:null,versions:[],warning}:null
   return {model:entry.model,at:entry.last,driven:s.seen[entry.owner+':'+entry.model.mid]||null,versions:versions(entry.owner,entry.model.mid),changes:[],...(warning&&{warning})}
  }
- return {save,open,file}
+ return {save,open,drive,file}
 }
 module.exports={mapStore}

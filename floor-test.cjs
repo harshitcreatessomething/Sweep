@@ -80,7 +80,7 @@ test('an outline that the robot cut short stays open',async()=>{
 test('missing parts are named, not filled in',async()=>{
  const m=await model({outlines:false})
  assert.equal(m.level,'room centers');assert.equal(m.walls.length,0);assert.ok(m.rooms.every(r=>r.outline===null&&r.quality==='unknown'))
- assert.ok(m.missing.includes('walls'));assert.equal(m.status.tiles,'not supported');assert.equal(m.status.outlines,'empty')
+ assert.ok(m.missing.includes('walls'));assert.equal(m.status.tiles,'not supported');assert.equal(m.status.outlines,'left out')
  const none=engine.build(await engine.collect(async()=>{throw Error('offline')},{map:null}))
  assert.equal(none.level,'none');assert.deepEqual([none.rooms,none.walls,none.dock,none.robot],[[],[],null,null])
 })
@@ -136,6 +136,7 @@ test('older outlines are reused only for the same rooms, with their own date',as
  const old={...await model(),at:1000},bare=await model({outlines:false}),filled=engine.fill(bare,old)
  assert.equal(filled.level,'floor plan');assert.equal(filled.geometryFrom,1000);assert.ok(filled.rooms.every(r=>r.from===1000))
  assert.equal(engine.fill({...bare,mid:'9'},old).level,'room centers')
+ assert.equal(engine.fill(bare,await model({outlines:false})),bare,'nothing is marked as reused when the older reading had no outline')
  const changed=await model({outlines:false,home:[['1','Living',0,0,4500,4000,'2'],['2','Kitchen',4600,0,7600,2600,'1']]})
  assert.equal(engine.fill(changed,old).level,'room centers')
  const shifted=await model({outlines:false,home:[['1','Living',2000,0,6500,4000,'2-3'],['2','Kitchen',4600,0,7600,2600,'1'],['3','Hall',0,4100,4500,5300,'1-4'],['4','Bedroom',4600,2700,7600,5300,'3']]})
@@ -199,7 +200,8 @@ test('the drawing never closes, fills or labels what was not measured',async()=>
  assert.match(cut.nodes.find(n=>/Living/.test(n.attrs['aria-label']||'')).attrs['aria-label'],/outline incomplete/)
  for(const {nodes} of [full,cut])for(const n of nodes)for(const v of Object.values(n.attrs))assert.doesNotMatch(v,/NaN|undefined|Infinity/)
  assert.match(F.caption(full.data),/^Read from robot/);assert.match(F.caption(cut.data),/^1 room incomplete/);assert.match(F.caption({...full.data,live:false,at:0}),/^Not live/)
- const stale=await paint({},{live:false});assert.ok(!stale.nodes.some(n=>n.attrs.r==='10'),'a saved map shows no robot position')
+ const away={robot:[6000,1500]},stale=await paint(away,{live:false}),now=await paint(away)
+ assert.ok(now.nodes.some(n=>n.attrs.r==='10'));assert.ok(!stale.nodes.some(n=>n.attrs.r==='10'),'a saved map shows no robot position')
  const F2=painter();assert.equal(F2.drawable({model:await model({outlines:false}),live:true}),false);assert.equal(F2.drawable(null),false)
 })
 
@@ -250,4 +252,151 @@ test('a study runs outside the main thread and sends nothing',async t=>{
  let ticks=0;const timer=setInterval(()=>ticks++,5),result=await handle({op:'study'});clearInterval(timer)
  assert.equal(result.simulated,true);assert.equal(result.rooms.length,4);assert.ok(ticks>5,'the server stays responsive');assert.deepEqual(mock.writes(),[])
  await assert.rejects(run({rooms:[{id:'1',quality:'measured',outline:null}],zones:[]},[]),e=>/could not be studied/.test(e.userMessage))
+})
+
+// ---------------------------------------------------------------- limits
+
+const code=v=>pack(Buffer.from(JSON.stringify(v))),says=text=>e=>new RegExp(text).test(e.userMessage||'')
+test('oversized, impossible and mislabeled map data is refused',()=>{
+ const raw=Buffer.from(pack(Buffer.alloc(400,7)),'base64'),change=f=>{const b=Buffer.from(raw);f(b);return b.toString('base64')}
+ assert.throws(()=>engine.bytes(change(b=>b.writeUInt32LE(2000001,5))),says('Unsupported'),'declared size over the limit')
+ assert.throws(()=>engine.bytes(change(b=>{b[0]=225})),says('Unsupported'),'impossible coder settings')
+ assert.throws(()=>engine.bytes(zlib.zstdCompressSync(Buffer.alloc(2000001)).toString('base64')),says('damaged'),'a small packet that unpacks past the limit')
+ assert.throws(()=>engine.bytes(pack(Buffer.alloc(60,1)).slice(0,30)+'%'),says('Unsupported'),'text that is not base64')
+ // A stream whose first copy points before the start of the data.
+ let refused=0;for(let i=0;i<256;i++){const b=Buffer.from(raw);b[10]=i;b[11]=255-i;try{engine.bytes(b.toString('base64'))}catch(e){assert.ok(e.userMessage);if(/damaged/.test(e.userMessage))refused++}}
+ assert.ok(refused>5,'copies from before the start are refused')
+ assert.throws(()=>engine.tile(pack(Buffer.alloc(9999,1))),says('unexpected size'))
+ const list=points=>code([['2','1;'+points]])
+ assert.throws(()=>engine.sections(list('0,0;100000,0;5,5')),says('invalid point'));assert.throws(()=>engine.sections(list('0,0;x,0;5,5')),says('invalid point'))
+ assert.throws(()=>engine.sections(code([['2',...Array.from({length:7},(_,i)=>i+';'+'1,1;'.repeat(9000))]])),says('too large'))
+})
+test('tiles off the diagonal are not swapped',()=>{
+ const tile=Buffer.alloc(10000,1),g=engine.assemble(new Map([[8*5+2,tile]])) // column 5, row 2
+ assert.deepEqual([g.x,g.y],[5000,-10000])
+})
+test('simplifying keeps every corner within two centimetres',()=>{
+ const steps=[];for(let i=0;i<40;i++)steps.push([i*100,i%2?60:0])
+ assert.equal(engine.simplify(steps).length,40);assert.deepEqual(engine.simplify([[0,0],[50,9],[100,0]]),[[0,0],[100,0]])
+})
+test('each odd map reply is refused on its own',async()=>{
+ const status=async(name,change,options)=>{const home=simulation(options),real=home.answers[name];home.answers[name]=a=>change(real(a),a);return engine.build(await read(home))}
+ assert.equal((await status('getMapInfo_V2',(v,a)=>a.mid?{...v,serial:2}:v)).status.outlines,'invalid','one part of a longer outline')
+ assert.equal((await status('getMapSet_V2',(v,a)=>a.type==='vw'?{...v,type:'mw'}:v)).status.noGo,'invalid','no-mop zones in a no-go reply')
+ assert.equal((await status('getMapSet_V2',(v,a)=>a.type==='vw'?{mid:'100',type:'vw',subsets:code([['1',5,5]])}:v)).status.noGo,'invalid','a zone with one point')
+ const zone=await status('getMapSet_V2',(v,a)=>a.type==='vw'?{mid:'100',type:'vw',subsets:code([['1',0,0,900,0,900,900]])}:v);assert.deepEqual(zone.zones[0],{kind:'no-go',points:[[0,0],[900,0],[900,900]]})
+ assert.equal((await status('getMajorMap',v=>({...v,pixel:25}),{outlines:false,tiles:true})).status.tiles,'invalid','another scale')
+ const shuffled=await status('getMinorMap',v=>({...v,pieceIndex:v.pieceIndex+1}),{outlines:false,tiles:true});assert.equal(shuffled.grid,null);assert.equal(shuffled.status.tiles,'empty','a tile that names another place')
+ const upstairs=await status('getPos_V2',v=>({...v,mid:'200'}));assert.deepEqual([upstairs.dock,upstairs.robot],[null,null],'a position on another floor')
+ const sent=[];await engine.collect((n,a)=>{sent.push(n);return simulation().read(n,a)},{map:{mid:'100',rooms:[]}});assert.ok(sent.every(n=>/^get/.test(n)))
+})
+test('only a gap of normal door width counts as a doorway',()=>{
+ const wall=(id,gap)=>({id,points:[[0,0],[1000,0],[1000+gap,0],[6000,0],[6000,3000],[0,3000],[0,100]].map((p,i)=>({p,joined:i!==2}))})
+ const doors=gap=>engine.build({mid:'1',at:0,rooms:[],status:{},parts:{outlines:{rooms:new Map(),walls:[wall('1',gap)],blocks:[]}}}).openings.length
+ assert.deepEqual([doors(200),doors(800),doors(3500)],[0,1,0])
+})
+
+// ---------------------------------------------------------------- learned floor
+
+const {recorder}=require('./recorder.cjs')
+// Drive up and down one room of the made-up home, one position every three seconds.
+const mow=(x0,y0,x1,y1,start=0)=>{const out=[];let at=start,up=true;for(let x=x0;x<=x1;x+=200,up=!up)for(let i=0;i<=(y1-y0)/600;i++)out.push({x,y:up?y0+i*600:y1-i*600,at:at+=3000});return out}
+// What the real Cube answered on firmware 6.2.7: the map is confirmed, the outline is left out.
+const cube=()=>{const home=simulation({outlines:false});for(const n of ['getMajorMap','getMinorMap','getMapSet','getMapSubSet'])delete home.answers[n];return home}
+test('a floor is learned from driving and split at the doorway, and blanks stay blank',async()=>{
+ const m=await model({outlines:false}),kitchen=mow(4800,200,7400,2400),living=mow(200,200,4300,3800,1e6),door=[{x:4300,y:1400,at:2e6},{x:4800,y:1400,at:2.003e6}]
+ const driven=engine.footprint(null,[...kitchen,...living,...door]),l=engine.learn(m,driven),area=id=>l.rooms.find(r=>r.id===id)?.area||0
+ assert.equal(l.basis,'inferred');assert.ok(area('2')>5.5&&area('2')<9,'kitchen '+area('2'));assert.ok(area('1')>13&&area('1')<18.5,'living '+area('1'));assert.deepEqual([area('3'),area('4')],[0,0])
+ const cells=r=>r.runs.flatMap(([x,y,n])=>Array.from({length:n},(_,i)=>[x+i,y])),k=cells(l.rooms.find(r=>r.id==='2'))
+ assert.ok(k.filter(([x])=>x<44).length<k.length*.03,'the kitchen does not spread through the door')
+ assert.ok(!l.rooms.flatMap(cells).some(([,y])=>y>41),'nothing is drawn where the robot never was')
+ const hidden=[...kitchen,...door,...mow(200,200,1000,3800,3e6),...mow(3600,200,4300,3800,4e6),{x:3000,y:200,at:5e6},{x:4300,y:200,at:5.004e6}],bed=engine.learn(m,engine.footprint(null,hidden))
+ assert.ok(!bed.rooms.some(r=>r.id==='1')&&bed.rooms.find(r=>r.id==='2').area<8,'a room whose center was never reached is not given to its neighbor');assert.ok(bed.loose.length)
+ const table=[...living.filter(p=>!(p.x>1400&&p.x<3200&&p.y>1300&&p.y<2900)),...door,...kitchen.map(p=>({...p,at:p.at+3e6}))],around=engine.learn(m,engine.footprint(null,table))
+ assert.ok(around.rooms.find(r=>r.id==='1').area>10,'furniture on the center does not cost a room its floor')
+ const apart=engine.learn(m,engine.footprint(null,mow(20000,0,21000,1200)));assert.equal(apart.rooms.length,0);assert.ok(apart.loose.length,'floor with no room nearby stays unassigned')
+ assert.equal(engine.learn(m,null),null);assert.equal(engine.learn(m,{cell:100,cells:{}}),null)
+ const known=engine.learn(await model(),driven);assert.ok(known.rooms.every(r=>['1','2'].includes(r.id)),'measured rooms own the cells inside them')
+})
+test('a learned floor corrects itself after a robot lost its place',async()=>{
+ const m=await model({outlines:false}),kitchen=mow(4800,200,7400,2400);let driven=null,clock=0
+ const drive=points=>{driven=engine.footprint(driven,points.map(p=>({...p,at:p.at+clock})));clock+=1e7}
+ drive(kitchen);const right=engine.learn(m,driven).area
+ drive([...kitchen,...mow(7500,200,9500,2400,3e5)]);const wrong=engine.learn(m,driven);assert.ok(wrong.area>right+3,'one drive with false positions shows at first')
+ for(let i=0;i<4;i++)drive(kitchen)
+ const healed=engine.learn(m,driven);assert.ok(Math.abs(healed.area-right)<.5,healed.area+' vs '+right);assert.ok(healed.faded>50);assert.equal(driven.drive,6)
+ assert.ok(Object.keys(driven.cells).some(k=>Number(k.split(',')[0])>85),'the record itself is kept')
+ for(let i=0;i<3;i++)drive([...kitchen,...mow(7500,200,9500,2400,3e5)]);assert.ok(engine.learn(m,driven).area>right+3,'floor that is seen again comes back')
+ // A stray patch that touches no room goes after three more drives.
+ let stray=engine.footprint(null,mow(30000,0,31000,1200));assert.ok(engine.learn(m,stray).loose.length);for(let i=1;i<4;i++)stray=engine.footprint(stray,kitchen.map(p=>({...p,at:p.at+i*1e7})))
+ assert.equal(engine.learn(m,stray).loose.length,0)
+})
+test('saved batches of positions join, and the record stays bounded',()=>{
+ const all=mow(0,0,1000,3000),whole=engine.footprint(null,all);let parts=null
+ for(let i=0;i<all.length;i+=5)parts=engine.footprint(parts,all.slice(i,i+5))
+ assert.deepEqual(Object.keys(parts.cells).sort(),Object.keys(whole.cells).sort())
+ const huge=Array.from({length:41000},(_,i)=>({x:(i%300)*100-15000,y:Math.floor(i/300)*100,at:(i+1)*30000}))
+ assert.equal(Object.keys(engine.footprint(null,huge).cells).length,40000)
+})
+test('the recorder follows one drive, then stops, and only reads',async()=>{
+ let clock=0,state='clean',floor='100',fail=0;const sent=[],kept=[],path=mow(0,0,800,3000)
+ const make=o=>recorder({now:()=>clock,wait:async ms=>{clock+=ms},state:async()=>{sent.push('state');return state},save:(mid,p)=>kept.push([mid,p]),
+  read:async(name)=>{sent.push(name);clock+=200;if(fail-->0)throw Error();const p=path[Math.min(path.length-1,Math.floor(clock/3000))];if(clock>60000)state='idle';return {mid:floor,deebotPos:{x:p.x,y:p.y,invalid:clock>12000&&clock<16000?1:0}}},...o})
+ const r=make();await r.start();assert.equal(r.active,false)
+ assert.ok(sent.every(n=>['getPos_V2','state'].includes(n)));const points=kept.flatMap(([,p])=>p);assert.ok(points.length>=18&&points.length<=26,String(points.length))
+ assert.ok(points.every((p,i)=>!i||p.at>points[i-1].at));assert.ok(points.every(p=>p.at<12000||p.at>15000),'invalid positions are skipped')
+ sent.length=kept.length=0;clock=0;state='clean';fail=99;await make().start();assert.equal(sent.length,5,'five failures in a row end it');assert.equal(kept.length,0)
+ fail=0;clock=0;const forget=make({state:async()=>{forget.stop(true);return 'clean'}});await forget.start();assert.equal(kept.length,0,'sign-out drops unsaved points')
+ clock=0;floor=null;await make({state:async()=>'idle'}).start();assert.equal(kept.length,0,'a position without a floor is not kept')
+ clock=0;floor='100';let n=0;await make({state:async()=>'clean',read:async()=>({mid:'100',deebotPos:{x:n++%50,y:0}})}).start();assert.ok(clock>=4*3600000&&clock<4*3600000+4000,'a drive is followed for four hours at most')
+})
+test('the Cube answer pattern: rooms load, silent requests are not repeated, driving fills the plan',async t=>{
+ const dir=temp(t);for(const n of ['getMajorMap','getMapSet'])mock.silent.add(n)
+ const {handle}=await online(dir,false,cube()),first=await handle({op:'floor'}),count=n=>mock.sent.filter(x=>x===n).length
+ assert.equal(first.model.level,'room centers');assert.equal(first.model.status.outlines,'left out');assert.equal(first.learned,null)
+ await new Promise(r=>setTimeout(r,20));await handle({op:'floor'});assert.deepEqual([count('getMajorMap'),count('getMapSet')],[1,1],'a silent request is asked once, and nobody waits for it')
+ assert.equal(first.model.status.tiles,'not asked')
+ const F=painter();assert.equal(F.drawable(first),false)
+ const {createHash}=require('node:crypto'),me=createHash('sha256').update('fake').digest('hex')
+ mapStore({dir,crypt}).drive(me,'100',mow(4800,200,7400,2400))
+ const again=controller({clear(){},read(){return null},crypt},dir),saved=await again.handle({op:'savedFloor'})
+ assert.equal(saved.driven,undefined);assert.deepEqual(saved.learned.rooms.map(r=>r.id),['2']);assert.equal(F.drawable(saved),true)
+ const root=new Node2('div');F.draw(root,{...saved,live:true},{});const node=[...root.all()].find(n=>/Kitchen/.test(n.attrs['aria-label']||''))
+ assert.match(node.attrs['aria-label'],/learned from driving/);assert.match(F.caption({...saved,live:true}),/^Learned by driving · [\d.]+ m²$/);assert.match(F.caption(saved),/^Not live/)
+ assert.deepEqual(mock.writes(),[])
+})
+test('a robot that offers map tiles gets them on the next reading',async t=>{
+ const {handle}=await online(temp(t),false,simulation({outlines:false,tiles:true}));assert.equal((await handle({op:'floor'})).model.level,'room centers')
+ await new Promise(r=>setTimeout(r,20));assert.equal((await handle({op:'floor'})).model.level,'floor plan');assert.deepEqual(mock.writes(),[])
+})
+test('Sweep starts following when the robot reports a cleaning, and never in a read-only session',async t=>{
+ const drive=async readOnly=>{const dir=temp(t);mock.reset();const c=await online(dir,readOnly,cube());mock.data.getCleanInfo_V2={state:'clean',cleanState:{motionState:'working'}};mock.sent.length=0;await c.handle({op:'read',action:'Refresh'}).catch(()=>{});await c.handle({op:'verify'}).catch(()=>{});await new Promise(r=>setTimeout(r,60));const n=mock.sent.filter(x=>x==='getPos_V2').length;assert.deepEqual(mock.writes(),[]);await c.handle({op:'logout'});return n}
+ assert.equal(await drive(false),1);assert.equal(await drive(true),0)
+})
+
+// ---------------------------------------------------------------- more storage and survey limits
+
+test('storage separates robots, limits its size and refuses a strange file',async t=>{
+ const dir=temp(t);let clock=0;const store=()=>mapStore({dir,crypt,now:()=>++clock}),a=await model()
+ store().save('one',a);assert.deepEqual(store().save('two',await model({dock:[3500,150]})).changes,[],'another robot has its own history')
+ let seed=3;const noise=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed%90000},big=()=>({...a,walls:Array.from({length:60},()=>Array.from({length:600},()=>[noise(),noise()]))})
+ for(let i=0;i<5;i++)store().save('one',big())
+ assert.ok(fs.statSync(store().file).size<=600000);assert.ok(store().open(undefined,'two').model,'the other robot keeps its only map')
+ fs.writeFileSync(store().file,crypt(zlib.deflateRawSync('{"version":1,"maps":[{"owner":5}]}'),false));const odd=store().open();assert.equal(odd.model,null);assert.match(odd.warning,/could not be read/)
+ const other=temp(t),file=path.join(other,'floor-maps.dpapi');fs.writeFileSync(file,'damaged');mapStore({dir:other,crypt,readOnly:true}).open();assert.deepEqual(fs.readdirSync(other),['floor-maps.dpapi'],'a read-only session does not move a damaged file')
+})
+test('the survey asks a silent request twice and sees an answer without content',async()=>{
+ const asked={},rows=await survey(async(name)=>{asked[name]=(asked[name]||0)+1
+  if(name==='getChildLock'&&asked[name]===1||name==='getSweepMode')return {ret:'ok',resp:null}
+  const data=name==='getMapInfo_V2'?{mid:'1',serial:1}:name==='getMapTrace_V2'?{infoSize:0,info:''}:{enable:1}
+  return {ret:'ok',resp:{body:{code:0,data}}}},{mid:'1',room:'1'}),row=n=>rows.find(r=>r.command===n)
+ assert.equal(row('getChildLock').result,'Confirmed working','a lost message is not a missing feature');assert.equal(row('getSweepMode').result,'Unsupported');assert.equal(row('getSweepMode').asked,2);assert.equal(asked.getSpeed,1)
+ assert.ok(rows.filter(r=>r.command==='getMapInfo_V2').every(r=>r.result==='Supported but currently unavailable'));assert.equal(row('getMapTrace_V2').result,'Requires a controlled movement test')
+})
+test('a study respects no-go zones, its time limit and sign-out',async t=>{
+ const m=await model(),zone={kind:'no-go',points:[[4600,0],[6000,0],[6000,2600],[4600,2600]]}
+ const free=raster(room(m,'2')).data.filter(v=>v===1).length,held=raster(room(m,'2'),[zone]).data.filter(v=>v===1).length;assert.ok(held<free*.6)
+ await assert.rejects(run(m,[],{timeout:1}),e=>/could not be studied/.test(e.userMessage))
+ const {handle}=await online(temp(t),true);await assert.rejects(handle({op:'study'}),e=>/Load a floor plan first/.test(e.userMessage));await handle({op:'floor'});await handle({op:'logout'})
+ await assert.rejects(handle({op:'study'}),e=>/Load a floor plan first/.test(e.userMessage),'nothing of the old session is left')
 })

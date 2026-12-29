@@ -8,6 +8,7 @@
 const {zstdDecompressSync}=require('node:zlib'),{createHash}=require('node:crypto')
 const CELL=50,SIDE=800,PIECE=100,EMPTY_PIECE='1295764014' // CRC32 of 10,000 zero bytes
 const LIMIT=2000000
+const WIDE=6 // cells. A passage wider than 1.2 m is not treated as a doorway.
 const bad=message=>{throw Object.assign(Error(message),{userMessage:message})}
 const finite=(...values)=>values.every(v=>Number.isFinite(v)&&Math.abs(v)<100000)
 const number=v=>typeof v==='number'?v:typeof v==='string'&&/^-?\d{1,6}(\.\d{1,6})?$/.test(v.trim())?Number(v):NaN
@@ -198,14 +199,15 @@ function outline(points){
 // ---------------------------------------------------------------- reading
 
 const SAFE_READ=/^get[A-Z][A-Za-z_0-9]*$/
+const LEFT_OUT=Symbol('answered without the outline')
 // Collect every map component through `read(name,args)`. A failed component never stops the others.
 async function collect(read,{map,now=Date.now,budget=45000,sleep}={}){
  const started=now(),parts={},status={}
  const get=(name,args)=>{if(!SAFE_READ.test(name))bad('Map reading is read-only.');return read(name,args)}
  const step=async(key,f)=>{
   if(now()-started>budget){status[key]='skipped';return}
-  try{const value=await f();status[key]=value==null?'empty':'ok';if(value!=null)parts[key]=value}
-  catch(e){status[key]=e.absent?'not supported':e.userMessage&&/damaged|cut off|Unsupported|invalid|unexpected|range|large|another floor/.test(e.userMessage)?'invalid':'unavailable'}
+  try{const value=await f();status[key]=value==null?'empty':value===LEFT_OUT?'left out':'ok';if(value!=null&&value!==LEFT_OUT)parts[key]=value}
+  catch(e){status[key]=e.absent?'not supported':e.later?'not asked':e.userMessage&&/damaged|cut off|Unsupported|invalid|unexpected|range|large|another floor/.test(e.userMessage)?'invalid':'unavailable'}
  }
  const mid=map?.mid
  const same=data=>{if(mid&&data?.mid!=null&&String(data.mid)!==mid)bad('Map part belongs to another floor.');return data}
@@ -218,7 +220,8 @@ async function collect(read,{map,now=Date.now,budget=45000,sleep}={}){
  if(mid){
   await step('outlines',async()=>{
    const data=same(await get('getMapInfo_V2',{mid,type:'0'}))
-   if(!data?.info)return null
+   // A Cube with firmware 6.2.7 confirms the map here and leaves the outline out.
+   if(!data?.info)return data?.mid!=null?LEFT_OUT:null
    if(data.serial!=null&&Number(data.serial)>1)bad('Map outline was cut off.')
    const found=sections(data.info)
    return found.rooms.size||found.walls.length?found:null
@@ -287,18 +290,102 @@ function evidence(samples,{gapMs=20000,gapMm=1500}={}){
 }
 // Sweep's own long-term record of where the robot center has been, on 10 cm cells.
 // It shows driven floor. It does not prove that the floor was cleaned.
+// Each cell keeps [number of drives, last drive]. A pause of ten minutes starts a new drive.
+const PAUSE=600000
 function footprint(old,samples){
- const cells={...old?.cells},last=old?.last||0,fresh=(samples||[]).filter(s=>s.at>last)
- let count=Object.keys(cells).length
- for(const path of evidence(fresh).paths){
-  const touched=new Set()
-  path.forEach((p,i)=>{
-   const from=path[i-1]||p,steps=Math.max(1,Math.ceil(distance(from,p)/50))
-   for(let k=0;k<=steps;k++)touched.add(Math.floor((from[0]+(p[0]-from[0])*k/steps)/100)+','+Math.floor((from[1]+(p[1]-from[1])*k/steps)/100))
-  })
-  for(const key of touched){if(!cells[key]){if(count>=40000)continue;count++}cells[key]=Math.min(9999,(cells[key]||0)+1)}
+ const cells={...old?.cells},last=old?.last||0,fresh=(samples||[]).filter(s=>s.at>last&&finite(s.x,s.y)),trips=[]
+ let drive=old?.drive||0,from=old?.tail?last:-Infinity,count=Object.keys(cells).length
+ for(const s of fresh){
+  if(s.at-from>PAUSE)trips.push({drive:++drive,points:[]})
+  else if(!trips.length)trips.push({drive,points:[old.tail]}) // Join the batch that was saved before.
+  trips.at(-1).points.push(s);from=s.at
  }
- return {cell:100,cells,last:fresh.reduce((t,s)=>Math.max(t,s.at),last)}
+ for(const trip of trips)for(const path of evidence(trip.points).paths)path.forEach((p,i)=>{
+  const before=path[i-1]||p,steps=Math.max(1,Math.ceil(distance(before,p)/50))
+  for(let k=0;k<=steps;k++){
+   const key=Math.floor((before[0]+(p[0]-before[0])*k/steps)/100)+','+Math.floor((before[1]+(p[1]-before[1])*k/steps)/100),cell=cells[key]
+   if(cell){if(cell[1]!==trip.drive)cells[key]=[Math.min(999,cell[0]+1),trip.drive]}
+   else if(count<40000){count++;cells[key]=[1,trip.drive]}
+  }
+ })
+ const tail=fresh.at(-1)||old?.tail
+ return {cell:100,cells,drive,last:fresh.reduce((t,s)=>Math.max(t,s.at),last),...(tail&&{tail:{x:tail.x,y:tail.y,at:tail.at}})}
+}
+// Floor learned from driving. The robot is about 33 cm wide, so the cells next to a driven
+// one were covered by its body. That floor was reached. How it splits between rooms is
+// inferred: rooms grow from their centers and narrow passages are filled last, so a doorway
+// becomes the border. Floor that the robot never reached stays blank. Floor that could
+// belong to a room without driven floor of its own stays unassigned.
+//
+// The map corrects itself. A robot that was lifted or lost its place reports floor that is
+// not there. Such cells were seen once and never again, so they fade when the rest of the
+// room was driven several more times. They stay in the record and return if seen again.
+function learn(model,driven,again=true){
+ const size=driven?.cell,keys=Object.keys(driven?.cells||{}).map(k=>k.split(',').map(Number)).filter(p=>p.length===2&&p.every(v=>Number.isInteger(v)&&Math.abs(v)<=1000))
+ if(!keys.length)return null
+ let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+ for(const [x,y] of keys){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ x0-=2;y0-=2 // An empty edge all around saves every bounds check below.
+ const w=x1-x0+3,h=y1-y0+3,clear=new Uint8Array(w*h),owner=new Int16Array(w*h).fill(-1),beyond=new Uint8Array(w*h),sides=[1,-1,w,-w]
+ for(const [x,y] of keys)for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)clear[(y+j-y0)*w+x+i-x0]=WIDE
+ // Distance in cells to the nearest floor that was not covered, up to WIDE.
+ let ring=[];const covered=[]
+ for(let k=0;k<clear.length;k++)if(clear[k]){covered.push(k);if(sides.some(s=>!clear[k+s]))ring.push(k)}
+ for(let d=1;d<WIDE&&ring.length;d++){
+  const next=[];for(const k of ring)clear[k]=d
+  for(const k of ring)for(const s of sides)if(clear[k+s]===WIDE){clear[k+s]=WIDE+1;next.push(k+s)}
+  ring=next
+ }
+ for(const k of ring)clear[k]=WIDE
+ const center=k=>[(x0+k%w+.5)*size,(y0+Math.floor(k/w)+.5)*size],queue=Array.from({length:WIDE+1},()=>[]),lonely=[]
+ model.rooms.forEach((r,i)=>{
+  if(r.quality==='measured'){for(const k of covered)if(owner[k]<0&&inside(center(k),r.outline))owner[k]=i;return}
+  if(!r.center)return
+  const cx=Math.floor(r.center[0]/size)-x0,cy=Math.floor(r.center[1]/size)-y0,at=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&clear[y*w+x]?y*w+x:-1
+  let seeds=[at(cx,cy)].filter(k=>k>=0)
+  if(!seeds.length){
+   // Furniture can stand on the center. Accept it when driven floor lies on three sides.
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])for(let n=1;n*size<=2000;n++){let k=at(cx+dx*n,cy+dy*n);if(k>=0){const step=dx+dy*w;while(clear[k+step]>clear[k])k+=step;seeds.push(k);break}}
+   if(seeds.length<3){lonely.push(r.center);return}
+  }
+  for(const k of seeds)queue[clear[k]].push([k,i,clear[k],0])
+ })
+ for(let level=WIDE;level>0;){
+  if(!queue[level].length){level--;continue}
+  let up=0;const batch=queue[level];queue[level]=[]
+  for(const [k,i,from,past] of batch){
+   if(owner[k]>=0)continue
+   // Wide again after a narrow place: this floor lies behind something like a door.
+   const low=Math.min(from,clear[k]),behind=past||clear[k]>=low+2?1:0
+   owner[k]=i;beyond[k]=behind
+   for(const s of sides)if(clear[k+s]&&owner[k+s]<0){queue[clear[k+s]].push([k+s,i,low,behind]);up=Math.max(up,clear[k+s])}
+  }
+  if(up>level)level=up
+ }
+ const groups=new Map()
+ for(const k of covered){
+  let i=owner[k]
+  if(beyond[k]&&lonely.length){const p=center(k),own=distance(p,model.rooms[i].center);if(lonely.some(c=>distance(p,c)<own))i=-1}
+  if(!groups.has(i))groups.set(i,[]);groups.get(i).push(k)
+ }
+ if(again){
+  const drives=new Map()
+  for(const [x,y] of keys){const i=owner[(y-y0)*w+x-x0];if(!drives.has(i))drives.set(i,[]);drives.get(i).push([x+','+y,...driven.cells[x+','+y]])}
+  const gone=new Set()
+  for(const [i,list] of drives){
+   const usual=list.map(c=>c[1]).sort((a,b)=>a-b)[list.length>>1]
+   for(const [key,n,latest] of list)if(i<0?n===1&&driven.drive-latest>=3:n<usual/4)gone.add(key)
+  }
+  if(gone.size)return {...learn(model,{...driven,cells:Object.fromEntries(Object.entries(driven.cells).filter(([k])=>!gone.has(k)))},false),faded:gone.size}
+ }
+ // Horizontal runs [x, y, length] keep the drawing small.
+ const runs=list=>{
+  const out=[];let last=-2
+  for(const k of list){if(k===last+1)out.at(-1)[2]++;else out.push([x0+k%w,y0+Math.floor(k/w),1]);last=k}
+  return out
+ }
+ const square=n=>Math.round(n*size*size/1e5)/10
+ return {cell:size,basis:'inferred',area:square(covered.length),rooms:[...groups].filter(([i])=>i>=0).map(([i,list])=>({id:model.rooms[i].id,area:square(list.length),runs:runs(list)})),loose:runs(groups.get(-1)||[])}
 }
 function build(reading,{samples=[],source='robot'}={}){
  const {parts,status}=reading,found=parts.outlines,polygons=found?.rooms.size?found.rooms:parts.polygons||new Map()
@@ -371,7 +458,7 @@ function fill(model,older){
   const moved=old?.center&&r.center&&distance(old.center,r.center)>300
   return r.outline||!old?.outline||moved?r:{...r,outline:old.outline,quality:old.quality,area:old.area,from:old.from||older.at}
  })
- const walls=model.walls.length?model.walls:older.walls,grid=model.grid||older.grid
+ const walls=model.walls.length||!older.walls.length?model.walls:older.walls,grid=model.grid||older.grid
  const reused=rooms.some((r,i)=>r!==model.rooms[i])||walls!==model.walls||grid!==model.grid
  if(!reused)return model
  const outlined=rooms.filter(r=>r.outline).length
@@ -395,4 +482,4 @@ function compare(before,after){
  if(before.zones.length!==after.zones.length)changes.push({kind:'zones',text:'Restricted zones changed'})
  return changes
 }
-module.exports={bytes,json,sections,trace,tile,assemble,outline,simplify,area,inside,evidence,footprint,collect,build,fingerprint,fill,compare,EMPTY_PIECE}
+module.exports={bytes,json,sections,trace,tile,assemble,outline,simplify,area,inside,evidence,footprint,learn,collect,build,fingerprint,fill,compare,EMPTY_PIECE}

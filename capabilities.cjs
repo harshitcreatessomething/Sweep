@@ -56,6 +56,8 @@ function outcome(reply){
 const CLASSES={answered:'Confirmed working',empty:'Supported but currently unavailable','no answer':'Unsupported',refused:'Unsupported','robot error':'Unknown','cloud error':'Unknown',failed:'Unknown',skipped:'Unknown'}
 function classify(row){
  if(row.moves&&(row.outcome==='empty'||row.outcome==='answered'&&row.blank))return 'Requires a controlled movement test'
+ // The robot knows the request and confirms the map, yet leaves the map itself out.
+ if(row.outcome==='answered'&&row.blank)return 'Supported but currently unavailable'
  return CLASSES[row.outcome]
 }
 // `exchange(name,args)` returns the envelope of one read.
@@ -71,7 +73,7 @@ async function survey(exchange,context={},{sleep=()=>{},onRow=()=>{}}={}){
     const {data,...result}=outcome(await exchange(check.name,args));Object.assign(row,result)
     if(data!==undefined)row.fields=shape(data)
     // An answer can still hold nothing yet, such as a trace with no points.
-    row.blank=check.moves&&!!data&&typeof data==='object'&&(Number(data.infoSize)===0||Number(data.totalCount)===0||data.info===''||data.traceValue==='')
+    row.blank=!!data&&typeof data==='object'&&(check.name==='getMapInfo_V2'?!data.info:check.moves&&(Number(data.infoSize)===0||Number(data.totalCount)===0||data.info===''||data.traceValue===''))
     if(check.name==='getMajorMap'&&data?.value)context.piece=String(data.value).split(',').findIndex(c=>c.trim()&&c.trim()!=='1295764014'&&c.trim()!=='0')
     if(context.piece===-1)delete context.piece
     if(check.name==='getMapSet'&&data?.msid!=null)context.msid=data.msid
@@ -80,6 +82,13 @@ async function survey(exchange,context={},{sleep=()=>{},onRow=()=>{}}={}){
   }
   row.result=classify(row)
   rows.push(row);onRow(row);await sleep()
+ }
+ // One silent answer can be a lost message. Ask those again before calling them unsupported.
+ for(const [i,check] of READS.entries())if(rows[i].outcome==='no answer'){
+  const row=rows[i],args=typeof check.args==='function'?check.args(context):structuredClone(check.args)
+  row.asked=2
+  try{const {data,...result}=outcome(await exchange(check.name,args));if(result.outcome!=='no answer'){Object.assign(row,result);if(data!==undefined)row.fields=shape(data);row.result=classify(row);onRow(row)}}catch{}
+  await sleep()
  }
  return rows
 }

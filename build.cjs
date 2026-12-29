@@ -4,7 +4,7 @@ const fs=require('node:fs'),crypto=require('node:crypto'),path=require('node:pat
 const {files,hash,tree}=require('./manager.cjs')
 const out=path.resolve('dist')
 if(fs.existsSync(out))throw Error('Move the previous dist folder before building.')
-const version=60
+const version=61
 const signing=process.env.SWEEP_SIGNING_KEY_PATH
 const privateKey=signing?crypto.createPrivateKey(fs.readFileSync(signing)):crypto.generateKeyPairSync('ed25519').privateKey
 if(!signing)console.warn('Standalone build. A future release needs a fresh install.')

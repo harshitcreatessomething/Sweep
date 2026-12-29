@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.join(process.env.LOCALAPPDATA||__dirname,'Sweep','Controller')
 const home=path.join(root,'current'),previous=path.join(root,'previous'),stage=path.join(root,'staging')
 const named='\\\\.\\pipe\\SweepController-'+crypto.createHash('sha256').update(root).digest('hex').slice(0,20)
-const files=['readings.cjs','map-engine.cjs','map-store.cjs','floor.js','capabilities.cjs','inspect.cjs','coverage.cjs','study.cjs','adapters.cjs','floor-test.cjs','coverage-test.cjs','index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
+const files=['readings.cjs','map-engine.cjs','map-store.cjs','recorder.cjs','floor.js','capabilities.cjs','inspect.cjs','coverage.cjs','study.cjs','adapters.cjs','floor-test.cjs','coverage-test.cjs','index.html','style.css','app.js','server.cjs','vault.cjs','sensors.cjs','planner.cjs','package.json','package-lock.json','map-mock.cjs','map-test.cjs','planner-test.cjs','test.cjs','recovery-test.cjs','ui-test.cjs','http-test.cjs']
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex')
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
 const save=(f,v)=>{fs.writeFileSync(f+'.tmp',JSON.stringify(v));moveWithRetry(f+'.tmp',f)}

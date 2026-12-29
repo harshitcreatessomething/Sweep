@@ -4,6 +4,7 @@
 window.SweepFloor=(()=>{
  const NS='http://www.w3.org/2000/svg'
  const TINTS=['#fffdf6','#f7f8f2','#fdf7ef','#f3f7f8','#faf6f9']
+ const TINTS_LEARNED=['#d9e6f2','#e2ead2','#f0e2cc','#d5e8e6','#eadcea','#f1ebc8']
  let view=null,key='' // Kept between redraws of the same map, so a refresh does not reset the zoom.
  const make=(parent,tag,attrs={},text)=>{
   const e=document.createElementNS(NS,tag)
@@ -29,18 +30,19 @@ window.SweepFloor=(()=>{
   }
   return paths
  }
- function extent(model,driven){
+ const spans=runs=>runs.map(([x,y,n])=>'M'+x+' '+-(y+1)+'h'+n+'v1h-'+n+'z').join('')
+ function extent(model,learned){
   const points=[...model.rooms.flatMap(r=>[...(r.outline||[]),...(r.center&&(model.aligned||!r.outline)?[r.center]:[])]),...model.walls.flat(),...model.zones.flatMap(z=>z.points)]
   if(model.grid)points.push([model.grid.x,model.grid.y],[model.grid.x+model.grid.width*model.grid.cell,model.grid.y+model.grid.height*model.grid.cell])
   for(const p of [model.dock,model.robot])if(p)points.push([p.x,p.y])
-  if(!model.walls.length&&!model.grid)for(const k of Object.keys(driven?.cells||{})){const [x,y]=k.split(',').map(Number);points.push([x*driven.cell,y*driven.cell])}
+  if(!model.walls.length&&!model.grid&&learned)for(const [x,y,n] of [...learned.rooms.flatMap(r=>r.runs),...learned.loose])points.push([x*learned.cell,y*learned.cell],[(x+n)*learned.cell,(y+1)*learned.cell])
   if(!points.length)return null
   const xs=points.map(p=>p[0]),ys=points.map(p=>-p[1]),x0=xs.reduce((a,b)=>Math.min(a,b)),x1=xs.reduce((a,b)=>Math.max(a,b)),y0=ys.reduce((a,b)=>Math.min(a,b)),y1=ys.reduce((a,b)=>Math.max(a,b))
   const pad=Math.max(300,(x1-x0+y1-y0)*.03),w=Math.max(1000,x1-x0)+pad*2,h=Math.max(1000,y1-y0)+pad*2
   return {x:(x0+x1)/2-w/2,y:(y0+y1)/2-h/2,w,h}
  }
- function draw(root,{model,driven,live},{selection=[],active=[],onRoom,trip=[],simulated=[]}={}){
-  const all=extent(model,driven)
+ function draw(root,{model,learned,live},{selection=[],active=[],onRoom,trip=[],simulated=[]}={}){
+  const all=extent(model,learned)
   if(!all)return null
   const id=[model.mid,all.x,all.y,all.w,all.h].map(v=>typeof v==='number'?Math.round(v/500):v).join()
   if(id!==key){key=id;view={...all}}
@@ -50,25 +52,26 @@ window.SweepFloor=(()=>{
   const thin={'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round'}
   if(model.grid){const p=runs(model.grid);make(svg,'path',{d:p[1],fill:'#fffdf6'});make(svg,'path',{d:p[3],fill:'#ece2d0'});make(svg,'path',{d:p[2],fill:'#41433e'})}
   const labels=[]
+  // Floor that the robot's body has covered. Shown only while the robot reports no walls.
+  const taught=learned&&!model.walls.length&&!model.grid?learned:null,blocks=(parent,list,attrs)=>make(parent,'path',{d:spans(list),transform:'scale('+taught.cell+')',...attrs})
+  if(taught?.loose.length)blocks(svg,taught.loose,{fill:'#dfe3dc'})
   model.rooms.forEach((r,i)=>{
    const order=selection.indexOf(r.id)+1,on=active.includes(r.id),known=r.quality==='measured'
-   const center=known?middle(r.outline):r.center||r.outline&&middle(r.outline)
+   const center=known?middle(r.outline):r.center||r.outline&&middle(r.outline),drove=known?null:taught?.rooms.find(x=>x.id===r.id)
    if(!center)return
-   const state=[known?'':r.quality==='partial'?'outline incomplete':'outline unknown',order?'number '+order+' in your route':'',on?'being cleaned':''].filter(Boolean).join(', ')
+   const state=[known?'':r.quality==='partial'?'outline incomplete':drove?'learned from driving':'outline unknown',order?'number '+order+' in your route':'',on?'being cleaned':''].filter(Boolean).join(', ')
    const g=make(svg,'g',{class:'node',role:'button',tabindex:0,'aria-pressed':!!order,'aria-label':r.name+(state?', '+state:'')})
    const fill=order?'#ffdbc6':on?'#c8e9db':model.grid?'transparent':TINTS[i%TINTS.length]
+   if(drove)blocks(g,drove.runs,{class:'learned',fill:order||on?fill:TINTS_LEARNED[i%TINTS_LEARNED.length],'pointer-events':'all','shape-rendering':'crispEdges'})
    if(r.outline)make(g,'path',{class:'surface',d:line(r.outline,known),fill:known?fill:'none','pointer-events':known?'all':'stroke',stroke:order?'#b7360b':on?'#176647':'#8b877c','stroke-width':order||on?2.5:1.4,'stroke-dasharray':known?null:'6 5',...thin})
    labels.push({g,r,center,order,known,box:known&&r.outline})
-   make(g,'title',{},r.name+(r.area?' · '+r.area+' m²':'')+(state?' · '+state:''))
+   make(g,'title',{},r.name+(r.area?' · '+r.area+' m²':drove?' · '+drove.area+' m² learned':'')+(state?' · '+state:''))
    g.onclick=()=>{if(!moved)onRoom?.(r.id)}
    g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onRoom?.(r.id)}}
   })
   const top=make(svg,'g',{'pointer-events':'none'})
   for(const w of model.walls)make(top,'path',{d:line(w),fill:'none',stroke:'#41433e','stroke-width':3,...thin})
   for(const z of model.zones)make(top,'path',{d:line(z.points,z.points.length>2),fill:z.kind==='no-go'?'#d9363622':'#2f7fd022',stroke:z.kind==='no-go'?'#d93636':'#2f7fd0','stroke-width':1.8,'stroke-dasharray':'5 4',...thin})
-  // Where the robot has driven. Useful before any outline arrives.
-  const cells=Object.keys(driven?.cells||{})
-  if(cells.length&&!model.walls.length&&!model.grid)make(top,'path',{d:cells.map(k=>{const [x,y]=k.split(',').map(Number);return 'M'+x*driven.cell+' '+-(y+1)*driven.cell+'h'+driven.cell+'v'+driven.cell+'h'+-driven.cell+'z'}).join(''),fill:'#3984ef55'})
   for(const p of [...model.trace,...trip])if(p.length>1)make(top,'path',{d:line(p),fill:'none',stroke:'#2f7fd0','stroke-width':2,'stroke-opacity':.75,...thin})
   // Links without a measured doorway are shown only when there are no outlines to look at.
   if(!model.rooms.some(r=>r.outline))for(const c of model.connections){
@@ -130,24 +133,25 @@ window.SweepFloor=(()=>{
  }
  const when=t=>new Date(t).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
  // One short line that never lets a saved or partial map pass for a complete live one.
- function caption({model,live,at,driven}){
+ function caption({model,live,at,learned}){
   if(!live)return 'Not live · Saved '+when(at||model.at)
   const open=model.rooms.filter(r=>r.quality!=='measured').length
   const time=new Date(model.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
-  if(model.level==='positions')return 'Driven floor only · '+time
+  if(learned&&!model.rooms.some(r=>r.outline)&&!model.walls.length&&!model.grid)return 'Learned by driving · '+learned.area+' m²'
+  if(model.level==='positions')return 'Positions only · '+time
   if(model.geometryFrom)return 'Outlines from '+when(model.geometryFrom)
   return (open?open+(open===1?' room':' rooms')+' incomplete · ':'Read from robot · ')+time
  }
- function details({model,live,driven,changes=[],versions=[],warning}){
+ function details({model,live,learned,changes=[],versions=[],warning}){
   const measured=model.rooms.filter(r=>r.quality==='measured').length,rows=[
    ['Room outlines',measured+' of '+model.rooms.length,'Measured by the robot'],
    ['Walls',model.walls.length||model.grid?'Measured':'Unknown'],
    ['Doorways',model.connections.filter(c=>c.basis==='inferred').length+' located, '+model.connections.filter(c=>c.basis==='reported').length+' reported','Located ones are inferred from gaps in the walls'],
    ['Restricted zones',model.status?.noGo==='ok'||model.status?.noMop==='ok'?model.zones.length:'Unknown'],
    ['Dock',model.dock?'Measured':'Unknown'],
-   ['Driven floor',Object.keys(driven?.cells||{}).length?Math.round(Object.keys(driven.cells).length*driven.cell**2/1e6*10)/10+' m² of robot positions':'None yet','Positions show where the robot drove, not what it cleaned']
+   ['Learned floor',learned?learned.area+'\u00a0m²':'None yet','Where the robot drove, not what it cleaned. Room borders are a guess']
   ]
   return {rows,missing:model.missing,notes:model.notes,changes,versions,warning,live}
  }
- return {draw,caption,details,drawable:d=>!!d?.model&&['floor plan','room outlines','positions'].includes(d.model.level)&&!!extent(d.model,d.driven)}
+ return {draw,caption,details,drawable:d=>!!d?.model&&(['floor plan','room outlines','positions'].includes(d.model.level)||d.learned?.area>=1)&&!!extent(d.model,d.learned)}
 })()

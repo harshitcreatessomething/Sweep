@@ -7,7 +7,7 @@ const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/li
 const {checks,charging,project}=require('./sensors.cjs')
 const {probe,job}=require('./readings.cjs')
 const inspectOnly=process.argv.includes('--inspect-robot')
-const planner=require('./planner.cjs'),engine=require('./map-engine.cjs'),{mapStore}=require('./map-store.cjs')
+const planner=require('./planner.cjs'),engine=require('./map-engine.cjs'),{mapStore}=require('./map-store.cjs'),{recorder,driving}=require('./recorder.cjs')
 const cubeClasses=new Set(['6r6dbt','delg6a'])
 const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDring',{act:'start'}],'Stop drying':['setAirDring',{act:'stop'}]}
 Object.assign(actions,{Once:['setCleanCount',{count:1}],Twice:['setCleanCount',{count:2}],Quick:['setAdvancedMode',{enable:0}],Full:['setAdvancedMode',{enable:1}],'Vacuum':['setWorkMode',{mode:1}],'Vac + mop':['setWorkMode',{mode:0}],Quiet:['setSpeed',{speed:1000}],Normal:['setSpeed',{speed:0}],Max:['setSpeed',{speed:1}],Low:['setWaterInfo',{amount:0}],Mid:['setWaterInfo',{amount:1}],High:['setWaterInfo',{amount:2}]})
@@ -26,7 +26,7 @@ async function exchange(bot,name,data={},signal){
 async function request(bot,name,data={},signal){
  const msg=await exchange(bot,name,data,signal),body=msg.resp?.body
  // The cloud says "ok" with no response when the robot does not know a request.
- if((msg.ret==='ok'||msg.result==='ok')&&msg.resp==null||body?.code===20003)throw Object.assign(new Error(),{userMessage:'This robot does not support that request.',absent:true})
+ if((msg.ret==='ok'||msg.result==='ok')&&msg.resp==null||body?.code===20003)throw Object.assign(new Error(),{userMessage:'The robot gave no answer to that request. It may not support it.',absent:true})
  if((msg.result!=='ok'&&msg.ret!=='ok')||body?.code!==0)fail('No acknowledgement. Check robot status. Code '+(Number(msg.errno||body?.code)||'unknown'))
  return body.data||{}
 }
@@ -100,6 +100,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
   lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
+  if(driving(lastState))follow()
   return {battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
@@ -143,15 +144,39 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
  let maps,lastFloor=null
  const store=()=>maps||=mapStore({dir,crypt:vault.crypt,readOnly})
  const owner=()=>crypto.createHash('sha256').update(String(bot.ecovacs.vacuum.did)).digest('hex')
+ // Learn the floor while the robot drives. Runs beside other reads, so Stop never waits for it.
+ let track=null
+ function follow(){
+  if(track?.active||!keepsMaps||readOnly)return
+  const robot=bot,who=owner(),read=(n,d)=>request(robot,n,d,AbortSignal.timeout(5000))
+  track=recorder({read,state:async()=>job(await read('getCleanInfo_V2')).state,save:(mid,points)=>store().drive(who,mid,points)});track.start()
+ }
+ // The cloud waits five seconds for a request that the robot ignores, and a real Cube ignores
+ // both of these. Try them once an hour beside other work, and use them only if they answer.
+ const optional={getMajorMap:()=>({}),getMapSet:mid=>({mid,type:'ar'})}
+ let offers={at:0,names:new Set()}
+ function explore(mid){
+  const mine=offers={at:Date.now(),names:new Set()}
+  return Promise.all(Object.entries(optional).map(([n,args])=>request(bot,n,args(mid),AbortSignal.timeout(7000)).then(d=>{if(d.value||d.subsets?.length)mine.names.add(n)}).catch(()=>{})))
+ }
+ const finish=(result,model)=>{
+  const {driven,...rest}=result
+  return {...rest,learned:engine.learn(model,driven)}
+ }
  async function floor(){
   const limit=AbortSignal.timeout(28000)
-  const read=(n,d)=>request(bot,n,d,AbortSignal.any([limit,AbortSignal.timeout(6000)]))
+  const read=async(n,d)=>{
+   if(n in optional&&!offers.names.has(n))throw Object.assign(Error(),{later:true})
+   return request(bot,n,d,AbortSignal.any([limit,AbortSignal.timeout(6000)]))
+  }
   const map=await planner.rooms(read).catch(()=>null)
   const reading=await engine.collect(read,{map,budget:22000})
-  const samples=trail?.signature&&activePlan&&trail.signature===activePlan.signature&&map?.mid===activePlan.mid?trail.runs.filter(r=>r.layout===activePlan.signature).flatMap(r=>r.points):[]
+  if(map&&!reading.parts.outlines&&!readOnly&&Date.now()-offers.at>3600000)explore(map.mid)
+  if(!trail&&activePlan&&keepsMaps)try{const past=privateFile('recent-route');if(past?.owner===owner())trail={...past,runs:past.runs.map(r=>({...r,layout:r.layout||past.signature}))}}catch{}
+  const samples=trail&&activePlan&&map?.mid===activePlan.mid?trail.runs.filter(r=>r.layout===activePlan.signature).flatMap(r=>r.points):[]
   const model=engine.build(reading,{samples:samples.slice(-1500)});lastFloor=model
   if(!keepsMaps||readOnly||!model.mid)return {model,live:true,changes:[],versions:[]}
-  try{return {...store().save(owner(),model,samples),live:true}}
+  try{const saved=store().save(owner(),model,samples);return finish({...saved,live:true},saved.model)}
   catch{return {model,live:true,changes:[],versions:[],warning:'This map could not be saved on this PC.'}}
  }
  let trail=null,storedAt=0,statsAt=0
@@ -212,7 +237,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
   // Needs no robot, account or internet. Always marked as saved, never as live.
   if(q.op==='savedFloor'){
    const saved=keepsMaps||readOnly?store().open(q.at,bot?owner():undefined):null
-   return saved?{...saved,live:false}:{model:null,live:false,versions:[]}
+   return saved?.model?finish({...saved,live:false},saved.model):saved?{...saved,live:false}:{model:null,live:false,versions:[]}
   }
   // Works on a saved plan too. Simulation and past positions only, never a robot command.
   if(q.op==='study'){
@@ -246,7 +271,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
    fs.renameSync(file+'.tmp',file)
    return {ok:true}
   }
-  if(q.op==='logout'){lastFloor=null;trail=null;stats=null;activePlan=null;lastCheck=null;bot=api=null;devices=[];verified=0;remember=saved=false;try{if(!readOnly)vault.clear()}catch{fail('Could not delete the Windows session. Remove yeedi.dpapi from the Sweep folder in LocalAppData.')}return {}}
+  if(q.op==='logout'){track?.stop(true);offers={at:0,names:new Set()};lastFloor=null;trail=null;stats=null;activePlan=null;lastCheck=null;bot=api=null;devices=[];verified=0;remember=saved=false;try{if(!readOnly)vault.clear()}catch{fail('Could not delete the Windows session. Remove yeedi.dpapi from the Sweep folder in LocalAppData.')}return {}}
   if(q.op==='restore'){
    if(api&&devices.length)return list()
    try{
@@ -267,7 +292,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly){
   }else if(q.op==='verify'&&api){await api.verifyDevice(q.code)}
   else if(q.op==='select'){
    if(!Number.isInteger(q.index)||q.index<0)fail('Choose a listed Cube.')
-   lastFloor=null;activePlan=null;trail=null;stats=null;statsAt=0;const d=devices[q.index]
+   track?.stop();offers={at:0,names:new Set()};lastFloor=null;activePlan=null;trail=null;stats=null;statsAt=0;const d=devices[q.index]
    if(!d||!cubeClasses.has(d.class))fail('This device class has not been verified as a Cube.')
    if(bot?.ecovacs?.did!==d.did)lastCheck=null;bot=api.getDeviceObj(d,{rejectUnauthorized:true});verified=0
   }else if(q.op==='floor'){
