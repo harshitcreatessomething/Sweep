@@ -22,3 +22,7 @@ The client is pinned to 1.0.0-alpha.26. It performs the Yeedi password conversio
 ## Read-only Cube checks
 
 Run npm ci --ignore-scripts, npm test, then npm run inspect-robot. Verify the Read only label before entering account details. Check saved session restoration before trying a single fresh login. Do not retry 0005 or change the advertised version without separate verification. Report only sanitized field sizes and availability. No physical actions, map edits, resets or station tests. Check the affected PC's local results privately. MQTT push-only delivery remains unverified. Never disable TLS validation.
+
+## Read-only floor plan pilot
+
+See [PILOT.md](PILOT.md). Use a separate checkout. Run npm test before npm run inspect-robot. Report only receiver status, count of outlines and whether edits persist. No robot actions, account details or map samples.

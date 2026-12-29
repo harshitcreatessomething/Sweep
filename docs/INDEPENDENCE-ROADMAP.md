@@ -22,7 +22,7 @@ It should stay a separate, reversible experiment on a spare network, and only if
 ## Steps
 
 1. **Done in code, waiting for a supervised cleaning:** learned floor from positions.
-2. **Next:** push messages for outlines and traces, with the server verified. See [MAPPING-RESEARCH.md](MAPPING-RESEARCH.md).
+2. **Built, not yet tried with the real server:** pushed outlines with a verified connection, in the read-only pilot. See [MAPPING-RESEARCH.md](MAPPING-RESEARCH.md).
 3. **Then:** compare the learned floor with a measured outline, and measure how far off it is.
 4. **Then:** suggest rooms or repeat jobs from missed floor. The owner confirms every start.
 5. **Optional experiment:** a local server, as described above.

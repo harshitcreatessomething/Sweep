@@ -4,13 +4,14 @@
   "version": "1.0.0",
   "dependencies": {
     "ecovacs-deebot": "1.0.0-alpha.26",
-    "lzma": "2.3.2"
+    "lzma": "2.3.2",
+    "mqtt": "5.18.1"
   },
   "scripts": {
     "inspect-robot": "node server.cjs --inspect-robot",
     "inspect-report": "node inspect.cjs",
     "start": "node server.cjs",
-    "test": "node --check app.js && node --check floor.js && node test.cjs && node planner-test.cjs && node map-test.cjs && node floor-test.cjs && node coverage-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
+    "test": "node --check app.js && node --check floor.js && node test.cjs && node planner-test.cjs && node map-test.cjs && node push-test.cjs && node studio-test.cjs && node floor-test.cjs && node coverage-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
     "build": "node build.cjs"
   }
 }

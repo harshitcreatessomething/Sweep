@@ -4,6 +4,8 @@
 
 Pick rooms, compare cleaning routes and check what your Yeedi Cube Pro S1 is reporting from a browser on your PC.
 
+**[Try the read-only floor plan pilot](PILOT.md)** · Collect room outlines across cleanings, edit local names and dividers, or pair a phone or tablet. Requires a desktop host. Live Cube compatibility is under test.
+
 **Unofficial · Windows · No Home Assistant required**
 
 [Try the demo](#try-the-demo) · [Connect a Cube](#connect-a-cube) · [Troubleshooting](#troubleshooting) · [Contribute](#contribute)

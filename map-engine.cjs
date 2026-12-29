@@ -99,7 +99,7 @@ function json(value){
 // Room outlines and walls: [[section, "id;x,y;x,y;…", …], …].
 // Section 2 holds room outlines, section 1 walls with a kind per point, section 6 block lines.
 function sections(info){
- const list=json(info),out={rooms:new Map(),walls:[],blocks:[]}
+ const list=json(info),out={rooms:new Map(),walls:[],blocks:[],cut:new Set()}
  if(!Array.isArray(list)||list.length>32)bad('Unsupported map outline.')
  let total=0
  for(const entry of list){
@@ -107,7 +107,9 @@ function sections(info){
   const kind=String(entry[0])
   for(const item of entry.slice(1)){
    if(typeof item!=='string')continue
-   const [id,...specs]=item.split(';'),points=[]
+   const [id,...specs]=item.replace(/;$/,'').split(';'),points=[]
+   // The robot cuts long texts at about 2048 characters, possibly inside the last number.
+   const cut=item.length>=2040&&item.length<=2050;if(cut)specs.pop()
    for(const spec of specs){
     if(!spec)continue
     const [x,y,type='']=spec.split(','),p=[number(x),number(y)]
@@ -116,8 +118,8 @@ function sections(info){
     if(++total>60000)bad('Map outline is too large.')
    }
    if(points.length<2)continue
-   if(kind==='2'&&/^\d{1,8}$/.test(id))out.rooms.set(id,points.map(q=>q.p))
-   else if(kind==='1')out.walls.push({id,points})
+   if(kind==='2'&&/^\d{1,8}$/.test(id)){out.rooms.set(id,points.map(q=>q.p));if(cut)out.cut.add(id)}
+   else if(kind==='1')out.walls.push({id,points,cut})
    else if(kind==='6')out.blocks.push(points.map(q=>q.p))
   }
  }
@@ -186,12 +188,12 @@ function simplify(points,tolerance=20){
  }
  return points.filter((_,i)=>keep.has(i))
 }
-// The robot cuts the text of a large room. Its last point then ends far from its first.
-// Leave that side open: closing it would invent a wall.
-function outline(points){
- let longest=0
- for(let i=1;i<points.length;i++)longest=Math.max(longest,distance(points[i],points[i-1]))
- const closed=points.length>=3&&distance(points[0],points.at(-1))<=Math.max(150,3*longest)
+// A complete ring of the robot ends one 5 cm step before its start. The text of a large room
+// is cut, and its last point then ends far from its first. Leave that side open: closing it
+// would invent a wall. `whole` is for a source that sends complete polygons only.
+const JOIN=150
+function outline(points,{cut=false,whole=false}={}){
+ const closed=points.length>=3&&!cut&&(whole||distance(points[0],points.at(-1))<=JOIN)
  const shape=simplify(points)
  return closed&&shape.length>=3?{quality:'measured',points:shape,area:Math.round(area(points)*10)/10}:{quality:'partial',points:shape,area:null}
 }
@@ -391,7 +393,7 @@ function build(reading,{samples=[],source='robot'}={}){
  const {parts,status}=reading,found=parts.outlines,polygons=found?.rooms.size?found.rooms:parts.polygons||new Map()
  const missing=[],notes=[]
  const rooms=reading.rooms.map(r=>{
-  const points=polygons.get(r.id),shape=points?outline(points):{quality:'unknown',points:null,area:null}
+  const points=polygons.get(r.id),shape=points?outline(points,{cut:found?.cut?.has(r.id),whole:!found?.rooms.size}):{quality:'unknown',points:null,area:null}
   return {id:r.id,name:r.name,links:r.links,center:finite(r.x,r.y)?[r.x,r.y]:null,quality:shape.quality,outline:shape.points,area:shape.area}
  })
  // Outlines and centers must describe the same space before they are drawn together.
@@ -410,7 +412,7 @@ function build(reading,{samples=[],source='robot'}={}){
    }
    path.push(p)
   }
-  const shape=outline(wall.points.map(q=>q.p))
+  const shape=outline(wall.points.map(q=>q.p),{cut:wall.cut})
   if(path.length>1&&shape.quality==='measured'&&wall.points[0].joined)path.push(wall.points[0].p)
   if(path.length>1)walls.push(simplify(path))
  }

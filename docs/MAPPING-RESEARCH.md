@@ -51,12 +51,9 @@ On the made-up test home, two driven rooms came out at 16.8 of 18 m² and 7.1 of
 
 The push server `mq-*.ecouser.net:8883` uses a certificate from a private Ecovacs authority. A verified connection from the test PC failed with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. The pinned `ecovacs-deebot` library avoids this by **not verifying the server at all** (`rejectUnauthorized` defaults to `false`). Its login then sends the account token to whoever answers.
 
-Sweep passes `rejectUnauthorized: true` and opens no push connection. Any push feature should keep verification on. Possible ways, none implemented:
+Sweep does not use that session. `map-feed.cjs` (PR #6) opens its own connection with verification on and trusts one pinned Ecovacs authority. The certificate file is not in this repository. Without it the receiver stays off. The receiver subscribes to one topic, sends no command and runs in the read-only pilot only. It has not been tested with the real server.
 
-- Pin the Ecovacs authority certificate, obtained from a source that can be checked.
-- Pin the server certificate with Node's `allowPartialTrustChain`, after comparing its fingerprint from separate networks. It must fail closed when the certificate changes.
-
-The engine is ready for such a source: pass the message content to `sections()` and `build()`.
+A pushed outline goes through the same engine as any other source. If the normal answer has no outline, the pushed one for the same floor completes the plan.
 
 ## Data formats
 

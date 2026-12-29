@@ -101,3 +101,6 @@ body[data-view=Clean] #panel .spread,body[data-view=Clean] #panel>.text{grid-col
 .stage{height:42dvh;min-height:254px}.unit{padding:8px 0 0}.setting{min-height:48px;padding:6px 0}#panel>.spread button{min-height:32px}.actions{padding:5px 0}.unit .cube{font-size:44px}#panel{padding-bottom:3px}
 }
 .plan{touch-action:none;cursor:grab;user-select:none}.plan:active{cursor:grabbing}.plan .node{cursor:pointer;outline:none}.plan .node:focus-visible .surface{stroke:#ef511f;stroke-width:3.5}.plan .node:hover .learned,.plan .node:focus-visible .learned{opacity:.75}#about{font-style:italic;font-weight:600}
+
+.studioLaunch{display:block;text-align:center;padding:14px 18px;background:#243f34;color:#fff;border-radius:15px;font-weight:600;text-decoration:none;margin:16px 0}
+#feedState{font-size:13px;line-height:1.45;margin-top:8px}
