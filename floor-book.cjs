@@ -77,6 +77,45 @@ function book(store){
  }
  return {
   load,snapshot,
+  active:()=>floor,
+  reconcile(saved){
+   if(!data||!saved?.at)return true
+   const merged=structuredClone(data)
+   const indexed=new Map(merged.rooms.map(r=>[r.room,r]))
+   merged.editTimes??={}
+   for(const old of saved.rooms){
+    const id=old.room,live=indexed.get(id)
+    if(!live||(!live.closed&&old.closed))indexed.set(id,old)
+    const edit=saved.edits[id]
+    const stamp=saved.editTimes?.[id]??(edit?1:0)
+    const current=merged.editTimes[id]??(merged.edits[id]?1:0)
+    if(!stamp||stamp<current)continue
+    if(stamp===current){
+     if(JSON.stringify(edit)!==JSON.stringify(merged.edits[id]))return false
+     continue
+    }
+    if(edit){
+     const room=indexed.get(id)
+     if(!room.closed)return false
+     // Never apply a label from a reused room ID in a different location.
+     for(const k of [0,1]){
+      const a=old.points.map(p=>p[k]),b=room.points.map(p=>p[k])
+      const lo=Math.max(Math.min(...a),Math.min(...b)),hi=Math.min(Math.max(...a),Math.max(...b))
+      if(hi-lo<.5*Math.max(Math.max(...a)-Math.min(...a),Math.max(...b)-Math.min(...b)))return false
+     }
+     if(edit.axis&&!splitRoom(room.points,edit.axis,edit.percent))return false
+     merged.edits[id]=edit
+    }else delete merged.edits[id]
+    merged.editTimes[id]=stamp
+   }
+   if(indexed.size>80)return false
+   merged.rooms=[...indexed.values()]
+   if(!merged.walls.length)merged.walls=saved.walls
+   merged.at=Math.max(data.at,saved.at)
+   merged.runs=Math.max(data.runs,saved.runs)
+   if(JSON.stringify(merged)!==JSON.stringify(data)){data=merged;save()}
+   return !warning
+  },
   state(state){
    if(state==='idle')run=false
    if(data&&!run&&['working','cleaning','clean'].includes(state)){
@@ -120,6 +159,8 @@ function book(store){
     if(q.axis&&!splitRoom(target.points,q.axis,q.percent))throw Error('Move the divider to make two connected areas.')
     data.edits[target.room]={names:names.map(n=>n.trim()),...(q.axis?{axis:q.axis,percent:q.percent}:{})}
    }
+   data.editTimes??={}
+   data.editTimes[q.room]=Math.max(Date.now(),(data.editTimes[q.room]||0)+1)
    save();return snapshot()
   }
  }

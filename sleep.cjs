@@ -18,15 +18,18 @@ function envelopes(key,origin){
    return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]))
   }catch{return null}
  }
+ function unpack(alias,backup){
+  if(typeof backup!=='string'||backup.length>1900000)return null
+  try{
+   const bytes=open('map-v1/'+alias,backup)
+   if(bytes)return JSON.parse(zlib.inflateSync(Buffer.from(bytes,'base64'),{maxOutputLength:5000000}))
+  }catch{}
+  return null
+ }
  function cache(alias,source,backup){
   const scope='map-v1/'+alias
   let saved,mid,version=crypto.randomUUID(),packet
-  if(backup){
-   try{
-    const bytes=open(scope,backup)
-    if(bytes)saved=JSON.parse(zlib.inflateSync(Buffer.from(bytes,'base64'),{maxOutputLength:5000000}))
-   }catch{}
-  }
+  saved=unpack(alias,backup)
   function select(id){
    const next=id.replace(/^track:/,'')
    if(next!==mid){mid=next;version=crypto.randomUUID();packet=null}
@@ -62,6 +65,6 @@ function envelopes(key,origin){
    }
   }
  }
- return {seal,open,cache}
+ return {seal,open,cache,unpack}
 }
 module.exports={envelopes}
