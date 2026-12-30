@@ -6,6 +6,33 @@ const {job}=require('./readings.cjs')
 const moving=s=>['clean','cleaning','working'].includes(s)
 function coverage(read,store,clock={}){
  let survey,requested=0
+ // Ephemeral, one reader per robot. Never add idle positions to the cleaning record.
+ const now=clock.now||Date.now
+ let latest=null,positionRead=null,requestedAt=-Infinity
+ function locationRead(){
+  if(positionRead)return positionRead
+  const version=floorVersion,started=now()
+  requestedAt=started
+  const task=Promise.resolve().then(()=>{
+   if(closed||version!==floorVersion)throw Error()
+   return read('getPos_V2',{mid:'0',type:['chargePos','deebotPos']})
+  }).then(data=>{
+   if(closed||version!==floorVersion||String(data?.mid)!==mid)throw Error()
+   const raw=data.deebotPos,point=Array.isArray(raw)&&raw.length===1?raw[0]:raw
+   if([undefined,0,'0',false].includes(point?.invalid)&&[point?.x,point?.y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000)){
+    latest={x:point.x,y:point.y,at:started}
+   }
+   return {...data,deebotPos:point}
+  }).finally(()=>{if(positionRead===task)positionRead=null})
+  positionRead=task
+  return task
+ }
+ function location(active){
+  if(closed||!mid||mid!==active)return null
+  if(!positionRead&&now()-requestedAt>=4500)void locationRead().catch(()=>{})
+  const age=latest?now()-latest.at:Infinity
+  return age>=0&&age<120000?{x:latest.x,y:latest.y,age}:null
+ }
  let graph=0,floorVersion=0,closed=false,mid,grid,projection,catalog=[],revision=0,pending=false,next=0,selected=false
  function recalc(){
   const model={rooms:catalog.map(r=>({id:r.id,center:[r.x,r.y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000)?[r.x,r.y]:null}))}
@@ -16,6 +43,7 @@ function coverage(read,store,clock={}){
  function switchTo(id){
   if(id===mid)return
   if(mid)requested=0
+  latest=positionRead=null;requestedAt=-Infinity
   graph++;floorVersion++;mid=id;grid=null;catalog=[];next=0;revision++
   try{grid=store?.read('track:'+mid)}catch{}
   recalc()
@@ -49,7 +77,7 @@ function coverage(read,store,clock={}){
  }
  const tracker=recorder({...clock,read:async(name,args)=>{
   if(closed||!selected)throw Error()
-  const pos=await read(name,args)
+  const pos=await locationRead()
   if(closed||!selected||String(pos?.mid)!==mid)throw Error()
   return pos
  },state:async()=>{
@@ -63,6 +91,7 @@ function coverage(read,store,clock={}){
   else tracker.stop()
  }
  return {
+  location,
   beginSurvey(at){
    if(closed)throw Error()
    requested=at
@@ -98,7 +127,7 @@ function coverage(read,store,clock={}){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()
    return optimize(catalog,q.ids,q.base,q.focus)
   },
-  close(){closed=true;tracker.stop(true);grid=projection=null;catalog=[]}
+  close(){closed=true;latest=null;tracker.stop(true);grid=projection=null;catalog=[]}
  }
 }
 module.exports={coverage}

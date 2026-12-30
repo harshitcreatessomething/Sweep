@@ -68,3 +68,27 @@ test('a new Sweep map uses only fresh positions, with no room data, and survives
  assert.deepEqual(other.snapshot().survey,m.survey)
  c.close();other.close()
 })
+test('idle and paused locations expire, stay ephemeral and never cross floors',async()=>{
+ let now=5000,mid='7',count=0,point={x:50,y:-40,secret:'hidden'},writes=0
+ const c=coverage(async(name,args)=>{
+  if(name==='getMapInfo_V2')return {mid,using:1}
+  if(name!=='getPos_V2')throw Error()
+  count++
+  assert.deepEqual(args,{mid:'0',type:['chargePos','deebotPos']})
+  return {mid,deebotPos:point}
+ },{write(){writes++}},{now:()=>now})
+ c.activate('7','idle')
+ assert.equal(c.location('7'),null);c.location('7');await pause(1)
+ assert.equal(count,1)
+ assert.deepEqual(c.location('7'),{age:0,x:50,y:-40})
+ c.state('paused');now+=17000;point={x:1,y:2,invalid:1}
+ c.location('7');await pause(1)
+ assert.equal(c.location('7').age,17000)
+ assert.equal(c.location('8'),null)
+ now+=120000;assert.equal(c.location('7'),null)
+ c.activate('8','idle');point={x:50,y:40};c.location('8');await pause(1)
+ assert.equal(c.location('8'),null)
+ mid='8';now+=5000;c.location('8');await pause(1)
+ assert.deepEqual(c.location('8'),{x:50,y:40,age:0})
+ assert.equal(writes,0);c.close();assert.equal(c.location('8'),null)
+})

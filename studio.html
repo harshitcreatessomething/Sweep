@@ -63,8 +63,9 @@ function svg(tag,attrs){
  $('plan').append(el);return el
 }
 function color(i,n=0){return colors[(i+n*4)%colors.length]}
-let pickRoom=edit
+let pickRoom=edit,projectPoint=null
 function draw(){
+ projectPoint=null
  $('plan').replaceChildren()
  $('waiting').hidden=!!floor
  if(!floor){$('waiting').hidden=false;return}
@@ -73,6 +74,7 @@ function draw(){
  for(const [x,y] of all){a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y)}
  const s=Math.min(520/Math.max(1,b-a),348/Math.max(1,d-c))
  const xy=([x,y])=>[280+(x-(a+b)/2)*s,193-(y-(c+d)/2)*s]
+ projectPoint=xy
  const texts=[]
  let valid=true,handle=null
  floor.rooms.forEach((r,i)=>{
@@ -104,7 +106,7 @@ function draw(){
    texts.push({...pos,heights:pts.map(p=>p[1]),label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shapes?.length===2?(n?'b':'a'):''})
   })
  })
- for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'#24352c','stroke-width':3.3,'stroke-linecap':'round'})
+ for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'#152e25','stroke-width':3,'stroke-linecap':'butt','vector-effect':'non-scaling-stroke',class:'reportedWall'})
  const placed=[]
  const scale=Math.max(.2,Math.min($('canvas').clientWidth*zoom/560,$('canvas').clientHeight*zoom/386))
  const font=Math.min(16,Math.max(12,12*scale))
