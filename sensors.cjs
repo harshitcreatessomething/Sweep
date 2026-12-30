@@ -7,7 +7,7 @@ const checks={
  Cleaning:['getCleanInfo_V2','state status content.type cleanState.motionState'],
  Map:['getMapState','state progress'],
  Localization:['getRelocationState','state status'],
- Position:['getPos_V2','deebotPos.x deebotPos.y deebotPos.rotate chargePos.x chargePos.y',{type:['chargePos','deebotPos'],mid:'0'}],
+ Position:['getPos_V2','deebotPos.x deebotPos.y deebotPos.a chargePos.x chargePos.y chargePos.a',{type:['chargePos','deebotPos'],mid:'0'}],
  Carpet:['getCarpetInfo','enable type mode state autoBoost boost'],
  Station:['getStationState','state content.type content.motionState'],
  Water:['getWaterInfo','enable amount state'],
@@ -22,6 +22,7 @@ const checks={
  'Mop drying':['getAirDring','status'], // Protocol spelling
  'Drying duration':['getDryingDuration','duration'],
  'Lifetime':['getTotalStats','area time count'],
+ Consumables:['getLifeSpan','',[]],
  Trace:['getMapTrace_V2','index serial',{type:'0'}]
 }
 function charging(data){
@@ -31,6 +32,7 @@ function charging(data){
  return data?.state??data?.status
 }
 function project(key,data){
+ if(key==='Consumables')return require('./readings.cjs').parts(data)
  const out={}
  if(key==='Position'){
   const dock=Array.isArray(data?.chargePos)?data.chargePos.length===1?data.chargePos[0]:null:data?.chargePos

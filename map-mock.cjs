@@ -10,10 +10,11 @@ EcovacsAPI.prototype.devices=async()=>[{class:'delg6a',did:'fake',resource:'r',n
 
 // data: command name -> payload, or a function of the request payload.
 // down: commands that answer HTTP 500. slow: command name -> delay in ms.
-const cloud={data:{},down:new Set(),slow:{},sent:[]}
+// silent: commands that the robot ignores. The cloud still says ok, with no response.
+const cloud={data:{},down:new Set(),silent:new Set(),slow:{},sent:[]}
 cloud.reset=()=>{
  cloud.data={getBattery:{value:64},getCleanInfo_V2:{state:'idle'},getChargeState:{isCharging:1}}
- cloud.down.clear();cloud.slow={};cloud.sent.length=0
+ cloud.down.clear();cloud.silent.clear();cloud.slow={};cloud.sent.length=0
 }
 // Everything that is not a read could move the robot or change a setting.
 cloud.writes=()=>cloud.sent.filter(name=>!name.startsWith('get'))
@@ -26,6 +27,7 @@ global.fetch=async(url,options)=>{
  const packet=JSON.parse(options.body),name=packet.cmdName
  cloud.sent.push(name)
  if(cloud.slow[name])await new Promise(resolve=>setTimeout(resolve,cloud.slow[name]))
+ if(cloud.silent.has(name))return {ok:true,json:async()=>({ret:'ok',resp:null})}
  const value=cloud.data[name],data=typeof value==='function'?value(packet.payload.body.data):value??{}
  return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{body:{code:0,data}}})}
 }

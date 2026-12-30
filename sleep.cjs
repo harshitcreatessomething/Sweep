@@ -1,0 +1,67 @@
+'use strict'
+const crypto=require('node:crypto'),zlib=require('node:zlib')
+// Auth tickets and map backups are separate. Only the HttpOnly ticket can resume login.
+function envelopes(key,origin){
+ function seal(scope,data){
+  const iv=crypto.randomBytes(12)
+  const c=crypto.createCipheriv('aes-256-gcm',key,iv)
+  c.setAAD(Buffer.from(JSON.stringify([origin,scope])))
+  const bytes=Buffer.concat([c.update(JSON.stringify(data)),c.final()])
+  return Buffer.concat([iv,c.getAuthTag(),bytes]).toString('base64url')
+ }
+ function open(scope,text){
+  try{
+   const b=Buffer.from(text,'base64url')
+   const c=crypto.createDecipheriv('aes-256-gcm',key,b.subarray(0,12))
+   c.setAAD(Buffer.from(JSON.stringify([origin,scope])))
+   c.setAuthTag(b.subarray(12,28))
+   return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]))
+  }catch{return null}
+ }
+ function cache(alias,source,backup){
+  const scope='map-v1/'+alias
+  let saved,mid,version=crypto.randomUUID(),packet
+  if(backup){
+   try{
+    const bytes=open(scope,backup)
+    if(bytes)saved=JSON.parse(zlib.inflateSync(Buffer.from(bytes,'base64'),{maxOutputLength:5000000}))
+   }catch{}
+  }
+  function select(id){
+   const next=id.replace(/^track:/,'')
+   if(next!==mid){mid=next;version=crypto.randomUUID();packet=null}
+  }
+  return {
+   preview(){
+    if(mid||!saved?.floor?.at)return null
+    return {...saved.floor,revision:'previous',saved:true,previous:true}
+   },
+   read(id){
+    select(id)
+    const existing=source.read(id)
+    if(existing)return existing
+    const item=saved?.mid===mid?saved[id===mid?'floor':'grid']:null
+    if(item)source.write(id,item)
+    return item
+   },
+   write(id,value){
+    select(id);source.write(id,value);version=crypto.randomUUID();packet=null
+   },
+   export(since){
+    if(!mid||since===version)return
+    if(packet)return packet
+    try{
+     const floor=source.read(mid),grid=source.read('track:'+mid)
+     if(!floor?.at&&!grid?.last)return
+     const raw=Buffer.from(JSON.stringify({mid,floor,grid}))
+     if(raw.length>5000000)throw Error()
+     const value=seal(scope,zlib.deflateSync(raw,{level:3}).toString('base64'))
+     if(value.length>1900000)throw Error()
+     return packet={version,value}
+    }catch{return {failed:true}}
+   }
+  }
+ }
+ return {seal,open,cache}
+}
+module.exports={envelopes}

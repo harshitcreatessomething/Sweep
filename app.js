@@ -1,5 +1,37 @@
 'use strict'
 const $=id=>document.getElementById(id),local=window.sweepLocal===true
+const readOnly=window.sweepReadOnly===true
+let pushed=null,feedRevision=0,feedBusy=false,feedState='Waiting for receiver',planDue=false,planRead=0
+function clearFeed(){
+ pushed=null;feedRevision=0;feedState='Waiting for receiver'
+}
+async function syncFeed(){
+ if(!readOnly||!online||!binding||document.hidden||feedBusy)return
+ const session=binding
+ feedBusy=true
+ try{
+  const update=await api({op:'mapFeed',since:feedRevision})
+  if(session!==binding||!online)return
+  const changed=feedState!==update.status
+  feedState=update.status
+  if(changed&&!pushed&&!map)drawMap()
+  if(update.drawing&&update.revision>feedRevision){
+   feedRevision=update.revision
+   pushed=update.drawing;planDue=true
+   if(map&&map.mid!==pushed.mid){
+    map=null;selection=[];points=[];base='';trip=null;mapIssue='Floor changed. Showing the new outline.'
+   }
+   drawMap()
+  }
+  // Read the room list and positions again, so the outline gets its names. Not more than twice a minute.
+  if(planDue&&!busy&&Date.now()-planRead>30000){planDue=false;planRead=Date.now();task(async()=>{if(!map)map=await api({op:'rooms'}).catch(()=>null);await getPlan();drawMap()},true)}
+ }catch{if(session===binding)feedState='Receiver unavailable'}
+ finally{
+  feedBusy=false
+  if($('feedState'))$('feedState').textContent=feedState
+ }
+}
+if(readOnly)setInterval(syncFeed,2000)
 const paths={Mode:'M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4',Suction:'M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M5 16h8a3 3 0 1 1-3 3',Water:'M12 2C9 7 5 10 5 15a7 7 0 0 0 14 0c0-5-4-8-7-13Z',Passes:'M4 10V8a3 3 0 0 1 3-3h12m-3-3 3 3-3 3M20 14v2a3 3 0 0 1-3 3H5m3-3-3 3 3 3',Pattern:'M4 5h14a2 2 0 0 1 0 4H6a2 2 0 0 0 0 4h12a2 2 0 0 1 0 4H5',Clean:'M3 11L12 3l9 8v9H3z M9 20v-7h6v7',Rooms:'M3 3h18v18H3zM3 13h10V3M13 13h8M9 13v8',Station:'M5 20V4h14v16H5ZM5 10h14M10 7h4M9 16h6',Report:'M3 12h4l3-8 4 16 3-8h4',play:'M7 4l12 8-12 8Z',dock:'M4 19V8l8-5 8 5v11H4ZM8 14h8',pause:'M8 5v14M16 5v14'}
 function icon(k){return '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
 const elm=(parent,tag,text,cls)=>{const x=document.createElement(tag);x.textContent=text??'';if(cls)x.className=cls;parent.append(x);return x}
@@ -28,7 +60,7 @@ async function task(f,background=false){
  if(busy||pendingInterrupts.size)return issue('A request is still in progress. Try again shortly.')
  busy=true;polling=background;notice();$('issue').textContent='';$('connection').textContent='CHECKING…'
  try{await f()}catch(e){issue(e.name==='TimeoutError'?'Timed out. Check the robot before retrying.':e.message==='Failed to fetch'?'Lost the local connection. Reopen Sweep from the desktop shortcut.':e.message)}
- finally{busy=false;polling=false;$('connection').textContent=online?'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
+ finally{busy=false;polling=false;$('connection').textContent=online?readOnly?'READ ONLY':'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
 }
 function preview(){
  const p=sheet('Connect your Cube','This demo uses sample rooms. For live controls, extract the Windows package and run Install.cmd with Node.js 24 installed. Then open Sweep from your desktop.')
@@ -38,9 +70,14 @@ function login(){
  if(!local)return preview()
  const p=sheet('Sign in to Yeedi','Your password goes through this PC to Yeedi and is never saved by Sweep.')
  p.insertAdjacentHTML('beforeend','<form><label>Email<input type=email required id=email autocomplete=username></label><label>Password<input type=password id=pw required autocomplete=off></label><label>Account country<input id=region value=CA required maxlength=2 minlength=2></label><label><input type=checkbox id=remember checked>Keep me signed in on this PC</label><small>Windows protects the saved session for this user. You can delete it in Account.</small><button class=primary>Find my robot</button></form>')
+ if(readOnly){
+  $('remember').parentElement.style.display='none'
+  p.querySelector('small').textContent='Read only. This session will leave your saved login unchanged.'
+ }
  p.querySelector('form').onsubmit=e=>{e.preventDefault();connect({op:'login',email:$('email').value.trim(),password:$('pw').value,country:$('region').value.toLowerCase(),remember:$('remember').checked})}
  btn(p,'Retry saved sign-in',()=>connect({op:'restore'}),'text')
- btn(p,'Forget saved session',forget,'text')
+ btn(p,'View saved map',()=>task(async()=>{await openSaved();closeSheet()}),'text')
+ if(!readOnly)btn(p,'Forget saved session',forget,'text')
 }
 async function connect(q){
  await task(async()=>{
@@ -59,17 +96,26 @@ async function connect(q){
 }
 async function select(d){
  const result=await api({op:'select',index:d.index})
- binding=result.binding;closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
- if(device.clean==='idle')await getMap()
- else mapIssue='Reload rooms when ready. Cleaning controls are available.'
+ clearFeed();binding=result.binding;map=null;plan=null;selection=[];points=[];trip=null;scan=null;settings={};if(readOnly)view='Report';closeSheet();online=true;$('account').textContent='Account';$('name').textContent=d.name;update(result);record('Connected');render()
+ await getMap()
  render()
 }
 function forget(){task(async()=>{await api({op:'logout'});location.reload()})}
 $('account').onclick=()=>{
  if(!local)return preview()
  if(!online)return login()
+ if(readOnly){
+  const panel=sheet('Read-only session','Your saved sign-in stays on this PC. Close the terminal to end the inspection.')
+  btn(panel,'Test fresh sign-in',()=>{
+   if(busy)return issue('Wait for the current check to finish.')
+   clearFeed();online=false;binding=null;map=null;scan=null;points=[];device={};settings={};events=[];trip=null
+   $('name').textContent='Yeedi Cube';$('state').textContent='Disconnected';$('battery').textContent='—'
+   $('connection').textContent='READ ONLY';render();login()
+  })
+  return
+ }
  const p=sheet('Account',saved?'Your session is protected by Windows. Yeedi may ask you to sign in again if it expires.':'This session ends when you close the launcher.')
- elm(p,'p','Sweep 59 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
+ elm(p,'p','Sweep 61 · Use Account to manage your saved session.');btn(p,'Sign out and forget this PC',forget)
 }
 function update(data){
  device=data
@@ -77,10 +123,12 @@ function update(data){
  let health=$('health')
  if(!health){health=elm($('statusRow').parentElement,'small','');health.id='health'}
  const m=data.monitor
- health.textContent=m?'Map '+(m.built?'built':'unconfirmed')+' · Location '+(m.localized?'OK':'unconfirmed')+' · '+new Date(m.at).toLocaleTimeString():'Automatic map check pending'
+ health.textContent=m?'Map '+(m.built?'built':'unconfirmed')+' · Location '+(m.localized?'OK':'unconfirmed')+' · '+new Date(m.at).toLocaleTimeString():readOnly?'Inspection · Commands off':'Automatic map check pending'
  $('battery').textContent=data.battery+'%';$('charge').setAttribute('width',18*data.battery/100)
  $('state').textContent=({idle:'Idle',clean:'Cleaning',pause:'Paused',paused:'Paused',cleaning:'Cleaning',goCharge:'Returning to dock',goCharging:'Returning to dock'})[data.clean]||data.clean||'Unknown'
- if(data.dock==='charging')$('state').textContent+=' · Charging'
+ if(data.clean==='washing')$('state').textContent='Washing mop'
+ if(data.dock==='charging')$('state').textContent=['pause','paused'].includes(data.clean)?'Paused job on dock':$('state').textContent+' · Charging'
+ if(data.jobIds?.length&&['clean','working','cleaning','pause','paused'].includes(data.clean))$('state').textContent+=' · '+data.jobIds.map(id=>map?.rooms.find(r=>r.id===id)?.name||'Room '+id).join(', ')
  $('checked').textContent=device.checked=clock();drawBar()
 }
 async function refresh(){
@@ -88,7 +136,7 @@ async function refresh(){
  const start=revision
  try{
   const data=await api({op:'read'})
-  if(start===revision)update(data)
+  if(start===revision){const previous=device;update(data);if(plan&&(data.clean!==previous.clean||String(data.jobIds)!==String(previous.jobIds)))drawMap()}
  }catch(e){
   if(start!==revision)return
   // Preserve Pause for a previously active job. Never offer Start or Resume from stale data.
@@ -126,8 +174,11 @@ function simulate(t){
 async function getMap(){
  if(!online)return local?login():sample()
  const previousMap=JSON.stringify(map),oldBase=base,oldSelection=selection
- trip=null;photo=null;comparison=false;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;points=[];base='';selection=[];drawMap()
- try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}mapIssue=''}catch(e){mapIssue=e.message}
+ trip=null;marking='';showTrack=false;positionIssue='';mapIssue='Loading rooms…';map=null;plan=null;points=[];base='';selection=[];drawMap()
+ try{map=await api({op:'rooms'});if(previousMap===JSON.stringify(map)){base=oldBase;selection=oldSelection}else area=null;mapIssue=''}catch(e){mapIssue=e.message}
+ drawMap();await getPlan()
+ // Room names are known now, so show them for a running job. The reading keeps its own time.
+ if(map&&device.jobIds?.length){const seen=device.checked;update(device);$('checked').textContent=device.checked=seen}
  drawMap();if(map)record('Loaded '+map.rooms.length+' rooms');else record('Room data unavailable')
 }
 $('reload').onclick=()=>task(async()=>{await getMap();render()})
@@ -137,85 +188,36 @@ async function position(){
  try{
   const d=await api({op:'position'}),x=d.position['deebotPos.x'],y=d.position['deebotPos.y']
   if(Number.isFinite(x)&&Number.isFinite(y)){
-   if(map&&d.mid&&d.mid!=='0'&&map.mid!==d.mid){
-    points=[];map=null;selection=[];base='';mapIssue='The floor changed. Reload rooms before cleaning.';render();return
+   if(d.mid&&d.mid!=='0'&&(map&&map.mid!==d.mid||pushed&&pushed.mid!==d.mid)){
+    pushed=null;points=[];map=null;selection=[];base='';mapIssue='The floor changed. Reload rooms before cleaning.';render();return
    }
    trip=d.trace||null
    if(points.length&&points.at(-1).mid!==d.mid)points=[]
    const last=points.at(-1)
    if(!last||last.x!==x||last.y!==y)points.push({x,y,mid:d.mid})
    points=points.slice(-160)
+   if(plan?.live&&d.mid===plan.model.mid)plan.model.robot={x,y,a:Number.isFinite(d.position['deebotPos.a'])?d.position['deebotPos.a']:null}
   }else{
    positionIssue='Position unavailable.'
   }
  }catch{positionIssue='Position unavailable.'}
  if($('trip'))tripSummary($('trip'))
- if(!map||showTrack)drawMap()
+ if(!map||showTrack||planView)drawMap()
 }
 const roomName=id=>map?.rooms.find(r=>r.id===id)?.name||'?'
-function toggle(id){if(busy&&!polling)return notice('Wait until the current request finishes.');if(selection.length>=12&&!selection.includes(id))return notice("Select up to 12 rooms.");selection=selection.includes(id)?selection.filter(i=>i!==id):selection.concat(id);view='Rooms';feedback('');render();const target=panel.querySelectorAll('.tiles button')[map.rooms.findIndex(r=>r.id===id)];target?.focus({preventScroll:true})}
+function toggle(id){if(readOnly)return notice(roomName(id));if(busy&&!polling)return notice('Wait until the current request finishes.');if(selection.length>=12&&!selection.includes(id))return notice("Select up to 12 rooms.");selection=selection.includes(id)?selection.filter(i=>i!==id):selection.concat(id);view='Rooms';feedback('');render();const target=panel.querySelectorAll('.tiles button')[map.rooms.findIndex(r=>r.id===id)];target?.focus({preventScroll:true})}
 const spots=[
  ['door','Behind the door','Keep the entrance open. If the door covers the missed strip, move the door between supervised passes and keep the exit clear.'],
  ['bath','Washroom','Check the threshold, door clearance and bath mat. Try a dry vacuum pass with the mat lifted and the floor dry.'],
  ['desk','Under the desk','Pull the chair out and secure loose cables. Check that the Cube fits between the legs and under the desk.']
 ]
 let marking=''
-let comparison=false,photo=null
 function mapControls(){
  const host=$('visual')
  let row=$('planOptions')
  if(!row){row=elm(host.parentElement,'div','','planOptions');row.id='planOptions';host.after(row)}
  row.replaceChildren()
- if(!online||!map?.plan)return
- if(comparison||photo||showTrack)btn(row,'Live centers',()=>{comparison=false;photo=null;showTrack=false;drawMap()},'text')
- 
- const file=elm(row,'input');file.type='file';file.accept='image/png,image/jpeg,image/webp';file.hidden=true
- btn(row,'Use screenshot',()=>file.click(),'text')
- file.onchange=async()=>{
-  const src=file.files[0];if(!src)return
-  try{
-   if(src.size>15000000||!['image/png','image/jpeg','image/webp'].includes(src.type))throw Error()
-   const img=await createImageBitmap(src)
-   const canvas=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(img.width,img.height))
-   canvas.width=img.width*scale;canvas.height=img.height*scale
-   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close()
-   comparison=false;showTrack=false;photo=canvas;drawMap()
-  }catch{notice('Choose a PNG, JPEG or WebP map under 15 MB.')}
- }
-}
-function currentFloor(root,svg,shape){
- if(photo){
-  root.replaceChildren(photo);$('mapTitle').textContent='Your screenshot'
-  $('legend').textContent='Local reference for this tab only. Choose rooms from the current list.'
-  return
- }
- $('mapTitle').textContent='Current room centers'
- $('legend').textContent='Live room positions · Doorway links · Walls unavailable'
- const rooms=map.rooms
- if(!rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))){
-  root.replaceChildren();elm(root,'p','Yeedi returned room names only. Add the new screenshot for reference.');return
- }
- const xs=rooms.map(r=>r.x),ys=rooms.map(r=>r.y)
- const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2
- const scale=Math.min(300/Math.max(1,Math.max(...xs)-Math.min(...xs)),300/Math.max(1,Math.max(...ys)-Math.min(...ys)))
- svg.setAttribute('viewBox','0 0 410 420')
- svg.setAttribute('aria-label','Live room centers and doorway links')
- root.classList.add('floor')
- const nodes=rooms.map(r=>({...r,x:205+(r.x-cx)*scale,y:210-(r.y-cy)*scale}))
- const seen=new Set()
- for(const a of nodes)for(const id of a.links){
-  const b=nodes.find(r=>r.id===id),k=[a.id,id].sort().join('-')
-  if(!b||seen.has(k))continue
-  seen.add(k);shape('line',{x1:a.x,x2:b.x,y1:a.y,y2:b.y,stroke:'#81999e','stroke-width':2,'stroke-dasharray':'4 6'})
- }
- for(const [i,r] of nodes.entries()){
-  const n=selection.indexOf(r.id)+1,g=shape('g',{role:'button',tabindex:0,'aria-label':r.name,'aria-pressed':!!n,class:'anchor',transform:'translate('+r.x+' '+r.y+')'})
-  g.append(shape('circle',{r:23,fill:n?'#00735e':['#b4d9f7','#ffd1b7','#ffe6a8','#c8c6f6','#b3e7d0'][i%5],stroke:'white','stroke-width':2}))
-  g.append(shape('text',{y:6,'font-size':19,'font-weight':750,'text-anchor':'middle',fill:n?'white':'#10252b'},String(i+1)))
-  g.append(shape('title',{},r.name))
-  g.onclick=()=>toggle(r.id);g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();toggle(r.id)}}
- }
- btn(root,'Position',()=>{showTrack=true;drawMap()},'track')
+ if(online&&map&&showTrack)btn(row,'Floor plan',()=>{showTrack=false;drawMap()},'text')
 }
 async function reviewAccess(){
  if(diagnosing)return notice('Wait for the sensor checks to finish.')
@@ -284,8 +286,111 @@ async function savePins(key,value){
   plan.pins=pins;marking='';render();notice(value?'Saved on this PC. No cleaning started.':'Pin removed.')
  })
 }
+// Sweep's own floor plan. `plan` holds the last reading and says whether it is live.
+let plan=null,planView=null,studied=null,zoning=false,area=null
+$('about').onclick=()=>planDetails()
+async function getPlan(){
+ try{plan=await api({op:'floor'});if(plan.changes?.length)record('Map changed · '+plan.changes.map(c=>c.text).join(' · '))}
+ catch{plan=null} // Rooms and controls work without a drawing.
+}
+async function openSaved(at){
+ const saved=await api({op:'savedFloor',at})
+ if(!saved.model)throw Error(saved.warning||'No saved map on this PC yet. Sweep saves one after it reads your robot.')
+ plan=saved;drawMap()
+}
+async function studyRooms(){
+ await task(async()=>{
+  const p=sheet('Room study','A simulation on your floor plan. Your robot chooses its own path. No command is sent.'),wait=elm(p,'p','Working…'),model=plan.model
+  const result=await api({op:'study',at:plan.live?undefined:plan.at})
+  studied={...result,model,shown:false}
+  if(!$('modal').open||wait.parentNode!==p)return
+  wait.remove()
+  for(const r of result.rooms){
+   if(!r.ready){row(p,r.name,'No complete outline');continue}
+   row(p,r.name,'About '+r.minutes+' min',null,r.area+' m²'+(r.tight?' · '+r.tight+' m² too tight to reach':'')+(r.last?' · Last trip passed '+r.last.percent+'% ('+r.last.confidence+' confidence)'+(r.last.missed.length?', '+r.last.missed.length+' spots not visited':''):''))
+   if(canZone())for(const m of r.last?.missed.slice(0,2)||[])row(p,'Clean missed spot','›',()=>askArea([m.at[0],m.at[1],m.at[0],m.at[1]]),'About '+m.area+' m² in '+r.name)
+  }
+  elm(p,'small','Times are estimates for one vacuum pass. Trip figures come from sampled positions and do not prove cleaning.')
+  btn(p,'Show simulated path',()=>{studied.shown=true;closeSheet();drawMap()},'text')
+  btn(p,'Done',closeSheet,'primary')
+ })
+}
+function planDetails(){
+ const d=SweepFloor.details(plan),p=sheet('About this map',d.live?'Read from the robot just now.':'Saved on this PC. Not live.')
+ for(const [k,v,sub] of d.rows)row(p,k,v,null,sub)
+ for(const t of [...d.notes,...(d.missing.length?['Not reported: '+d.missing.join(', ')+'.']:[]),...(d.warning?[d.warning]:[])])elm(p,'p',t)
+ if(d.changes.length){elm(p,'h3','Changed since last time');for(const c of d.changes)elm(p,'p',c.text)}
+ if(d.versions.length>1){
+  elm(p,'h3','Saved versions')
+  for(const v of d.versions)row(p,new Date(v.at).toLocaleString(),'›',()=>{closeSheet();task(()=>openSaved(v.at))},v.rooms+' rooms · '+v.level)
+ }
+ if(plan.model.rooms.some(r=>r.quality==='measured'))btn(p,'Study rooms',studyRooms,'text')
+ btn(p,'Done',closeSheet,'primary')
+}
+// Join positions only when they are close in time. A gap stays a gap.
+function drivenPaths(){
+ const paths=[],samples=trip?.run&&!trip.run.end&&!trip.run.archived?trip.run.points||[]:[]
+ samples.forEach((p,i)=>{if(i&&p.at-samples[i-1].at<=20000)paths.at(-1).push([p.x,p.y]);else paths.push([[p.x,p.y]])})
+ return paths
+}
+function drawPlan(root){
+ const active=plan.live&&['clean','cleaning','working'].includes(device.clean)?device.jobIds||[]:[]
+ // A saved map can be looked at. Rooms can only be chosen on the current one.
+ const usable=plan.live&&map?.mid===plan.model.mid
+ planView=SweepFloor.draw(root,plan,{selection:usable?selection:[],active,onRoom:id=>{
+  const room=plan.model.rooms.find(r=>r.id===id)
+  if(!usable)return notice(room.name+(plan.live?' · Reload the map to choose rooms.':' · Saved map. Connect to choose rooms.'))
+  if(readOnly)return notice(room.name+' · '+(savedSettings(id)||'No room settings'))
+  toggle(id)
+ },trip:drivenPaths(),simulated:studied?.model===plan.model&&studied.shown?studied.rooms.flatMap(r=>r.path?[r.path]:[]):[],area:usable?area:null,onArea:zoning&&canZone()?askArea:null})
+ if(studied?.shown&&studied.model===plan.model)btn(root,'Hide simulation',()=>{studied.shown=false;drawMap()},'track')
+ $('mapTitle').textContent=plan.live?'Floor plan':'Saved map'
+ $('legend').textContent=studied?.shown&&studied.model===plan.model?'Simulated path only':zoning?'Drag over the area to clean':SweepFloor.caption(plan)
+ $('minus').disabled=$('plus').disabled=false;$('about').hidden=false
+}
+function drawReceived(svg,shape,drawing){
+ const points=drawing.lines.flatMap(line=>line.points)
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys)
+ const scale=Math.min(360/Math.max(1,x1-x0),246/Math.max(1,y1-y0))
+ const position=([x,y])=>[205+(x-(x0+x1)/2)*scale,146-(y-(y0+y1)/2)*scale]
+ $('mapTitle').textContent=drawing.partial?'Partial outline':'Floor plan'
+ $('legend').textContent=(drawing.source||'Received')+' · '+new Date(drawing.at).toLocaleTimeString()
+ const labels=[]
+ const palette=['#e2eee7','#f6e4cd','#e2ebf6','#ece2f0']
+ for(const line of [...drawing.lines].sort((a,b)=>Number(!!b.room)-Number(!!a.room))){
+  const room=map?.mid===drawing.mid&&map.rooms.find(r=>r.id===line.room)
+  const active=line.room&&device.jobIds?.includes(line.room)&&['clean','cleaning','working'].includes(device.clean)
+  const coords=line.points.map(position)
+  const surface=shape(line.closed?'polygon':'polyline',{points:coords.map(p=>p.join(',')).join(' '),
+   fill:line.closed?active?'#bde7d0':palette[Number(line.room)%4]:'none',
+   stroke:line.room?active?'#15774b':'#717974':'#292e2a','stroke-width':line.room?1.35:3,
+   'stroke-linejoin':'round','stroke-linecap':'round'})
+  if(!room||!line.closed)continue
+  surface.append(shape('title',{},room.name))
+  // Place the name inside a measured horizontal span, including for concave rooms.
+  const yvals=coords.map(p=>p[1]),low=Math.min(...yvals),high=Math.max(...yvals)
+  if(high-low<18)continue
+  const y=(low+high)/2,intersections=[]
+  for(let i=1;i<coords.length;i++){
+   const [x0,y0]=coords[i-1],[x1,y1]=coords[i]
+   if((y0>y)!==(y1>y))intersections.push(x0+(x1-x0)*(y-y0)/(y1-y0))
+  }
+  intersections.sort((a,b)=>a-b)
+  let width=0,x=0
+  for(let i=1;i<intersections.length;i+=2){
+   const size=intersections[i]-intersections[i-1]
+   if(size>width){width=size;x=intersections[i]-width/2}
+  }
+  if(width>room.name.length*8+10)labels.push({x,y,name:room.name})
+ }
+ for(const label of labels)shape('text',{x:label.x,y:label.y+4,'text-anchor':'middle','font-size':13,fill:'#25372f'},label.name)
+ svg.setAttribute('aria-label',drawing.partial?'Partial floor plan from the robot':'Floor plan from the robot')
+}
 function drawMap(){
  const root=$('visual');root.replaceChildren();root.classList.remove('zoomed');$('minus').disabled=zoom===1;$('plus').disabled=zoom===3
+ planView=null;$('about').hidden=true
+ if(local&&!showTrack&&window.SweepFloor?.drawable(plan)){mapControls();return drawPlan(root)}
  const rooms=map?.rooms||[],hasCenters=rooms.length&&rooms.every(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))
  $('mapTitle').textContent=rooms.length?'Room connections':'Position history'
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -293,17 +398,24 @@ function drawMap(){
  const shape=(tag,attrs,text)=>{const a=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);if(text)a.textContent=text;svg.append(a);return a}
  root.classList.remove('floor')
  mapControls()
- if(map?.plan&&!showTrack&&photo)return currentFloor(root,svg,shape)
+ if(pushed&&map&&map.mid!==pushed.mid)pushed=null
+ // Outlines without a readable room list. With one, the floor plan above includes them.
+ if(readOnly&&pushed&&!showTrack){
+  drawReceived(svg,shape,pushed)
+  if(zoom>1)applyZoom(zoom)
+  if(rooms.length)btn(root,'Position',()=>{showTrack=true;drawMap()},'track')
+  return
+ }
  if(!local){demoFloor(svg,shape);if(zoom>1)applyZoom(zoom);return}
  const model=hasCenters?rooms:rooms.map((r,i)=>({...r,x:Math.sin(i*6.283/rooms.length),y:Math.cos(i*6.283/rooms.length)}))
  const source=rooms.length?model:points
  if(!source.length){
   root.replaceChildren();const block=elm(root,'div','','empty')
   elm(block,'div','','robot')
-  elm(block,'b',online?(mapIssue==='Loading rooms…'?'Reading rooms…':'Room map unavailable'):'Ready to connect')
-  elm(block,'p',mapIssue||'Sign in on this PC to see your Cube.')
+  elm(block,'b',readOnly&&online?'Waiting for a floor plan':online?(mapIssue==='Loading rooms…'?'Reading rooms…':'Room map unavailable'):'Ready to connect')
+  elm(block,'p',readOnly&&online?feedState:mapIssue||'Sign in on this PC to see your Cube.')
   if(online&&mapIssue!=='Loading rooms…')btn(block,'Check connection',diagnose,'text')
-  $('legend').textContent=online?'Whole-floor controls work independently of the map.':''
+  $('legend').textContent=readOnly?'Waiting for geometry':online?'Whole-floor controls work independently of the map.':''
   return
  }
  const range=k=>{const a=source.map(r=>r[k]);return [Math.min(...a),Math.max(...a)]}
@@ -392,12 +504,56 @@ async function interrupt(t){
   }
  }
 }
+async function watchStart(requested,start,area){
+ const until=Date.now()+25000
+ if(start!==revision)return
+ const faults=new Set()
+ let last
+ device.clean=undefined
+ drawBar()
+ feedback('Request received. Checking for cleaning…')
+ while(start===revision&&Date.now()<until){
+  let sample
+  try{sample=await api({op:'job'})}catch{break}
+  if(start!==revision)return
+  for(const n of [].concat(sample.faults??[]))if(Number(n))faults.add(n)
+  const suffix=faults.size?' · Fault '+[...faults].join(', '):''
+  if(['clean','working','cleaning'].includes(sample.state)){
+   const ids=sample.ids||[]
+   const mismatch=requested.length&&ids.length&&(ids.length!==requested.length||!requested.every(id=>ids.includes(id)))
+   if(area){
+    // The robot must repeat the same corners. Anything else is not the area that was asked for.
+    const wrong=ids.length||sample.zone&&area.some((v,i)=>Math.abs(v-sample.zone[i])>100),text=(wrong?'Area mismatch. Check the Cube now.':sample.zone?'Cleaning your area.':'Cleaning reported. Area unconfirmed.')+suffix
+    update({...device,clean:sample.state,jobIds:ids,dock:undefined});drawMap();record(text);if(wrong||faults.size)notice(text);feedback(text);return
+   }
+   const message=mismatch?'Room mismatch. Check the Cube now.':requested.length&&!ids.length?'Cleaning reported. Rooms unconfirmed.':'Cleaning started.'
+   update({...device,clean:sample.state,jobIds:ids,dock:undefined})
+   drawMap()
+   record(message+suffix)
+   if(mismatch||faults.size)notice(message+suffix)
+   feedback(message+suffix)
+   return
+  }
+  if(faults.size)feedback('Checking start'+suffix)
+  last=sample.state
+  if(['paused','pause','washing'].includes(last))break
+  await new Promise(resolve=>setTimeout(resolve,Math.min(1000,Math.max(0,until-Date.now()))))
+ }
+ if(start!==revision)return
+ const message=(last==='idle'&&Date.now()>=until?'Robot still reported idle.':'Start unconfirmed.')+(faults.size?' Fault '+[...faults].join(', ')+'.':'')+' Check the Cube before retrying.'
+ record(message);notice(message);feedback('')
+ await refresh()
+}
 function command(t){
  if(local&&!online)return login()
  if(!online)return simulate(t)
  const send=async()=>{
   feedback('Sending '+t+'…')
-  try{await api({op:'act',action:t});record(t+' acknowledged');feedback(t+' acknowledged by Yeedi.');await refresh()
+  const start=revision
+  try{await api({op:'act',action:t});if(start!==revision)return
+   record(t+' acknowledged')
+   if(t==='Start'||t==='Resume')return await watchStart([],start)
+   feedback(t+' acknowledged by Yeedi.');await refresh()
    if(!['Start','Stop','Dock','Pause','Resume','Wash','Empty','Dry','Stop drying'].includes(t)){await readSettings();render()}
   }catch(e){feedback('Check the device before retrying.');throw e}
  }
@@ -407,6 +563,11 @@ function command(t){
 }
 function drawBar(){
  bar.replaceChildren()
+ if(online&&readOnly){
+  btn(bar,'Refresh status',()=>task(refresh),'primary')
+  elm(bar,'small','Read only')
+  return
+ }
  const active=['clean','cleaning','working'].includes(device.clean),paused=['pause','paused'].includes(device.clean)
  const action=active?'Pause':paused?'Resume':'Start'
  const rooms=view==='Rooms'&&selection.length&&!active&&!paused
@@ -422,7 +583,7 @@ function drawBar(){
  }
  if(marking){main.disabled=true;main.textContent='Place pin on map'}
  if(view==='Rooms'&&!active&&!paused&&!rooms){main.disabled=true;main.textContent='Choose rooms'}
- if(online||active||paused)btn(bar,'Stop',()=>command('Stop'))
+ if(online||active||paused)btn(bar,paused&&device.dock==='charging'?'End job':'Stop',()=>command('Stop'))
  btn(bar,'Dock',()=>command('Dock')).innerHTML=icon('dock')+'Dock'
 }
 function profile(key){
@@ -449,6 +610,7 @@ function choices(title,items,selected){
  elm(b,'span',selected||'Choose')
 }
 function clean(){
+ if(readOnly){elm(panel,'h2','Read only');elm(panel,'p','Use Report to check the Cube without sending commands.');return}
  const title=elm(panel,'div','','spread');elm(title,'h2','Cleaning');btn(title,'Routines ›',()=>{
   const p=sheet('Routines','Choose a profile to review before applying it.')
   for(const [k,v] of Object.entries(names))row(p,k,'›',()=>{closeSheet();profile(k)},v)
@@ -462,20 +624,44 @@ function clean(){
  choices('Pattern',['Quick','Full'],['Quick','Full'][settings.Pattern?.enable])
 }
 function args(op){return {op,mid:map.mid,signature:JSON.stringify(map.rooms),ids:selection,base}}
+function savedSettings(id){
+ const v=map?.roomSettings?.[id]
+ if(!v)return ''
+ return v.passes+(v.passes===1?' pass':' passes')+' · '+({1000:'Quiet',0:'Normal',1:'Max'})[v.speed]+' · '+['Low','Mid','High'][v.water]+' water'
+}
 function startRooms(){
  if(!online&&local)return login()
  if(!online){simulate('Start');return feedback('Demo · '+selection.map(roomName).join(' → '))}
  const q=args('roomStart')
- ask('Clean selected rooms?',selection.map(roomName).join(' → ')+'. Yeedi may adjust the route.'+summary(),'Start cleaning',async()=>{
-  await api(q);record('Room request acknowledged');feedback('Room request acknowledged.');await refresh()
+ ask('Clean selected rooms?',selection.map(id=>roomName(id)+(savedSettings(id)?' ('+savedSettings(id)+')':'')).join(' → ')+'. Yeedi may adjust the route.'+summary(),'Start cleaning',async()=>{
+  const start=revision
+  await api(q)
+  if(start!==revision)return
+  record('Room request acknowledged');await watchStart(q.ids,start)
  })
 }
+// Draw one rectangle on the plan and send the robot there.
+function askArea(corners){
+ const box=SweepFloor.grow(corners),size=[box[2]-box[0],box[3]-box[1]].map(v=>(v/1000).toFixed(1)).join(' × ')+' m'
+ area=box;zoning=false;drawMap();render()
+ ask('Clean this area?',size+'. The robot drives its own lanes inside it and keeps to your no-go lines. Area cleaning is not confirmed on this Cube yet, so stay with the robot.'+summary(),'Start cleaning',async()=>{
+  const start=revision,r=await api({...args('zoneStart'),corners:box})
+  if(start!==revision)return
+  area=r.box;record('Area request acknowledged');await watchStart([],start,r.box)
+ })
+}
+const canZone=()=>online&&!readOnly&&plan?.live&&!!map&&map.mid===plan.model.mid&&SweepFloor.drawable(plan)&&!showTrack
 function roomPanel(){
  const title=elm(panel,'div','','spread');elm(title,'h2','Room order'+(selection.length?' · '+selection.length:''));btn(title,'Clear',()=>{selection=[];feedback('');render()},'text')
  if(!map){elm(panel,'p',mapIssue||'Read the active map to select rooms.');btn(panel,'Read map again',$('reload').onclick);return}
+ if(readOnly){
+  for(const r of map.rooms)row(panel,(map.rooms.indexOf(r)+1)+'. '+r.name,savedSettings(r.id)||'No room settings')
+  return
+ }
+ if(canZone())btn(panel,zoning?'Cancel area':area?'Draw another area':'Clean an area',()=>{zoning=!zoning;area=null;feedback(zoning?'Drag a rectangle on the map.':'');drawMap();render()},'text')
  if(map.rooms.length<=12)btn(panel,'Select all rooms',()=>{if(!busy||polling){selection=map.rooms.map(r=>r.id);feedback('');render()}},'text')
  const tiles=elm(panel,'div','','tiles')
- for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}
+ for(const r of map.rooms){const n=selection.indexOf(r.id)+1;const b=btn(tiles,(n?n+' · ':'')+(planView?.numbered(r.id)?(map.rooms.indexOf(r)+1)+'. ':'')+r.name,()=>toggle(r.id));b.setAttribute('aria-pressed',!!n)}
  const label=elm(panel,'label','Dock room');const s=elm(label,'select')
  s.add(new Option('Select the room with your dock',''));for(const r of map.rooms)s.add(new Option(r.name,r.id));s.value=base
  s.onchange=()=>{base=s.value;feedback('');render()}
@@ -514,6 +700,7 @@ function saveFavorite(ids,base){
  })
 }
 function station(){
+ if(readOnly){elm(panel,'p','Station controls are off during inspection.');return}
  elm(panel,'h2','OMNI station')
  for(const [key,desc] of [['Empty','Empty the dustbin'],['Wash','Wash the mop pad'],['Dry','Start drying'],['Stop drying','End the drying cycle']])row(panel,desc,'›',()=>command(key))
  elm(panel,'p','Use station controls while the robot is docked.')
@@ -635,13 +822,50 @@ function showHistory(p){
  elm(p,'p',h.gaps?h.gaps+' gaps over 7 min · Longest '+Math.round(h.longest/60000)+' min':'No gaps over 7 minutes since recording began in this window.')
  elm(p,'small','Up to 7 days on this PC. Every five minutes while running. Complete means status, charging state, a built map and confirmed location. It does not measure cleaning.')
 }
+async function inspectMaps(){
+ await task(async()=>{
+  const p=sheet('Map data','Only field names and byte counts appear here. No map changes.')
+  const note=elm(p,'p','Checking three map requests…')
+  const data=await api({op:'mapProbe'})
+  if(!$('modal').open||note.parentNode!==p)return
+  note.remove()
+  for(const r of data.rows){
+   elm(p,'h3',r.name)
+   elm(p,'p',Object.entries(r.fields||{}).map(([key,size])=>key+' '+size+' B').join(' · ')||r.status)
+  }
+  btn(p,'Done',closeSheet,'primary')
+ })
+}
+function inviteStudio(remote){
+ task(async()=>{
+  const i=await api({op:'studio',remote})
+  const p=sheet(remote?'Pair a device':'Your floor plan',remote?'Open this private address on the other device and enter the code within two minutes.':'The editor can rename and divide rooms in Sweep. Your robot map stays unchanged.')
+  if(remote){
+   elm(p,'p',i.url).style.overflowWrap='anywhere'
+   elm(p,'h2',i.code)
+  }else{
+   const link=elm(p,'a','Open map editor','studioLaunch')
+   link.target='_blank';link.rel='noopener noreferrer';link.href=i.url+'/#'+i.code
+  }
+  elm(p,'small','Pairing grants map access and editing for up to 24 hours. Anyone with the code and access to this address can use it once.')
+ })
+}
 function reports(){
+ if(readOnly&&online){
+  const feed=elm(panel,'section','','priority')
+  elm(feed,'h3','Automatic floor plan')
+  btn(feed,'Edit my floor',()=>inviteStudio(false),'primary')
+  btn(feed,'Pair a device',()=>inviteStudio(true),'text')
+  btn(feed,'Revoke editor access',()=>task(async()=>{await api({op:'studio',revoke:true});feedback('Map access revoked.')}),'text')
+  const state=elm(feed,'p',feedState);state.id='feedState';state.setAttribute('role','status')
+ }
+ if(online)btn(panel,'Check map data',inspectMaps,'text')
  if(online)btn(panel,'Check connection',diagnose,'text')
  elm(panel,'h2','Robot report')
  if(online){const u=elm(panel,'section','','priority');u.id='trip';tripSummary(u)}
  if(online){const t=elm(panel,'section','','priority');t.id='timeline';showHistory(t)}
 
- elm(panel,'p','22 read-only checks for navigation, settings, dock and faults. Missing data is not a fault.')
+ elm(panel,'p','23 read-only checks for navigation, settings, dock and faults. Missing data is not a fault.')
  btn(panel,diagnosing?'Checking…':'Run checks',scanRobot,'primary').disabled=diagnosing
  if(diagnosing)btn(panel,'Cancel checks',()=>{runId++;feedback('Stopping after this read.')},'text')
  if(scan){
@@ -650,6 +874,10 @@ function reports(){
   btn(panel,'Save without coordinates',saveScan,'text')
   for(const r of scan.rows){
    let value=Object.entries(r.values).map(([k,v])=>k+' '+JSON.stringify(v).replaceAll('"','')).join(' · ')||r.status
+   if(r.key==='Consumables'){
+    for(const [part,percent] of Object.entries(r.values))row(panel,part,percent+'% left'+(percent<=5?' · Check part':''))
+    if(Object.keys(r.values).length)continue
+   }
    if(r.key==='Coverage'&&r.values.area!=null)value=r.values.area+' m² · '+duration(r.values.time)
    if(r.key==='Lifetime')value=[r.values.count!=null?r.values.count+' runs':'',r.values.area!=null?r.values.area+' m²':'',r.values.time!=null?duration(r.values.time):''].filter(Boolean).join(' · ')||value
    if(r.key==='Mop drying')value=({1:'Drying',2:'Idle'})[r.values.status]||value
@@ -666,7 +894,7 @@ function reports(){
 async function scanRobot(){
  if(!online){if(local)return login();scan={checked:Date.now(),rows:Object.entries(settings).map(([key,values])=>({key,values,status:'reported'}))};render();return feedback('Demo · Sample settings only')}
  if(diagnosing||busy)return
- diagnosing=true;const id=++runId;const result={version:59,checked:new Date().toISOString(),rows:[]}
+ diagnosing=true;const id=++runId;const result={version:61,checked:new Date().toISOString(),rows:[]}
  render()
  try{
   for(let batch=0;batch<32;batch++){
@@ -694,7 +922,7 @@ function render(){
  ;({Clean:clean,Rooms:roomPanel,Station:station,Report:reports})[view]()
  drawBar();drawMap()
  document.body.dataset.view=view
- $('foot').textContent=online?'Sweep 59 · Yeedi cloud · Tap battery to refresh':local?'Sweep 59 · Windows controller':'Sweep 59 · Demo · No robot connected.'
+ $('foot').textContent=online?'Sweep 61 · Yeedi cloud · Tap battery to refresh':local?'Sweep 61 · Windows controller':'Sweep 61 · Demo · No robot connected.'
 }
 for(const v of ['Clean','Rooms','Station','Report']){
  const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();document.querySelector('.sheet').scrollTop=0;document.querySelector('main').scrollTop=innerWidth<=860&&['Report','Station'].includes(v)?document.querySelector('.stage').offsetHeight:0})
@@ -718,9 +946,9 @@ function applyZoom(next){
  root.scrollTop=(root.scrollHeight-root.clientHeight)/2
  $('minus').disabled=zoom<=1;$('plus').disabled=zoom>=3
 }
-$('minus').onclick=()=>applyZoom(zoom-.5)
-$('plus').onclick=()=>applyZoom(zoom+.5)
-$('fit').onclick=()=>applyZoom(1)
+$('minus').onclick=()=>planView?planView.zoom(1/1.5):applyZoom(zoom-.5)
+$('plus').onclick=()=>planView?planView.zoom(1.5):applyZoom(zoom+.5)
+$('fit').onclick=()=>planView?planView.fit():applyZoom(1)
 if(local){$('account').textContent='Sign in';$('state').textContent='Disconnected';$('name').textContent='Yeedi Cube';render();connect({op:'restore'})}else sample()
 
 function previewRoute(rooms,ids,base){
@@ -811,7 +1039,7 @@ function diagnose(){
     const a=await api(typeof op==='number'?{op:'sensors',batch:op}:{op})
     if(op==='read')update(a)
     label.textContent=title+' · '+(op==='read'?a.battery+'% battery':op==='rooms'?a.rooms.length+' rooms':a.rows.map(r=>r.key+' '+(r.values.state||r.status)).join(' · '))
-    if(op==='rooms'&&token.parentNode===p&&$('modal').open){map=a;selection=[];points=[];base='';mapIssue='';photo=null;comparison=showTrack=false;marking='';trip=null;render()}
+    if(op==='rooms'&&token.parentNode===p&&$('modal').open){map=a;selection=[];points=[];base='';mapIssue='';showTrack=false;marking='';trip=null;render()}
    }catch(e){label.textContent=title+' · '+e.message}
   }
   if($('modal').open&&token.parentNode===p)btn(p,'Done',closeSheet,'primary')

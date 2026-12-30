@@ -1,0 +1,52 @@
+'use strict'
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const {footprint,learn}=require('./map-engine.cjs')
+const {coverage}=require('./travel.cjs')
+const {optimize}=require('./planner.cjs')
+const pause=ms=>new Promise(r=>setTimeout(r,ms))
+test('500 seeded floor and route trials preserve distances, gaps, selection and optimal round trips',()=>{
+ let seed=Number(process.env.SWEEP_SEED)||20953
+ const random=n=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return Math.floor(seed*n/4294967296)}
+ for(let run=0;run<500;run++){
+  const x=random(10000)-5000,y=random(10000)-5000
+  const path=Array.from({length:10},(_,i)=>({x:x+100*i,y:y+random(2)*100,at:3000*(i+1)}))
+  path.push({x:x+4000,y,at:33000})
+  const grid=footprint(null,path),split=footprint(footprint(null,path.slice(0,4)),path.slice(4))
+  assert.deepEqual(grid,split)
+  assert.deepEqual(footprint(grid,path),grid)
+  for(const key in grid.cells)assert.ok(+key.split(',')[0]<Math.floor(x/100)+12||+key.split(',')[0]>=Math.floor(x/100)+40)
+  const floor=learn({rooms:[{id:'0',center:[x,y]}]},grid)
+  assert.ok(floor.area>0&&floor.basis==='inferred')
+  const n=random(6)+2,rooms=Array.from({length:n},(_,i)=>({id:String(i),links:i?[String(i-1)]:[]}))
+  const ids=rooms.map(r=>r.id).filter(()=>random(2))
+  if(!ids.length)ids.push('0')
+  const base=String(random(n)),best=optimize(rooms,ids,base)
+  assert.equal(best.after,2*(Math.max(base,...ids)-Math.min(base,...ids)))
+  assert.deepEqual([...best.ids].sort(),[...ids].sort())
+  assert.ok(best.after<=best.before)
+ }
+})
+test('learn only during cleaning, ignore stale floors and close the tracker on logout',async()=>{
+ let t=100,reads=0,current='7',drive=true
+ const c=coverage(async name=>{
+  assert.match(name,/^get/)
+  if(name==='getMapInfo_V2')return {mid:current,using:1}
+  if(name==='getMapSet_V2')return {mid:current,subsets:[['0','Office',0,'1',0,0,0],['1','Den',0,'0',0,300,0]]}
+  if(name==='getCleanInfo_V2')return {state:drive?'clean':'idle'}
+  if(name==='getPos_V2'){reads++;return {mid:'7',deebotPos:{x:reads*50,y:0}}}
+  throw Error()
+ },null,{every:1,flushMs:2,now:()=>++t,wait:()=>pause(1)})
+ c.activate('7','idle')
+ await pause(10);assert.equal(reads,0)
+ c.state('clean');await pause(45);c.state('idle');await pause(10)
+ const result=c.snapshot()
+ assert.ok(result.learning.area>0)
+ assert.deepEqual(c.snapshot(result.revision),{revision:result.revision})
+ assert.equal(c.route({base:'0',ids:['1'],revision:result.revision}).after,2)
+ assert.throws(()=>c.route({base:'0',ids:['1'],revision:0}))
+ const halt=reads
+ c.state('goCharging');await pause(12);assert.equal(halt,reads)
+ current='9';c.activate('9','clean');await pause(18)
+ assert.equal(c.snapshot().learning,null)
+ c.close();const end=reads;await pause(12);assert.equal(reads,end)
+})

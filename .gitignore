@@ -22,3 +22,5 @@ maps/
 logs/
 private/
 coverage/
+
+*.floor

@@ -39,7 +39,7 @@ for(let batch=0;batch<12;batch++){
  const r=await h({op:'sensors',batch});rows.push(...r.rows)
  if(!r.more)break
 }
-assert.equal(rows.length,22)
+assert.equal(rows.length,23)
 assert.deepEqual(project('Lifetime',{area:20,time:42,count:2,private:'ignored'}),{area:20,time:42,count:2})
 assert.deepEqual(sent.slice(3),Object.values(checks).map(a=>a[0]))
 assert.ok(sent.every(t=>t.startsWith('get')))
@@ -47,6 +47,7 @@ bad=true;assert.equal((await h({op:'sensors',batch:0})).rows[0].status,'unavaila
 console.log('Read-only sensor tests passed')
 await assert.rejects(h({op:'act',action:'Wash'}))
 roomData.getChargeState={isCharging:1}
+assert.deepEqual(actions.Dry,['setAirDring',{act:'start'}]);assert.deepEqual(actions['Stop drying'],['setAirDring',{act:'stop'}])
 for(let action in actions){assert.ok((await h({op:'act',action})).ack);assert.equal(sent.at(-1),actions[action][0])}
 await assert.rejects(h({op:'act',action:'fake'}))
 bad=true;await assert.rejects(h({op:'act',action:'Dock'}))

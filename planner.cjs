@@ -1,10 +1,12 @@
 'use strict'
+const {job}=require('./readings.cjs')
 const {decompress}=require('lzma')
+const TYPES={1:'Living room',2:'Dining room',3:'Bedroom',4:'Study',5:'Kitchen',6:'Bathroom',7:'Laundry',8:'Lounge',9:'Storage',10:'Kids room',11:'Sunroom',12:'Corridor',13:'Balcony',14:'Gym'}
 const reject=message=>{throw Object.assign(new Error(message),{userMessage:message})}
 function unpack(value){
  if(Array.isArray(value))return value
  if(typeof value!=='string'||value.length>200000)reject('No complete room list. The robot may deliver rooms through a separate stream.')
- if(value.trim().startsWith('[')){try{return JSON.parse(value)}catch{reject('Room data was cut off. Reload the map.')}}
+ if(/^[{[]/.test(value.trim())){try{return JSON.parse(value)}catch{reject('Room data was cut off. Reload the map.')}}
  const b=Buffer.from(value,'base64')
  if(b.length>=4&&b.readUInt32LE(0)===0xfd2fb528){
   try{return JSON.parse(require('node:zlib').zstdDecompressSync(b,{maxOutputLength:1000000}).toString())}
@@ -19,7 +21,7 @@ function unpack(value){
  }
  reject('Room data could not be decoded. No map changes made.')
 }
-async function rooms(read){
+async function activeMap(read){
  const map={...await read('getMapInfo_V2',{type:'0'}).catch(()=>({}))}
  const valid=m=>['number','string'].includes(typeof m)&&/^[a-zA-Z0-9_-]{1,64}$/.test(String(m))&&String(m)!=='0'
  if(!valid(map.mid)||(map.using!=null&&Number(map.using)!==1)){
@@ -34,6 +36,10 @@ async function rooms(read){
    map.mid=pos.mid
   }
  }
+ return map
+}
+async function rooms(read,preview=false){
+ const map=await activeMap(read)
  let data=await read('getMapSet_V2',{mid:map.mid,type:'ar'})
  // Assemble only complete batches delivered together. Never mix independent requests.
  if(Array.isArray(data)||Array.isArray(data?.packets)){
@@ -59,7 +65,9 @@ async function rooms(read){
   return {x:coord(a[5]),y:coord(a[6]),id:String(a[0]),name:String(a[1]||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,48),links:String(a[3]??'').split(/[-,]/).map(v=>v.trim()).filter(i=>/^\d+$/.test(i))}
  }).sort((a,b)=>Number(a.id)-Number(b.id))
  if(new Set(result.map(a=>Number(a.id))).size!==result.length)reject('Duplicate room IDs. Reload your map.')
- result.forEach((r,i)=>{if(!r.name)r.name='Room '+(i+1)})
+ // The robot sends a room type. Use it when the room has no name of its own.
+ const types=new Map(list.map(a=>[String(a[0]),TYPES[a[2]]]))
+ result.forEach((r,i)=>{if(!r.name)r.name=types.get(r.id)||'Room '+(i+1)})
  const labels=result.map(r=>r.name.toLowerCase())
  const reserved=new Set(labels)
  for(const r of result)if(labels.filter(x=>x===r.name.toLowerCase()).length>1){
@@ -70,7 +78,18 @@ async function rooms(read){
  }
  const known=new Set(result.map(r=>r.id))
  for(const r of result)r.links=[...new Set(r.links.filter(id=>known.has(id)&&id!==r.id))].sort()
- return {mid:String(map.mid),rooms:result}
+ const response={mid:String(map.mid),rooms:result}
+ if(preview){
+  const settings={}
+  for(const a of list){
+   if(typeof a[7]==='string'&&/^[12]-(0|1|1000)-[012]$/.test(a[7])){
+    const [passes,speed,water]=a[7].split('-').map(Number)
+    settings[String(a[0])]={passes,speed,water}
+   }
+  }
+  if(Object.keys(settings).length)response.roomSettings=settings
+ }
+ return response
 }
 // Minimum doorway crossings, including the return to the chosen base room.
 function optimize(rooms,ids,base,focus=[]){
@@ -116,7 +135,7 @@ const profiles={
 async function apply(send,profile){
  if(!Object.hasOwn(profiles,profile))reject('Unknown routine.')
  const current=await send('getCleanInfo_V2')
- if((current.state??current.status)!=='idle')reject('Wait for an idle robot before applying a routine.')
+ if(job(current).state!=='idle')reject('Wait for an idle robot before applying a routine.')
  const settings=profiles[profile],changed=[]
  // Check every capability before changing any setting.
  const snapshots=new Map()
@@ -138,5 +157,5 @@ async function apply(send,profile){
  }
  return {changed}
 }
-module.exports={rooms,optimize,apply,unpack}
+module.exports={activeMap,rooms,optimize,apply,unpack}
 

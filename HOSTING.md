@@ -1,0 +1,48 @@
+# Sweep for browsers
+
+This is an operator test build for a single server. Once hosted, customers open one HTTPS address and sign in with their Yeedi account and two-letter region. They need no desktop helper, pairing code, VPN or installation. The hosted service handles credentials directly for sign-in. This is an unofficial integration. Never send a password to a tester or put one in configuration.
+
+## What is included
+
+A dedicated web endpoint supports login, optional verification, Cube selection, reported cleaning state, charging status, battery, map collection, and editing the Sweep copy. The browser uses a secure session cookie for up to seven days. Logging out ends that browser session. Server restart or upstream expiry can require another login. The last session ending stops collection. A running session can receive updates with every device asleep. Actual delivery depends on the broker, account and firmware.
+
+The map uses room outlines supplied by the Cube. Tap a closed room, choose a divider direction, drag the dot and save. Estimates use millimetre coordinates, so overlapping or incomplete observations can skew the total. Undo and redo are scoped to the current view. A new map revision clears the history. Dividers are annotations and cannot independently target the vacuum. The hosted service provides no robot actions or firmware writes.
+
+## Operator setup after review
+
+Use one always-on Linux host with Docker Compose v2, persistent volumes, a dedicated DNS name, HTTPS and outgoing access to Yeedi over TCP 443 and 8883. Point the hostname directly to this host. Publish only 80 and 443. Caddy terminates HTTPS and proxies to the service on loopback in a shared network namespace. Restrict the initial deployment to trusted testers. Do not expose the desktop controller.
+
+1. For a source checkout place the verified public Yeedi CA in ca.pem beside compose.yaml. The private review archive includes it. The service checks the certificate fingerprint at startup. Never disable verification.
+2. On the host create a private .env file with SWEEP_HOST set to the lowercase hostname without a scheme and SWEEP_KEY set to 64 random lowercase hex characters from a secrets manager. Keep the same key across deployments. Back it up separately from the encrypted floors volume. Never commit either.
+3. Run the following in the deployment folder.
+
+       docker compose config --quiet
+       docker compose up --build -d
+       docker compose ps
+
+4. Verify /health through HTTPS. Check login, region, device selection, read-only status and a map from a normal owner-initiated run. Confirm a second browser can see a saved annotation and that another household cannot. Record only pass or fail and counts. Never log or publish credentials, addresses, session data, layouts or raw messages.
+5. To stop, run docker compose down without removing volumes. Keep the encryption key and volume together across restores. Use one replica only. Sessions, rate counters and active receivers live in memory.
+
+## Review boundaries
+
+The service uses the password during sign-in. If enabled, a Secure HttpOnly cookie carries an encrypted Yeedi session for up to seven days. Map files use per-account and device derived keys and persist after sign-out. An operator with the server secret and data can decrypt them. Access controls, data retention and deletion, an independent security review, vendor permission for commercial use, real devices, Safari, normal cleanings and production load all need validation before customer rollout. Disabled debug logging is essential. A working health endpoint establishes process availability only. The demo uses fictional data and cannot accept credentials.
+
+For offline review use Node 24 in the repository with npm ci --ignore-scripts and npm test. The dedicated hosted test uses synthetic accounts and a mock receiver. No Yeedi connection is required.
+
+## Render personal test
+
+Use the codex/render-pilot branch with render.yaml. One free Docker service, no paid disk or database, and no automatic code deploys. Set SWEEP_TEST_EMAIL to the one invited account email. Set SWEEP_CA_BASE64 to the single-line Base64 encoding of the verified public Yeedi app CA PEM file. Set SWEEP_KEY once to 64 random lowercase hexadecimal characters. Keep all three values in Render. No Yeedi password belongs in provider settings. Only the matching account may attempt authentication. The page itself is public.
+
+The edge listens on Render's assigned port and forwards only the login/editor page and its narrow read-only API. The controller uses loopback. /health indicates process availability only. Verify the selected plan is free and that the workspace has free hours and no automatic overage charges before creating anything. A restart or idle spin-down clears server files. Sign in once with Stay signed in checked. The same browser can resume with a valid cookie and Yeedi session. Leave Safari visible during an observation. Do not rely on this pilot to capture unattended cleanings.
+
+Run npm ci --ignore-scripts and npm test on Node 24. The mock test in render-test.cjs checks the proxy, origin, cookie, tester restriction and blocked movement without contacting Yeedi. After deployment, check /health, open the HTTPS root in Safari and verify account, battery and receiver status. Do not start a cleaning run or expose any logs or map data.
+
+### Read-only phone pilot
+
+Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.
+
+**Route** compares round trips using room connections. Choose the start room and up to 12 targets. A shorter route means fewer doorway crossings. The robot receives no route. **Checks** requests 23 reports in pairs. Missing data is inconclusive. The maintenance warning uses a Sweep threshold of 5% remaining. There are no resets.
+
+The receiver checks for positions every three seconds during observed cleaning and rechecks job state every fifth sample. It drops mismatched floors. Position history shares the encrypted temporary storage used for room edits. Sign out on all devices to stop collection. Each browser stores the most recently synced floor, track and edits per robot as encrypted site data. A saved view stays locked until the active floor ID is confirmed. The copy survives sign-out so the same verified account can reopen it. Clearing site data, using private browsing, storage eviction or changing the server key can lose that copy. No automatic cross-device restore after server sleep. The server can decrypt the backup. Logout clears the cookie and ends the current session. There is no persistent server revocation list for copied cookies. Rotate the server key to invalidate all tickets and backups if compromised.
+
+Run `npm test` on Node 24. To reproduce the synthetic regression sweep on a POSIX shell run `for seed in $(seq 20481 20500); do SWEEP_SEED=$seed node --test hosted-test.cjs travel-test.cjs render-test.cjs || exit 1; done`. These tests use fake cloud responses. Hardware and iOS Safari require separate verification.
