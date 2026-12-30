@@ -3,9 +3,9 @@
 const http=require('node:http'),crypto=require('node:crypto'),fs=require('node:fs')
 const {categories,observer}=require('./local-feed.cjs')
 const {book}=require('./floor-book.cjs')
-function monitor(demo=false){
+function monitor(demo=false,simulated=false){
  const rows=new Map(),floor=book()
- let status=demo?'Simulation':'Connecting',version=0,current,latest=0,track=[]
+ let status=demo?'Simulation':'Connecting',version=0,current,latest=0,track=[],rejected={clock:0}
  function reading({key,ts,values,mid,drawing}){
   if(!categories.includes(key)||ts<=rows.get(key)?.ts)return
   if((key==='Position'||key==='Outlines')&&mid){
@@ -25,13 +25,13 @@ function monitor(demo=false){
   version++
  }
  function snapshot(since){
-  const common={status,demo,version,now:Date.now()}
+  const common={status,demo,simulated,version,now:Date.now(),rejected}
   if(since===String(version))return common
   const f=floor.snapshot()
   return {...common,rows:categories.map(key=>({key,...rows.get(key)})),
    floor:f?{rooms:f.rooms,walls:f.walls,at:f.at}:null,track:[...track]}
  }
- return {reading,snapshot,status(value){status=value;version++}}
+ return {reading,snapshot,status(value){status=value;version++},rejected(counts){rejected=counts;version++}}
 }
 function dashboard(state){
  const token=crypto.randomBytes(32).toString('hex')
@@ -65,14 +65,14 @@ async function sample(state){
  }
 }
 async function main(){
- const demo=process.argv.includes('--demo'),state=monitor(demo),stop=new AbortController()
+ const demo=process.argv.includes('--demo'),state=monitor(demo,!demo&&require('./local-listen.cjs').simulated(process.env)),stop=new AbortController()
  const {server,token}=dashboard(state)
  if(demo)await sample(state)
  server.listen(0,'127.0.0.1',()=>{
   console.log('Private Sweep Local link. Keep it on this PC.\nhttp://127.0.0.1:'+server.address().port+'/#'+token)
   if(demo)return
   Promise.resolve().then(()=>require('./local-listen.cjs').listen(process.env,undefined,null,{
-   signal:stop.signal,ready:()=>state.status('Subscribed'),reading:state.reading
+   signal:stop.signal,ready:()=>state.status('Subscribed'),reading:state.reading,rejected:state.rejected
   })).then(r=>state.status(r.status)).catch(()=>state.status('Configuration required'))
  })
  const close=()=>{stop.abort();server.close()}

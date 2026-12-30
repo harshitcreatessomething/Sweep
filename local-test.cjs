@@ -1,6 +1,6 @@
 'use strict'
 const {test}=require('node:test'),assert=require('node:assert/strict')
-const {observer}=require('./local-feed.cjs'),{inspect}=require('./local-check.cjs'),{listen}=require('./local-listen.cjs')
+const {observer,categories}=require('./local-feed.cjs'),{inspect}=require('./local-check.cjs'),{listen,seconds}=require('./local-listen.cjs')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const id={did:'example',resource:'sample'},now=1700000000000
 const packet={retain:false,dup:false}
@@ -27,8 +27,9 @@ test('catalog match, documented field success and deployment are distinct',t=>{
 })
 test('exact attribute subscriptions, never a robot action or wildcard',()=>{
  const f=observer(id)
- assert.equal(f.topics.length,24)
- assert.ok(f.topics.every(x=>/^iot\/atr\/on\w+\/example\/delg6a\/sample\/j$/.test(x)))
+ assert.equal(f.topics.length,29);assert.equal(new Set(f.topics).size,29)
+ assert.equal(categories.length,24);assert.equal(new Set(categories).size,24)
+ assert.ok(f.topics.every(x=>/^iot\/atr\/(on|report)\w+\/example\/delg6a\/sample\/j$/.test(x)))
  for(const did of ['+','#','a/b','',null])assert.throws(()=>observer({...id,did}))
  assert.throws(()=>listen({},()=>assert.fail('no connection allowed')))
 })
@@ -47,7 +48,7 @@ test('compressed synthetic map and position produce only field names',async()=>{
  const map=await require('./adapters.cjs').simulation().read('getMapInfo_V2',{mid:'100'})
  assert.ok(await f.receive(topic('onMapInfo_V2'),body(map),packet))
  assert.ok(await f.receive(topic('onPos_V2'),body({deebotPos:{x:755,y:380}}),packet))
- assert.deepEqual(f.report(),{observed:['Outlines','Position'],motionCommands:0,cloudIndependence:'unverified'})
+ assert.deepEqual(f.report(),{observed:['Outlines','Position'],rejected:{clock:0},origin:'unverified',motionCommands:0,cloudIndependence:'unverified'})
 })
 test('in-memory MQTT broker sees only CONNECT and SUBSCRIBE, no PUBLISH',async t=>{
  const {Duplex}=require('node:stream'),{MqttClient}=require('mqtt')
@@ -74,6 +75,8 @@ test('in-memory MQTT broker sees only CONNECT and SUBSCRIBE, no PUBLISH',async t
    assert.equal(url,'mqtts://127.0.0.1:8883')
    assert.equal(opts.rejectUnauthorized,true)
    assert.equal(opts.reconnectPeriod,0)
+   // A user of Bumper. Any robot-shaped ID would make Bumper register Sweep as the robot.
+   assert.match(opts.clientId,/^[0-9a-f-]{36}@USER\/sweep$/)
    return new MqttClient(()=>mock,opts)
   },600,{reading:monitor.reading,ready:()=>monitor.status('Subscribed')})
  assert.equal(monitor.snapshot().rows.find(r=>r.key==='Battery').values.value,73)
@@ -122,4 +125,34 @@ test('never overlays different floors and never returns a raw payload or device 
  assert.deepEqual(state.snapshot().track,[[9,3,now-1000]])
  state.status('connection closed')
  assert.equal(state.snapshot().status,'connection closed')
+})
+test('a wrong robot clock is reported, not mistaken for silence',async()=>{
+ const state=require('./local-dashboard.cjs').monitor()
+ const f=observer(id,()=>now,state.reading,state.rejected)
+ for(const ts of [now-7200000,now+6000])assert.equal(await f.receive(topic('onBattery'),body({value:50},ts),packet),false)
+ assert.deepEqual(f.report().observed,[]);assert.deepEqual(f.report().rejected,{clock:2})
+ assert.deepEqual(state.snapshot().rejected,{clock:2})
+ assert.equal(state.snapshot().rows.some(r=>r.ts),false)
+})
+test('other documented push names reach the same readings',async()=>{
+ for(const [name,data,key] of [['onPos',{deebotPos:{x:1,y:2}},'Position'],['onCleanInfo',{state:'idle'},'Cleaning'],['reportStats',{area:4,time:60},'Coverage'],['onLastTimeStats',{area:4,time:60},'Coverage']]){
+  const f=observer(id,()=>now)
+  assert.equal(await f.receive(topic(name),body(data),packet),true,name)
+  assert.deepEqual(f.report().observed,[key])
+ }
+})
+test('a simulated robot must be declared, and a real one cannot be declared simulated',async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-label-')),file=path.join(root,'ca.pem')
+ try{
+  fs.writeFileSync(file,require('node:tls').rootCertificates.find(c=>new (require('node:crypto').X509Certificate)(c).ca))
+  const base={SWEEP_LOCAL_USER:'u',SWEEP_LOCAL_PASSWORD:'p',SWEEP_LOCAL_CA:file,SWEEP_LOCAL_NAME:'localhost',SWEEP_LOCAL_RESOURCE:'r'}
+  const never=()=>assert.fail('no connection allowed'),{EventEmitter}=require('node:events')
+  const idle=()=>Object.assign(new EventEmitter(),{end(){}})
+  for(const [did,approval] of [['SIMULATED0001','readonly-no-forwarding'],['example','simulated'],['example',undefined],['example','yes']])
+   assert.throws(()=>listen({...base,SWEEP_LOCAL_DID:did,SWEEP_LOCAL_APPROVED:approval},never))
+  assert.equal((await listen({...base,SWEEP_LOCAL_DID:'SIMULATED0001',SWEEP_LOCAL_APPROVED:'simulated'},idle,5)).simulated,true)
+  assert.equal((await listen({...base,SWEEP_LOCAL_DID:'example',SWEEP_LOCAL_APPROVED:'readonly-no-forwarding'},idle,5)).simulated,undefined)
+ }finally{fs.rmSync(root,{recursive:true,force:true})}
+ assert.equal(require('./local-dashboard.cjs').monitor(false,true).snapshot().simulated,true)
+ assert.deepEqual([undefined,'5','600','99999','x'].map(v=>seconds({SWEEP_LOCAL_SECONDS:v})),[90,90,600,900,90])
 })

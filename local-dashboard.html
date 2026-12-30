@@ -49,7 +49,7 @@ function ageLabel(r){
  if(!r.ts)return ''
  if(state.demo)return 'Sample'
  const n=age(r)
- return (fresh(r)?'':'Last seen · ')+(n<60?n+'s':n<3600?Math.floor(n/60)+'m':new Date(r.ts).toLocaleTimeString())+(n<3600?' ago':'')
+ return (state.simulated?'Simulated · ':'')+(fresh(r)?'':'Last seen · ')+(n<60?n+'s':n<3600?Math.floor(n/60)+'m':new Date(r.ts).toLocaleTimeString())+(n<3600?' ago':'')
 }
 function describe({key,values:v}){
  if(!v)return 'No report'
@@ -120,12 +120,12 @@ function draw(){
 }
 function render(){
  const rows=state.rows,received=rows.filter(r=>r.ts),live=rows.filter(fresh)
- $('session').textContent=state.demo?'Sample · Read only':'Read only'
- $('session').className=state.demo?'demo':''
- $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?'Bumper connected · '+(live.length?live.length+' fresh reports':'Waiting for fresh data'):state.status
+ $('session').textContent=state.demo?'Sample · Read only':state.simulated?'Simulated robot · Read only':'Read only'
+ $('session').className=state.demo||state.simulated?'demo':''
+ $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?(state.simulated?'Simulated robot, not your Cube · ':'Bumper connected · ')+(live.length?live.length+' fresh reports':state.rejected.clock?'Messages arrive with a wrong clock':'Waiting for fresh data'):state.status
  $('value').textContent=['Battery','Charging','Cleaning'].map(row).filter(r=>r.values&&(state.demo||fresh(r))).map(describe).join(' · ')
  $('count').textContent=received.length+' of '+rows.length+' received'
- $('details').textContent=state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Configure the local read-only account and trusted broker CA, then restart.':'Only local pushes are shown. Verify cloud isolation separately in Bumper.'
+ $('details').textContent=state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Configure the local read-only account and trusted broker CA, then restart.':(state.simulated?'Made-up data through a test broker. It says nothing about the Cube.':'Only local pushes are shown. Bumper does not prove who sent them. Verify the robot and cloud isolation separately.')+(state.rejected.clock?' '+state.rejected.clock+' messages ignored, their time is over a minute off.':'')
  const pos=row('Position'),outline=row('Outlines')
  $('mapNote').textContent=[state.floor?state.floor.rooms.length+' rooms · '+ageLabel(outline):'No outlines',pos.ts?(pos.located?'Position · '+ageLabel(pos):'Position missing floor ID'):''].filter(Boolean).join(' / ')
  const next=[state.version,zoom,!!fresh(pos),offline].join('/')
