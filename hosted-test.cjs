@@ -38,7 +38,22 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  }
  cloud.data.getMapInfo_V2={mid:'1',using:1}
  cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ await A({op:'firmware'},401)
+ cloud.headers.getBattery={fwVer:'3.1.4',serial:'private'}
  await login(A,'one@example.com')
+ assert.equal((await A(read)).state.installed,'3.1.4')
+ cloud.data.getOta={ver:'4.5.6',supportAuto:1,autoSwitch:0,url:'https://private.invalid'}
+ cloud.headers.getOta={fwVer:'3.1.4',serial:'private'}
+ const beforeFirmware=cloud.sent.length
+ assert.deepEqual(await A({op:'firmware',action:'Start',name:'setOta'}),{installed:'3.1.4',reported:'4.5.6',automatic:false})
+ assert.deepEqual(cloud.sent.slice(beforeFirmware).filter(n=>/ota/i.test(n)),['getOta'])
+ cloud.data.getOta={ver:'https://private.invalid',autoSwitch:1}
+ cloud.headers.getOta={fwVer:'<script>'}
+ assert.deepEqual(await A({op:'firmware'}),{installed:null,reported:null,automatic:null})
+ cloud.silent.add('getOta')
+ await A({op:'firmware'},503)
+ cloud.silent.delete('getOta')
+ cloud.headers={}
  const current=(await A(read)).coverage
  assert.equal(current.rooms.length,2)
  assert.equal((await A({op:'route',ids:['1'],base:'0',revision:current.revision})).after,2)

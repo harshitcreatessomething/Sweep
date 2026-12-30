@@ -204,6 +204,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
+   if(q.op==='firmware'){
+    if(!limit(hash('firmware',r.id),12))return send(429)
+    try{return send(200,await r.client.handle({op:'firmware'}))}
+    catch{return send(503,{error:'No update details received. Check that your Cube is online.'})}
+   }
    if(q.op==='diagnostics'){
     if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=12)return send(400)
     if(!limit(hash('checks',r.id),36))return send(429)

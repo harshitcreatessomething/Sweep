@@ -46,6 +46,10 @@ aside{border-radius:24px 24px 0 0;padding:18px 18px max(36px,env(safe-area-inset
 .stage:has(+aside #pad:not([hidden])){transition:height .2s}
 .stage:has(+aside #nearby:checked){height:30dvh;min-height:220px}
 }
+#firmware{border-block:1px solid #87948744;padding:10px 0;margin:12px 0}
+#firmware h3{font-size:16px;margin:0}#firmware .between{flex-wrap:wrap}
+#firmware button{min-height:44px}#firmware small{display:block;line-height:1.45}
+#checksView #fwResult{margin:5px 0;font-variant-numeric:tabular-nums}
 </style>
 <section id="account">
 <h1 id="welcome">Opening Sweep…</h1>
@@ -86,7 +90,10 @@ const toolsPanel=document.createElement('section')
 toolsPanel.id='toolsPanel'
 toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
 <section id="routeView" hidden><h2>Plan a route</h2><p>Pick rooms in order. Sweep compares round trips without moving your Cube.</p><label>Start and finish<select id="baseRoom"></select></label><div id="targets"></div><button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p></section>
-<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="reports"></div></section>`
+<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
+<strong id="fwInstalled">Installed version unavailable</strong>
+<p id="fwResult" role="status"></p>
+<small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section><div id="reports"></div></section>`
 $('overview').prepend(toolsPanel)
 const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0
@@ -347,7 +354,27 @@ for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
 $('badge').textContent='Cube'
+let fwSession=0
+function showInstalled(value){
+ $('fwInstalled').textContent=value?'Installed · '+value:'Installed version unavailable'
+}
+$('fwCheck').onclick=async()=>{
+ const button=$('fwCheck'),message=$('fwResult'),session=fwSession
+ button.disabled=true
+ message.textContent='Reading firmware details…'
+ try{
+  const data=await api({op:'firmware'})
+  if(session!==fwSession)return
+  if(data.installed)showInstalled(data.installed)
+  const rows=[]
+  if(data.reported)rows.push('OTA version '+data.reported)
+  if(typeof data.automatic==='boolean')rows.push('Automatic updates '+(data.automatic?'on':'off'))
+  message.textContent=rows.length?rows.join(' · '):'Your Cube returned no update details.'
+ }catch(e){if(session===fwSession)message.textContent=e.message}
+ finally{if(session===fwSession)button.disabled=false}
+}
 function promptUser(){
+ fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -369,6 +396,7 @@ async function api(q){
   return {reconnected:true}
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
+ if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409)throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
@@ -397,6 +425,7 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':result.ticket?'Cube':'Read only'
   updateRemote(result)
+  if(result.state?.installed)showInstalled(result.state.installed)
   $('status').textContent=statusLine(result.state)
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
  }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
