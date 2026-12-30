@@ -49,3 +49,13 @@ The standalone local-listen.cjs accepts process-only SWEEP_LOCAL_ variables with
 The 90-second observation prints only category names. It rejects retained, duplicate, stale, untimestamped or unexpected messages. The 24 exact subscriptions are hypotheses derived from Sweep's checks and known outline topic. Missing pushes while docked are inconclusive. The tool does not write or replace saved maps, issue robot requests, or prove offline operation. No evidence yet for raw sensor streams.
 
 **Hardware acceptance** requires fresh device-originated data from the correct Cube with both broker and robot already isolated from vendor services and no relay or simulators. Confirm independent robot connection in the authorized local dashboard and timestamped battery or dock data. Report separately whether outlines arrived. Do not start a job to obtain them. If no approved local connection exists, report hardware untested.
+
+## Sweep Local dashboard
+
+With Node 24 and dependencies installed, use `npm run local:demo` to preview synthetic data without a broker. Stop with Ctrl+C. For real data, only after checking the passive observation prerequisites above, use `npm run local:dashboard` with the same process variables as local-listen.cjs. Open the complete private link in the terminal on this PC. Do not share the link. No Yeedi sign-in is used.
+
+The local browser checks Sweep every two seconds. Sweep subscribes to 24 exact candidate attributes on the loopback TLS broker and never publishes. The dashboard has no action endpoints. Data stays in memory until exit. Unlike the 90-second diagnostic, the dashboard listens until stopped or disconnected. After disconnect, check the broker and restart the dashboard. The hosted pilot is separate and does not receive these readings.
+
+**Bumper connected** means subscriptions succeeded. Fresh reports require an accepted timestamp less than a minute old. **Received** includes older readings with age labels. **Waiting** means no accepted report this session. Some devices may send only when a value changes. The subscription names are candidates, not a claim that the Cube pushes all of them.
+
+The map uses locally pushed outlines and position samples. Numbers are robot room IDs. A circle marks the robot and a square marks the dock. Gray indicates an older robot position. Drag after zooming and choose Fit to recenter. Open boundaries stay open. Position overlays require a matching floor ID. When outlines are unavailable, the view can still show recent positions. If the robot stays silent, leave it stationary and report the missing messages. No screenshot, saved cloud map, or movement is needed for the demo.

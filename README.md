@@ -2,6 +2,8 @@
 
 # Sweep
 
+**[Sweep Local dashboard](docs/SWEEP-LOCAL.md#sweep-local-dashboard)** · View read-only Bumper reports and room outlines on the same PC. Try `npm run local:demo` with sample data. Cube hardware compatibility remains unverified.
+
 Explore your Yeedi Cube floor plan, compare cleaning routes and check the robot’s reports. The private browser pilot supports optional controls and a separate map built from positions. The Windows controller offers more cleaning options.
 
 **[Hosted browser pilot](HOSTING.md)** · Sign in from a phone, tablet or computer without installing anything. The invited tester can save a session and the latest map in that browser. Live recovery on the Cube still needs verification.

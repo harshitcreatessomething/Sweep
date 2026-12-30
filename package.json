@@ -8,6 +8,8 @@
     "mqtt": "5.18.1"
   },
   "scripts": {
+    "local:dashboard": "node local-dashboard.cjs",
+    "local:demo": "node local-dashboard.cjs --demo",
     "local:check": "node local-check.cjs",
     "local:test": "node local-test.cjs",
     "inspect-robot": "node server.cjs --inspect-robot",
