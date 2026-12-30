@@ -3,6 +3,49 @@
 #routeView p,#checksView p{font-size:14px;margin:8px 0 14px}#reports h3{margin:22px 0 0;font-size:16px}#reports section>div{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;font-size:14px;padding:14px 0;border-bottom:1px solid #e9ebe8}#reports span{text-align:right;overflow-wrap:anywhere;color:#46534f}#status,#targets .room,#result{overflow-wrap:anywhere}#targets .room:after{display:none}#targets .room[aria-pressed=true] .swatch{color:white;background:#154b3b}#routeView select{width:100%;min-height:44px;font:inherit;font-size:16px;background:white;border:1px solid #ced6d2;border-radius:12px;padding:8px;margin:6px 0 10px}#compare{margin-top:14px;width:100%}#layer{font-size:13px;color:#154b3b;text-decoration:underline}#summary{padding:0 0 12px;border-radius:0;background:none;margin:0}#tabs{margin-top:0;margin-bottom:18px}#connection{font-variant-numeric:tabular-nums}#travel{pointer-events:none}#account{margin-top:clamp(10px,5vh,60px)}#account small{line-height:1.45}#account h1{letter-spacing:-1.6px}#account input{height:50px}#account button.primary{background:#154b3b}
 @media(max-width:760px){#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px}#summary p{margin:0}#status{font-size:14px}#summary p{font-size:12px}#layer{line-height:1.15;padding:0 5px;max-width:85px}#meta{max-width:39%}.tools{flex:none}#tabs{position:sticky;top:6px;z-index:2}#account{padding:20px}}
 #account .remember{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}#account .remember input{width:20px;height:20px;margin:0;accent-color:#154b3b}#backupStatus{font-size:13px;color:#425950;flex-basis:100%}
+body{background:#f1f3ef}
+.stage{background-image:radial-gradient(#23433412 .8px,transparent 1px);background-size:18px 18px}
+.stage h1{font-size:22px;letter-spacing:-.8px}
+#summary{display:block;padding:0}
+#status{font-size:17px;letter-spacing:-.45px}
+#connection,#backupStatus{font-size:12px;color:#64716a}
+#deck{display:grid;grid-template-columns:1fr 2.1fr 1fr;gap:10px;margin:15px 0 10px}
+#deck button{display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:12px;gap:2px;min-height:59px;border-radius:18px;color:#213f35;background:#eef2ef}
+#deck #go{background:#124c3a;color:white;font-size:17px;letter-spacing:-.35px;flex-direction:row;gap:8px}
+#go svg{fill:currentColor}
+#go[data-cmd=Pause] svg{stroke-width:4}
+#tabs{border-radius:0;background:white;border-bottom:1px solid #dde3df;margin:6px 0 18px;padding:0;gap:0;top:0}
+#tabs button{font-size:14px;min-height:46px;padding:0 3px;border-radius:0;color:#64716a}
+#tabs button[aria-pressed=true]{box-shadow:inset 0 -2.5px #16543f;color:#124c3a}
+#toolsPanel p,#feedback{font-size:14px;line-height:1.45;margin:6px 0 12px}
+#feedback:empty,#steerNote:empty{display:none}
+#feedback,#steerNote{color:#91350f}
+#surveyButton{width:100%;background:#e4f1eb;color:#154b3b}
+#preferences{margin-top:19px;border-top:1px solid #e4e8e5}
+#preferences summary{cursor:pointer;font-weight:600;padding:17px 0}
+.options{display:flex;align-items:center;gap:4px;margin:9px 0;font-size:14px}
+.options b{width:58px}
+.options button{flex:1;background:#f2f4f2;border-radius:10px;font-size:13px}
+#arm{display:flex;align-items:center;font-size:14px;gap:10px;margin:14px 0}
+#nearby{width:22px;height:22px;flex:none;margin:0;accent-color:#164b3a}
+#pad{margin:16px auto;display:grid;max-width:236px;grid-template-columns:repeat(3,1fr);gap:5px}
+#pad button{border-radius:22px;background:#e5efe9;min-height:70px;touch-action:manipulation;user-select:none}
+#pad button:first-child,#pad button:last-child{grid-column:2}
+#pad button:nth-child(2){grid-column:1}
+#pad button:nth-child(2) svg{transform:rotate(-90deg)}
+#pad button:nth-child(3){background:#ae371b;color:#fff}
+#pad button:nth-child(4) svg{transform:rotate(90deg)}
+#pad button:last-child svg{transform:rotate(180deg)}
+#pad button:active{transform:scale(.94)}
+@media(max-width:760px){
+.stage{height:46dvh;min-height:280px;padding:12px 16px}
+aside{border-radius:24px 24px 0 0;padding:18px 18px max(36px,env(safe-area-inset-bottom))}
+#summary{display:block}
+#total,#title,#meta{font-size:12px}
+#badge{font-size:12px}
+.stage:has(+aside #pad:not([hidden])){transition:height .2s}
+.stage:has(+aside #nearby:checked){height:30dvh;min-height:220px}
+}
 </style>
 <section id="account">
 <h1 id="welcome">Opening Sweep…</h1>
@@ -13,7 +56,7 @@
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 7 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<small>Sweep is independent of Yeedi. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. Remembering you saves an encrypted session cookie. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. Remembering you saves an encrypted session cookie. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -49,12 +92,14 @@ const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0
 let comparison=0,activeView=0
 function view(i){
+ if(i!==4)disarm()
+ if(i===0&&floor&&showTravel){showTravel=false;render();paint()}
+ cleanPane.hidden=i!==3;drivePane.hidden=i!==4
  activeView=i
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
 }
-tabs.forEach((b,i)=>b.onclick=()=>view(i))
 function names(id){
  const custom=floor?.previous?null:floor?.edits[id]?.names
  const reported=cover.rooms?.find(r=>r.id===id)?.name
@@ -160,14 +205,16 @@ travel.id='travel';travel.setAttribute('aria-label','Estimated area reached by t
 $('canvas').append(travel)
 let showTravel=false
 function paint(){
- const g=cover.learning
+ const g=cover.survey||cover.learning
  const visible=!!(g&&(!floor||showTravel)&&!selected)
  layer.hidden=!floor||!g||!!selected
- layer.textContent=visible?'Room map':'Travelled floor'
+ layer.textContent=visible?'Room map':cover.survey?'Sweep map':'Travelled floor'
  $('plan').style.display=visible?'none':''
  travel.style.display=visible?'block':'none'
  $('waiting').hidden=visible||!!floor
  if(!visible)return
+ $('total').textContent='Estimated area reached'
+ $('title').textContent=cover.survey?'Sweep map':'Travelled floor'
  const groups=[...(g.rooms||[]),{runs:g.loose||[]}]
  let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
  travel.replaceChildren()
@@ -178,7 +225,7 @@ function paint(){
    path+='M'+x+' '+(-y)+'h'+n+'v-1h-'+n+'Z'
   }
   const p=document.createElementNS(travel.namespaceURI,'path')
-  p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'#a5c5b8':color(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
+  p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'#246a53':color(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
  }
  if(b>a)travel.setAttribute('viewBox',[a-2,c-2,b-a+4,d-c+4].join(' '))
  travel.style.width=travel.style.height=100*zoom+'%'
@@ -194,13 +241,119 @@ function statusLine(state){
  return activity+' · '+state.battery+'% battery'+rooms
 }
 
+const panel=document.createElement('section')
+panel.id='remote'
+panel.hidden=true
+const glyph=d=>'<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="'+d+'"/></svg>'
+const play=glyph('M6 4L20 12 6 20Z'),pauseIcon=glyph('M8 5V19M16 5V19')
+panel.innerHTML=`<div id="deck">
+<button data-cmd="Dock">${glyph('M3 11L12 3 21 11V20H3ZM13 10L10 14H14L12 17')}Dock</button>
+<button id="go"></button>
+<button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
+</div><p id="feedback" role="status"></p>`
+summary.append(panel)
+$('checksView').append(summary.querySelector('#connection'),summary.querySelector('#backupStatus'))
+const cleanTab=document.createElement('button'),driveTab=document.createElement('button')
+cleanTab.textContent='Clean';driveTab.textContent='Drive'
+cleanTab.hidden=driveTab.hidden=true
+$('tabs').prepend(cleanTab);$('tabs').append(driveTab);tabs.push(cleanTab,driveTab)
+tabs.forEach((b,i)=>b.onclick=()=>view(i))
+const cleanPane=document.createElement('section'),drivePane=document.createElement('section')
+cleanPane.hidden=drivePane.hidden=true
+cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2><button class="link" id="saveDrawing" hidden>Save SVG</button></div>
+<p id="surveyText"></p><button id="surveyButton" class="secondary">Set up first run</button>
+<section id="guide" hidden>
+<p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
+<p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
+<div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
+<details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
+drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a stop. A delayed connection can leave the Cube moving.</p>
+<label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
+<div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Stop':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
+<p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
+toolsPanel.append(cleanPane,drivePane)
+for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet','Normal','Max'],['Water','Low','Mid','High'],['Passes','Once','Twice']]){
+ const row=document.createElement('div')
+ row.className='options'
+ row.innerHTML='<b>'+title+'</b>'+options.map(x=>'<button data-cmd="'+x+'">'+x+'</button>').join('')
+ $('preferences').append(row)
+}
+let controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
+function disarm(){clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+function buttons(){
+ const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
+ const go=$('go')
+ go.dataset.cmd=running?'Pause':paused?'Resume':'Start'
+ go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
+ go.disabled=!running&&(!controlTicket||busy||!idle&&!paused)
+ panel.querySelector('[data-cmd="Dock"]').disabled=!controlTicket||busy||remoteState?.dock!=='not charging'
+ for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=busy||!controlTicket||!idle
+ for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(!controlTicket||busy||!idle||remoteState?.dock!=='not charging'||!$('nearby').checked)
+}
+$('nearby').onchange=()=>{clearTimeout(armTimer);armTimer=setTimeout(disarm,30000);buttons()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){controlTicket=null;disarm()}})
+$('surveyButton').onclick=()=>{$('guide').hidden=false;$('surveyButton').hidden=true}
+$('dismiss').onclick=()=>{$('guide').hidden=true;$('surveyButton').hidden=false}
+$('saveDrawing').onclick=()=>{
+ const svg=document.createElementNS(travel.namespaceURI,'svg')
+ const runs=cover.survey?.loose
+ if(!runs?.length)return
+ const path=document.createElementNS(travel.namespaceURI,'path')
+ let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
+ path.setAttribute('d',runs.map(([x,y,n])=>{a=Math.min(a,x);b=Math.max(b,x+n);c=Math.min(c,-y-1);d=Math.max(d,-y);return 'M'+x+' '+(-y)+'h'+n+'v-1h-'+n+'Z'}).join(''))
+ path.setAttribute('fill','#21624e');svg.append(path)
+ svg.setAttribute('viewBox',[a-2,c-2,b-a+4,d-c+4].join(' '))
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
+ link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+function feedback(text){$('feedback').textContent=$('steerNote').textContent=text}
+function updateRemote(result){
+ const first=panel.hidden
+ controlTicket=result.ticket;remoteState=result.state
+ panel.hidden=cleanTab.hidden=driveTab.hidden=!controlTicket
+ if(!controlTicket){if(activeView>=3)view(0);return}
+ if(first)view(3)
+ if(activeView===4&&result.state?.clean!=='idle')disarm()
+ if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
+ $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':'Map your home'
+ $('surveyText').textContent=cover.waiting?'No fresh track yet. Check that the Cube is cleaning.':cover.survey?'About '+cover.survey.area+' m² reached. Gaps are unobserved floor. Future cleans add detail.':'Build a separate map from the path your Cube travels during a whole-home clean.'
+ $('saveDrawing').hidden=!cover.survey
+ $('surveyButton').textContent=cover.survey?'Remap home':'Set up first run'
+ if(expect){
+  if(result.at>expect.at&&expect.states.includes(result.state?.clean)){feedback(statusLine(result.state));expect=null}
+  else if(Date.now()-expect.time>25000){feedback('Could not verify the change. Check the Cube.');expect=null}
+ }
+ buttons()
+}
+async function operate(e){
+ const button=e.target.closest('[data-cmd]')
+ if(!button||button.disabled||panel.hidden)return
+ const action=button.dataset.cmd==='Stop'&&activeView===4&&$('nearby').checked?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
+ const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
+ busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
+ try{
+  const response=await api(request)
+  if(id!==serial)return
+  if(!response.ack)throw Error('No confirmation. Check the Cube.')
+  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],Dock:['goCharging','goCharge']}[action]
+  if(states)expect={states,at:response.at,time:Date.now()}
+  feedback(states?'Sent. Checking robot status…':drivePane.contains(button)?'Stop acknowledged. Check the Cube.':action+' acknowledged.')
+  if(survey){$('dismiss').click();preferMap=true}
+ }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.')}
+ finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
+}
+for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
+
 $('overview').prepend(summary)
-$('badge').textContent='Read only'
+$('badge').textContent='Cube'
 function promptUser(){
+ serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
+ panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
  account.hidden=login.hidden=false
  $('welcome').textContent='Connect your Cube'
- $('badge').textContent='Read only'
+ $('badge').textContent='Cube'
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
  cacheKey=backupVersion=undefined;$('backupStatus').textContent=''
@@ -242,10 +395,11 @@ async function sync(){
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
-  $('badge').textContent=selected&&!result.same?'Map changed':'Read only'
+  $('badge').textContent=selected&&!result.same?'Map changed':result.ticket?'Cube':'Read only'
+  updateRemote(result)
   $('status').textContent=statusLine(result.state)
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 async function boot(q={op:'session'}){
  $('error').textContent=''

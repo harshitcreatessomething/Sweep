@@ -15,6 +15,9 @@ const fail=message=>{throw Object.assign(new Error(),{userMessage:message})}
 // One round trip. Returns the whole cloud envelope, so a caller can tell "no answer" from an error.
 async function exchange(bot,name,data={},signal){
  if(inspectOnly&&!name.startsWith('get'))fail('Read-only session. Robot commands are disabled.')
+ return transport(bot,name,data,signal)
+}
+async function transport(bot,name,data,signal){
  const session=bot.ecovacs, command=new Cmd(name,structuredClone(data))
  const params=Cmd.getRequestObject(session,command)
  const url=Cmd.getRequestUrl(session,command,params)
@@ -24,7 +27,10 @@ async function exchange(bot,name,data={},signal){
  return r.json()
 }
 async function request(bot,name,data={},signal){
- const msg=await exchange(bot,name,data,signal),body=msg.resp?.body
+ return reply(await exchange(bot,name,data,signal))
+}
+function reply(msg){
+ const body=msg.resp?.body
  // The cloud says "ok" with no response when the robot does not know a request.
  if((msg.ret==='ok'||msg.result==='ok')&&msg.resp==null||body?.code===20003)throw Object.assign(new Error(),{userMessage:'The robot gave no answer to that request. It may not support it.',absent:true})
  if((msg.result!=='ok'&&msg.ret!=='ok')||body?.code!==0)fail('No acknowledgement. Check robot status. Code '+(Number(msg.errno||body?.code)||'unknown'))
@@ -496,7 +502,20 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   lastCheck={at:Date.now(),built:map.value?.state==='built'&&Number(map.value?.progress)===100,localized:location.value?.state==='ok'}
   return {...state,monitor:lastCheck}
  }
- return {handle,secret,monitor,disconnect,...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ // Separate capability for the invited hosted operator. Inspect RPC stays read-only.
+ async function prepareSurvey(){
+  if(!hosted?.remote||!verified||!bot||!coverage)fail('Wait for the Cube to connect.')
+  if(currentMid)return
+  const limit=AbortSignal.timeout(3000)
+  const floor=await planner.activeMap((name,data)=>request(bot,name,data,limit))
+  setFloor(String(floor.mid))
+ }
+ async function remote(action){
+  if(!hosted?.remote||!verified||!bot)fail('Select your Cube first.')
+  const [name,data]=require('./remote.cjs').wire(action,actions)
+  return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
+ }
+ return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

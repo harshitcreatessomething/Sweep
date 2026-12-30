@@ -6,7 +6,7 @@ This is an operator test build for a single server. Once hosted, customers open 
 
 A dedicated web endpoint supports login, optional verification, Cube selection, reported cleaning state, charging status, battery, map collection, and editing the Sweep copy. The browser uses a secure session cookie for up to seven days. Logging out ends that browser session. Server restart or upstream expiry can require another login. The last session ending stops collection. A running session can receive updates with every device asleep. Actual delivery depends on the broker, account and firmware.
 
-The map uses room outlines supplied by the Cube. Tap a closed room, choose a divider direction, drag the dot and save. Estimates use millimetre coordinates, so overlapping or incomplete observations can skew the total. Undo and redo are scoped to the current view. A new map revision clears the history. Dividers are annotations and cannot independently target the vacuum. The hosted service provides no robot actions or firmware writes.
+The map uses room outlines supplied by the Cube. Tap a closed room, choose a divider direction, drag the dot and save. Estimates use millimetre coordinates, so overlapping or incomplete observations can skew the total. Undo and redo are scoped to the current view. A new map revision clears the history. Dividers are annotations and cannot independently target the vacuum. The default service is read-only. Firmware and saved Yeedi maps are never written.
 
 ## Operator setup after review
 
@@ -33,11 +33,17 @@ For offline review use Node 24 in the repository with npm ci --ignore-scripts an
 
 Use the codex/render-pilot branch with render.yaml. One free Docker service, no paid disk or database, and no automatic code deploys. Set SWEEP_TEST_EMAIL to the one invited account email. Set SWEEP_CA_BASE64 to the single-line Base64 encoding of the verified public Yeedi app CA PEM file. Set SWEEP_KEY once to 64 random lowercase hexadecimal characters. Keep all three values in Render. No Yeedi password belongs in provider settings. Only the matching account may attempt authentication. The page itself is public.
 
-The edge listens on Render's assigned port and forwards only the login/editor page and its narrow read-only API. The controller uses loopback. /health indicates process availability only. Verify the selected plan is free and that the workspace has free hours and no automatic overage charges before creating anything. A restart or idle spin-down clears server files. Sign in once with Stay signed in checked. The same browser can resume with a valid cookie and Yeedi session. Leave Safari visible during an observation. Do not rely on this pilot to capture unattended cleanings.
+The edge listens on Render's assigned port and forwards only the login/editor page and its session-bound API. The controller uses loopback. /health indicates process availability only. Verify the selected plan is free and that the workspace has free hours and no automatic overage charges before creating anything. A restart or idle spin-down clears server files. Sign in once with Stay signed in checked. The same browser can resume with a valid cookie and Yeedi session. Leave Safari visible during an observation. Do not rely on this pilot to capture unattended cleanings.
 
 Run npm ci --ignore-scripts and npm test on Node 24. The mock test in render-test.cjs checks the proxy, origin, cookie, tester restriction and blocked movement without contacting Yeedi. After deployment, check /health, open the HTTPS root in Safari and verify account, battery and receiver status. Do not start a cleaning run or expose any logs or map data.
 
-### Read-only phone pilot
+### Private phone pilot
+
+Only the invited Render tester can use the optional remote. Set SWEEP_REMOTE_ENABLED to 1 to enable it. Remove the variable and redeploy to disable it. The inspect controller and MQTT receiver stay read-only. The remote is a separate path for real commands, including for remembered sessions on either hostname. Keep it disabled on shared devices. Stop and Pause interrupt pending checks. Acknowledgement does not prove motion or safe stopping. Never retry a missed command before checking the robot.
+
+Under **Clean**, choose **Set up first run** and review the preparation steps. **Start mapping clean** starts a real auto clean. Keep the browser open and awake. The new Sweep map starts with fresh positions, then grows over later cleans. Use **Save SVG** for an unencrypted drawing you can view offline. Keep it private. Remapping replaces the position drawing once new points arrive. Rooms and dividers stay on the separate room map. The Cube still uses its own navigation. Sweep needs cloud access, a floor ID and valid positions. It cannot force a visit to every space.
+
+**Drive** is experimental. Supervise next to the idle robot on a level floor clear of hazards. Each directional tap schedules a separate stop request after 350 ms on the server. Delivery, order, stopping distance and model support are unverified. Be ready to stop the Cube physically. The direction pad locks after 30 seconds or when leaving the tab.
 
 Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.
 

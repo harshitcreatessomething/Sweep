@@ -1,5 +1,5 @@
 'use strict'
-// The cloud edge exposes the read-only routes only. The controller stays on loopback.
+// Read-only by default. The single tester can opt into a separate remote. The controller stays on loopback.
 const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
@@ -52,7 +52,7 @@ if(require.main===module){
  const {host,port,dir,ca,email}=setup(process.env)
  process.env.SWEEP_MQTT_CA=ca
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
- const app=create({origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email})
+ const app=create({origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
   edge.listen(port,'0.0.0.0')
