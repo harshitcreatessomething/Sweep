@@ -4,6 +4,13 @@ const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
 const {create}=require('./hosted.cjs')
+function customHost(value){
+ if(value==null||value==='')return null
+ if(typeof value!=='string'||value.length>253||!value.includes('.')||
+    value.split('.').some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))||
+    !/\.[a-z]{2,63}$/.test(value)||new URL('https://'+value).hostname!==value)throw Error('Invalid SWEEP_CUSTOM_HOST')
+ return value
+}
 function setup(env){
  const host=env.RENDER_EXTERNAL_HOSTNAME,port=Number(env.PORT||10000)
  const email=env.SWEEP_TEST_EMAIL?.trim().toLowerCase()
@@ -17,16 +24,20 @@ function setup(env){
  }catch{fs.rmSync(dir,{recursive:true,force:true});throw Error('Verified Yeedi CA required')}
  return {host,port,dir,ca,email}
 }
-function proxy(host,target){
+function proxy(host,target,alias){
+ const extra=customHost(alias)
  return http.createServer((req,res)=>{
   const fail=status=>{if(!res.headersSent)res.writeHead(status);res.end()}
   if(req.url==='/health'&&req.method==='GET')return res.end('ok')
-  if(req.headers.host!==host||req.headers['x-forwarded-proto']!=='https')return fail(403)
+  const incoming=req.headers.host
+  if(!incoming||(incoming!==host&&incoming!==extra)||req.headers['x-forwarded-proto']!=='https')return fail(403)
   const post=req.method==='POST'&&req.url==='/floor'
   if(!post&&!(req.method==='GET'&&req.url==='/'))return fail(404)
-  if(post&&(req.headers.origin!=='https://'+host||req.headers['content-type']!=='application/json'))return fail(403)
+  if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
-  for(const name of ['cookie','origin','content-type'])if(req.headers[name])headers[name]=req.headers[name]
+  // Keep one canonical internal origin after checking the external host and exact origin.
+  if(post)headers.origin='https://'+host
+  for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{
    res.writeHead(r.statusCode,r.headers);r.pipe(res)
   })
@@ -43,7 +54,7 @@ if(require.main===module){
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
  const app=create({origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email})
  app.listen(0,'127.0.0.1',()=>{
-  const edge=proxy(host,app.address().port)
+  const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
   edge.listen(port,'0.0.0.0')
   process.once('SIGTERM',()=>edge.close(()=>app.close(()=>fs.rmSync(dir,{recursive:true,force:true}))))
  })

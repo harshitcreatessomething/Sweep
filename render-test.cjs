@@ -15,7 +15,9 @@ test('only HTTPS, one test account and read-only endpoints through edge',async t
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'render-test-'))
  const app=create({origin,key:Buffer.alloc(32,1),dir,testEmail:'one@example.com',listen:()=>({snapshot:()=>({}),close(){}})})
  await listen(app)
- const edge=proxy(host,app.address().port)
+ const alias='floor.example.org'
+ for(const bad of ['*.example.org','example.org:80','https://example.org','example.org/path','a..org'])assert.throws(()=>proxy(host,app.address().port,bad),/CUSTOM_HOST/)
+ const edge=proxy(host,app.address().port,alias)
  await listen(edge)
  t.after(()=>{edge.close();app.close();fs.rmSync(dir,{force:true,recursive:true})})
  const call=(url,q,extra={})=>new Promise((resolve,reject)=>{
@@ -28,12 +30,18 @@ test('only HTTPS, one test account and read-only endpoints through edge',async t
  assert.match((await call('/')).body,/Private test/)
  assert.equal((await call('/',null,{'x-forwarded-proto':'http'})).code,403)
  assert.equal((await call('/api',{op:'act'})).code,404)
+ const custom={host:alias,origin:'https://'+alias}
+ assert.match((await call('/',null,custom)).body,/Private test/)
+ assert.equal((await call('/floor',{op:'session'},custom)).code,200)
+ assert.equal((await call('/floor',{op:'session'},{host:alias})).code,403)
+ assert.equal((await call('/floor',{op:'session'},{origin:custom.origin})).code,403)
+ assert.equal((await call('/',null,{host:'other.example.org'})).code,403)
  const q={op:'login',email:'one@example.com',country:'ca',password:'synthetic'}
  assert.equal((await call('/floor',q,{origin:'https://wrong.example'})).code,403)
  assert.equal((await call('/floor',{...q,email:'other@example.com'})).code,400)
- const login=await call('/floor',q)
+ const login=await call('/floor',q,custom)
  assert.equal(login.code,200);assert.match(login.cookie,/Secure; HttpOnly/)
- const headers={cookie:login.cookie.split(';')[0]},binding=JSON.parse(login.body).binding
+ const headers={...custom,cookie:login.cookie.split(';')[0]},binding=JSON.parse(login.body).binding
  assert.equal((await call('/floor',{op:'select',index:0,binding},headers)).code,200)
  assert.equal((await call('/floor',{op:'act',action:'Start',binding},headers)).code,400)
  assert.deepEqual(cloud.writes(),[])
