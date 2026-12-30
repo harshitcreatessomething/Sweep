@@ -50,3 +50,21 @@ test('learn only during cleaning, ignore stale floors and close the tracker on l
  assert.equal(c.snapshot().learning,null)
  c.close();const end=reads;await pause(12);assert.equal(reads,end)
 })
+test('a new Sweep map uses only fresh positions, with no room data, and survives restore',async()=>{
+ let t=1,x=0,saved
+ const c=coverage(async n=>{
+  if(n==='getPos_V2')return {mid:'7',deebotPos:{x:x+=50,y:50}}
+  if(n==='getCleanInfo_V2')return {state:'clean'}
+  throw Error()
+ },{write:(_,g)=>saved=g},{every:1,flushMs:2,now:()=>++t,wait:()=>pause(1)})
+ c.activate('7','clean');await pause(45);c.state('idle');await pause(10)
+ assert.ok(c.snapshot().learning.area>0)
+ x=5000;c.beginSurvey(t);c.state('clean');await pause(45);c.state('idle');await pause(10)
+ const m=c.snapshot()
+ assert.ok(m.survey.area>0&&m.survey.area<m.learning.area)
+ assert.ok(m.survey.loose.every(([x])=>x>45))
+ const other=coverage(async()=>{throw Error()},{write(){}})
+ other.activate('7','idle');assert.ok(other.reconcile('7',saved))
+ assert.deepEqual(other.snapshot().survey,m.survey)
+ c.close();other.close()
+})

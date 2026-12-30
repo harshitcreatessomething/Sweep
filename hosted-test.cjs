@@ -57,6 +57,7 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  assert.equal((await C(read)).floor.edits['1'].names[0],'Dining')
  assert.deepEqual((await B(read)).floor.edits,{})
  await A({op:'act',action:'Start'},400)
+ await A({op:'control',action:'Stop'},403)
  await A({op:'logout'});await A(read,401);await C(read)
  time+=604801000;await C(read,401)
  await login(A,'one@example.com')

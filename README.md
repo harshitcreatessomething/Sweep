@@ -2,7 +2,7 @@
 
 # Sweep
 
-Explore your Yeedi Cube floor plan, compare cleaning routes and check the robot’s reports. Choose the browser pilot for read-only access or the Windows controller for live commands.
+Explore your Yeedi Cube floor plan, compare cleaning routes and check the robot’s reports. The private browser pilot supports optional controls and a separate map built from positions. The Windows controller offers more cleaning options.
 
 **[Hosted browser pilot](HOSTING.md)** · Sign in from a phone, tablet or computer without installing anything. The invited tester can save a session and the latest map in that browser. Live recovery on the Cube still needs verification.
 

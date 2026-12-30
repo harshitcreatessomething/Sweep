@@ -5,8 +5,10 @@ const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,enableRemote=false}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
+ const remote=enableRemote===true&&!!testEmail
+ const {control,interrupt}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
  const sessions=new Map(),active=new Map(),attempts=new Map()
@@ -14,7 +16,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  function start(country,saved){
   let mapStore
-  const hosted={track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
+  const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    const source=privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
@@ -135,6 +137,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(!s||q.binding!==s.binding)return send(401)
+   if(q.op==='control'){
+    const r=s.robot
+    if(!remote||!r||s.verify||!r.users.has(s))return send(403)
+    if(!interrupt(q.action)){
+     const ticket=s.tickets?.get(q.ticket)
+     if(!ticket||ticket.until<now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
+     s.tickets.clear()
+     if(!limit(hash('controls',r.id),160))return send(429)
+    }
+    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed,now)
+    return send(200,{...result,at:now()})
+   }
    if(q.op!=='read'){
     if(s.lock)return send(409)
     locked=s.lock=true
@@ -155,7 +169,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     let robot=active.get(id)
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
-     if(!robot.state&&!robot.busy){
+     if(!robot.state&&!robot.busy&&!robot.pending){
       robot.client.disconnect();robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
@@ -181,6 +195,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
     const info={backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    if(remote){
+     s.tickets??=new Map()
+     for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
+     if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
+     info.ticket=crypto.randomUUID()
+     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch})
+    }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
    if(q.op==='diagnostics'){
