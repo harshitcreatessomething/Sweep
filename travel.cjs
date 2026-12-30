@@ -59,6 +59,20 @@ function coverage(read,store,clock={}){
    state(s);void refresh()
   },
   state,
+  reconcile(id,other){
+   if(!other?.last)return true
+   if(closed||id!==mid||other.cell!==100)return false
+   const newer=grid&&grid.last>=other.last?grid:other
+   const cells={...newer.cells}
+   for(const [key,value] of Object.entries((newer===grid?other:grid)?.cells||{})){
+    if(!cells[key]||cells[key][0]<value[0])cells[key]=[value[0],0]
+   }
+   if(Object.keys(cells).length>40000)return false
+   const combined={...newer,cells}
+   try{store.write('track:'+mid,combined)}catch{return false}
+   grid=combined;recalc()
+   return true
+  },
   snapshot(since){
    if(since===revision)return {revision}
    return {revision,graph,floorVersion,learning:projection,rooms:catalog.map(({id,name})=>({id,name}))}

@@ -31,9 +31,9 @@ test('authenticated backups keep edits and tracks isolated by robot, key, floor 
  for(const bad of [a.cache('different',fresh(),b.value),envelopes(key,'elsewhere').cache('robot',fresh(),b.value),envelopes(Buffer.alloc(32),origin).cache('robot',fresh(),b.value),a.cache('robot',fresh(),'xx'+b.value)])assert.equal(bad.read('1'),null)
 })
 test('restart on empty disk restores login and map without password or new outlines',async t=>{
- let time=1000,cookie='',binding,server,first=true
+ let time=1000,cookie='',binding,server,edge,first=true,host='pilot.example'
  const dirs=[]
- function stop(){return new Promise(ok=>server.close(ok))}
+ function stop(){return new Promise(ok=>edge.close(()=>server.close(ok)))}
  async function launch(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-sleep-'));dirs.push(dir)
   server=create({origin,dir,key,now:()=>time,testEmail:'test@example.com',listen(session,active,options){
@@ -42,11 +42,13 @@ test('restart on empty disk restores login and map without password or new outli
    return {snapshot:()=>({}),close(){}}
   }})
   await new Promise(done=>server.listen(0,'127.0.0.1',done))
+  edge=require('./render-edge.cjs').proxy('pilot.example',server.address().port,'second.example')
+  await new Promise(done=>edge.listen(0,'127.0.0.1',done))
  }
  t.after(async()=>{if(server.listening)await stop();for(const dir of dirs)fs.rmSync(dir,{recursive:true,force:true})})
  cloud.data.getMapInfo_V2={mid:'1',using:1}
  const call=q=>new Promise((resolve,reject)=>{
-  const req=http.request({host:'127.0.0.1',port:server.address().port,path:'/floor',method:'POST',headers:{host:'pilot.example',origin,cookie,'x-forwarded-proto':'https','content-type':'application/json'}},res=>{
+  const req=http.request({host:'127.0.0.1',port:edge.address().port,path:'/floor',method:'POST',headers:{host,origin:'https://'+host,cookie,'x-forwarded-proto':'https','content-type':'application/json'}},res=>{
    let raw='';res.on('data',b=>raw+=b);res.on('end',()=>{
     const data=JSON.parse(raw)
     if(res.headers['set-cookie'])cookie=res.headers['set-cookie'][0].split(';')[0]
@@ -67,7 +69,32 @@ test('restart on empty disk restores login and map without password or new outli
  const read=await call({op:'read'})
  const edit=await call({op:'edit',revision:read.floor.revision,room:'1',names:['Office']})
  assert.ok(edit.backup.value)
+ await stop();await launch()
+ // The new hostname has no cookie or backup and connects first.
+ host='second.example';cookie='';binding=undefined
+ await call({...login,remember:false})
+ await call({op:'select',index:0})
+ const freshSession={cookie,binding}
+ assert.deepEqual((await call({op:'read'})).floor.edits,{})
+ host='pilot.example';cookie=original;binding=undefined
+ await call({op:'session'})
+ await call({op:'select',index:0,backup:edit.backup.value})
+ const merged=await call({op:'read'})
+ assert.equal(merged.floor.edits['1']?.names[0],'Office')
+ host='second.example';cookie=freshSession.cookie;binding=freshSession.binding
+ assert.equal((await call({op:'read'})).floor.edits['1']?.names[0],'Office')
+ await call({op:'restoreMap',backup:'damaged'})
+ const protectedRead=await call({op:'read'})
+ assert.deepEqual(protectedRead.backup,{held:true})
+ assert.equal(protectedRead.floor.edits['1'].names[0],'Office')
+ await call({op:'restoreMap',backup:merged.backup.value})
+ assert.ok((await call({op:'read'})).backup.value)
+ const cleared=await call({op:'edit',revision:merged.floor.revision,room:'1',reset:true})
+ assert.deepEqual(cleared.floor.edits,{})
+ await call({op:'restoreMap',backup:edit.backup.value})
+ assert.deepEqual((await call({op:'read'})).floor.edits,{})
  await stop();first=false;await launch()
+ host='pilot.example';cookie=original;binding=undefined;resumed=0
  const result=await call({op:'session'})
  assert.equal(resumed,1);assert.equal(result.devices[0].cacheId,auth.devices[0].cacheId)
  await call({op:'select',index:0,backup:edit.backup.value})
@@ -86,4 +113,46 @@ test('restart on empty disk restores login and map without password or new outli
  await stop();await launch()
  assert.equal((await call({op:'session'})).login,true)
  assert.deepEqual(cloud.writes(),[])
+})
+test('merge legacy names and split rooms, keep independent edits and reject incompatible geometry',()=>{
+ const {book}=require('./floor-book.cjs')
+ const floor=book({read:()=>null,write(){}})
+ const line=(room,x)=>({room,closed:true,points:[[x,0],[x+2000,0],[x+2000,2000],[x,2000],[x,0]]})
+ floor.observe({mid:'5',at:101,lines:[line('1',0),line('2',2000)]})
+ floor.edit({revision:floor.snapshot().revision,room:'2',names:['Study']})
+ const old={rooms:[line('1',0),line('3',4000)],walls:[],runs:3,at:99,edits:{'1':{axis:'x',percent:50,names:['West','East']},'3':{names:['Hall']}}}
+ assert.equal(floor.reconcile(old),true)
+ const combined=floor.snapshot()
+ assert.equal(combined.rooms.length,3)
+ assert.equal(combined.runs,3)
+ assert.equal(combined.at,101)
+ assert.deepEqual(combined.edits['1'],old.edits['1'])
+ assert.deepEqual(combined.edits['2'].names,['Study'])
+ assert.equal(floor.reconcile(old),true)
+ assert.equal(floor.snapshot().revision,combined.revision)
+ const conflicting=structuredClone(old)
+ conflicting.edits['3'].names=['Kitchen']
+ assert.equal(floor.reconcile(conflicting),false)
+ assert.deepEqual(floor.snapshot(),combined)
+ const moved=structuredClone(old)
+ moved.rooms[0]=line('1',9000);moved.editTimes={'1':20}
+ assert.equal(floor.reconcile(moved),false)
+ assert.deepEqual(floor.snapshot(),combined)
+ floor.edit({revision:combined.revision,room:'1',names:['Kitchen']})
+ assert.equal(floor.reconcile(old),true)
+ assert.deepEqual(floor.snapshot().edits['1'].names,['Kitchen'])
+})
+test('travel history from a second browser adds cells without double counting or crossing floors',()=>{
+ const {coverage}=require('./travel.cjs')
+ const saved={cell:100,cells:{'1,1':[2,1],'1,2':[1,1]},last:25,drive:1}
+ const t=coverage(async()=>{throw Error()},{read:()=>structuredClone(saved),write:(id,g)=>{assert.equal(id,'track:5');Object.assign(saved,g)}})
+ t.activate('5','idle')
+ const other={cell:100,cells:{'1,1':[1,1],'1,3':[1,1]},last:20,drive:1}
+ assert.equal(t.reconcile('4',other),false)
+ assert.equal(t.reconcile('5',other),true)
+ assert.equal(t.reconcile('5',other),true)
+ assert.equal(Object.keys(saved.cells).length,3)
+ assert.equal(saved.cells['1,1'][0],2)
+ assert.equal(saved.last,25)
+ t.close()
 })

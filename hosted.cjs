@@ -13,16 +13,32 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  function start(country,saved){
-  let mapStore,backup
+  let mapStore
   const hosted={track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    const source=privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
-   mapStore=boxes.cache(alias,source,backup)
-   backup=null
+   mapStore=boxes.cache(alias,source)
    return book(mapStore)
   }}
-  return {client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),prepare:value=>{backup=value},archive:since=>mapStore?.export(since),preview:()=>mapStore?.preview()}
+  return {client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
+ }
+ // Each browser brings its own authenticated backup, even when another
+ // connection already owns the receiver. Only the shared live book may merge it.
+ function offer(s,value){
+  const r=s.robot
+  const alias=hash('map',s.country,r.client.identity(),r.client.device())
+  s.pending=boxes.unpack(alias,value)
+  s.hold=!s.pending
+ }
+ function settle(s){
+  const old=s.pending,r=s.robot
+  if(!old)return !s.hold
+  const book=r.client.floor()
+  if(!book?.active()||old.mid!==book.active())return false
+  if(!book.reconcile(old.floor)||!r.client.coverage()?.reconcile(old.mid,old.grid))return false
+  s.pending=null
+  return true
  }
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
@@ -133,7 +149,6 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
    if(s.verify)return send(403)
    if(q.op==='select'&&!s.robot){
     if(!s.devices.some(d=>d.index===q.index&&d.allowed))return send(400)
-    if(typeof q.backup==='string'&&q.backup.length<=1900000)s.prepare(q.backup)
     const state=await s.client.handle({op:'select',index:q.index})
     if(s.closed){s.client.disconnect();return send(401)}
     const id=hash('live',s.country,s.client.identity(),s.client.device())
@@ -141,23 +156,31 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
      if(!robot.state&&!robot.busy){
-      robot.client.disconnect();robot.client=s.client;robot.archive=s.archive;robot.preview=s.preview;robot.state=state;robot.at=now()
+      robot.client.disconnect();robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
-     robot={id,archive:s.archive,preview:s.preview,users:new Set(),client:s.client,state,at:now()}
+     robot={id,archive:s.archive,users:new Set(),client:s.client,state,at:now()}
      active.set(id,robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
+    if(q.backup)offer(s,q.backup)
     return send(200,{selected:true,cacheId:s.cacheId,resumable:s.resumable})
    }
    const r=s.robot
    if(!r)return send(409)
+   if(q.op==='restoreMap'){
+    if(!limit(hash('restoreMap',s.token),40))return send(429)
+    offer(s,q.backup)
+    return send(200,{accepted:!!s.pending})
+   }
    if(q.op==='read'){
     const feed=await r.client.handle({op:'mapFeed',since:-1})
-    const floor=r.client.floor()?.snapshot()||r.preview()
-    const info={backup:r.archive(q.backupVersion),state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const ready=settle(s)
+    const cached=s.pending?.floor
+    const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
+    const info={backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
    if(q.op==='diagnostics'){
@@ -170,6 +193,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
+    if(!settle(s))return send(400,{error:'Saved map differs. This browser copy is protected.'})
     try{return send(200,{floor:r.client.floor().edit(q),backup:r.archive()})}catch{return send(409)}
    }
    return send(400)

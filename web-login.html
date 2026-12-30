@@ -26,6 +26,7 @@ function readBackup(id){
 }
 function saveBackup(packet){
  if(!packet||!cacheKey)return
+ if(packet.held){$('backupStatus').textContent='Saved map protected · Waiting for a matching floor';return}
  try{
   if(!packet.value)throw Error()
   localStorage.setItem(cacheKey,packet.value)
@@ -257,6 +258,8 @@ async function boot(q={op:'session'}){
   verification.hidden=true
   if(result.selected){
    cacheKey=backupKey(result.cacheId)
+   const prior=readBackup(result.cacheId)
+   if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
    $('backupStatus').textContent=readBackup(result.cacheId)?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''
    account.hidden=true;main.hidden=out.hidden=false;render();await sync();return}
