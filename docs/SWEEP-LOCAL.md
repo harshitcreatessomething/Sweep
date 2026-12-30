@@ -2,6 +2,8 @@
 
 The black Cube is a **candidate**. There is no verified offline connection for this hardware in Sweep. A catalog match, accepted subscription or cached map alone cannot establish compatibility.
 
+The latest results are in [LOCAL-VALIDATION.md](LOCAL-VALIDATION.md).
+
 ## Findings from source
 
 | Bumper snapshot | Product data | Evidence |
