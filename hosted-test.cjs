@@ -36,7 +36,22 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
   assert.equal(result.devices.length,1)
   await client({op:'select',index:0})
  }
- await login(A,'one@example.com');await login(B,'two@example.com');await login(C,'one@example.com')
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ await login(A,'one@example.com')
+ const current=(await A(read)).coverage
+ assert.equal(current.rooms.length,2)
+ assert.equal((await A({op:'route',ids:['1'],base:'0',revision:current.revision})).after,2)
+ await A({op:'route',ids:['99'],base:'0',revision:current.revision},400)
+ await A({op:'diagnostics',batch:99},400)
+ const reports=[]
+ for(let batch=0;batch<12;batch++){
+  const result=await A({op:'diagnostics',batch})
+  assert.equal(result.total,23)
+  reports.push(...result.rows)
+ }
+ assert.equal(new Set(reports.map(row=>row.key)).size,23)
+ await login(B,'two@example.com');await login(C,'one@example.com')
  const edit={op:'edit',room:'1',revision:(await A(read)).floor.revision,names:['Dining']}
  await A({...edit,binding:'stale'},401);await A(edit);await C(edit,409)
  assert.equal((await C(read)).floor.edits['1'].names[0],'Dining')
@@ -54,6 +69,15 @@ test('hosted UI includes sign-in and editor without desktop pairing',()=>{
  assert.doesNotMatch(html,/Pairing code|sessionStorage|X-Sweep-Map|localhost|127\.0\.0\.1/)
  assert.match(html,/onpointermove/)
  assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]))
+ const describe=new Function('return '+html.slice(html.indexOf('function describe(row)'),html.indexOf('function reportSection')))()
+ const report=(key,values)=>describe({key,values,status:'reported'})
+ assert.equal(report('Battery',{value:84,isLow:'0'}),'84%')
+ assert.equal(report('Charging',{reading:'charging'}),'charging')
+ assert.equal(report('Consumables',{Filter:5}),'Filter 5% left · Check soon')
+ assert.equal(report('Faults',{code:[]}),'None reported')
+ assert.equal(describe({status:'unavailable'}),'No reply')
+ assert.equal(report('Carpet',{enable:0}),'enable Off')
+ assert.match(html,/paint\(\);view\(activeView\)/)
  const demo=require('./studio.cjs').page(true)
  assert.doesNotMatch(demo,/fetch\(|password|Sign in to Yeedi/)
 })

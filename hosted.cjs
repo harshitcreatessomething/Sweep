@@ -67,10 +67,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     if(sessions.size>=100||!limit('all',120)||!limit(hash('ip',req.headers['x-real-ip']),20)||!limit(hash('user',q.email.toLowerCase()),5))return send(429)
     if(testEmail&&q.email.toLowerCase()!==testEmail)return send(400,{error:'Check your test account, region and password.'})
     const country=q.country
-    const hosted={deviceId:crypto.randomBytes(16).toString('hex'),open(uid,did){
+    let mapStore
+    const hosted={track:()=>mapStore,deviceId:crypto.randomBytes(16).toString('hex'),open(uid,did){
      if(!uid||!did)throw Error()
      const alias=hash('map',country,uid,did)
-     return book(privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex')))
+     mapStore=privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
+     return book(mapStore)
     }}
     const client=controller({},undefined,true,listen,hosted)
     const result=await client.handle({op:'login',country,email:q.email,password:q.password})
@@ -80,8 +82,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
     return send(200,{...result,binding:s.binding})
    }
    if(!s||q.binding!==s.binding)return send(401)
-   if(s.lock)return send(409)
-   locked=s.lock=true
+   if(q.op!=='read'){
+    if(s.lock)return send(409)
+    locked=s.lock=true
+   }
    if(q.op==='verify'&&s.verify){
     if(typeof q.code!=='string'||!/^\d{4,10}$/.test(q.code)||!limit(hash('otp',token),5))return send(429)
     const result=await s.client.handle({op:'verify',code:q.code})
@@ -115,8 +119,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null}){
    if(q.op==='read'){
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     const floor=r.client.floor()?.snapshot()
-    const info={state:r.state,at:r.at,receiver:feed.status}
+    const info={state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
+   }
+   if(q.op==='diagnostics'){
+    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=12)return send(400)
+    if(!limit(hash('checks',r.id),36))return send(429)
+    return send(200,await r.client.handle({op:'sensors',batch:q.batch}))
+   }
+   if(q.op==='route'){
+    if(!limit(hash('plans',r.id),45))return send(429)
+    try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
     try{return send(200,{floor:r.client.floor().edit(q)})}catch{return send(409)}

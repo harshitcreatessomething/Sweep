@@ -36,3 +36,13 @@ Use the codex/render-pilot branch with render.yaml. One free Docker service, no 
 The edge listens on Render's assigned port and forwards only the login/editor page and its narrow read-only API. The controller uses loopback. /health indicates process availability only. Verify the selected plan is free and that the workspace has free hours and no automatic overage charges before creating anything. A restart or idle spin-down ends sessions and can erase all test data. Leave Safari visible during an observation. Do not rely on this pilot to capture unattended cleanings.
 
 Run npm ci --ignore-scripts and npm test on Node 24. The mock test in render-test.cjs checks the proxy, origin, cookie, tester restriction and blocked movement without contacting Yeedi. After deployment, check /health, open the HTTPS root in Safari and verify account, battery and receiver status. Do not start a cleaning run or expose any logs or map data.
+
+### Read-only phone pilot
+
+Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.
+
+**Route** compares round trips using room connections. Choose the start room and up to 12 targets. A shorter route means fewer doorway crossings. The robot receives no route. **Checks** requests 23 reports in pairs. Missing data is inconclusive. The maintenance warning uses a Sweep threshold of 5% remaining. There are no resets.
+
+The receiver checks for positions every three seconds during observed cleaning and rechecks job state every fifth sample. It drops mismatched floors. Position history shares the encrypted temporary storage used for room edits. Sign out on all devices to stop collection. Free pilot restarts may clear all observations and sessions.
+
+Run `npm test` on Node 24. To reproduce the synthetic regression sweep on a POSIX shell run `for seed in $(seq 20481 20500); do SWEEP_SEED=$seed node --test hosted-test.cjs coverage-test.cjs render-test.cjs || exit 1; done`. These tests use fake cloud responses. Hardware and iOS Safari require separate verification.
