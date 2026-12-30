@@ -156,7 +156,7 @@ else {
   Write-Host "$number. Simulated robot through Bumper in Docker (first time takes a few minutes)"
   Step 'checkout lab' $git @('-C', $sweep, 'checkout', '--quiet', '--detach', $Refs[0])
   Copy-Item -Recurse -Force (Join-Path $sweep 'local-lab') $labFiles
-  $docker = (Get-Command 'docker.exe', 'docker' -CommandType Application | Select-Object -First 1).Source
+  $docker = (Get-Command 'docker.exe', 'docker' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
   $compose = @('compose', '-f', (Join-Path $labFiles 'compose.yaml'))
   $ca = Join-Path $work 'ca.crt'
   $env:BUMPER_DIR = Join-Path $work 'Bumper'
