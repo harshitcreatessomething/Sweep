@@ -15,9 +15,7 @@ Sweep replaces the app for daily use. It does not replace the cloud: **every liv
 
 ## Is local control possible?
 
-**Unknown for this robot.** No direct local interface was found. The only documented route is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. Its model list names no Yeedi. The ha-yeedi project tried it with one other Yeedi model only. The official app would stop working while redirected.
-
-It should stay a separate, reversible experiment on a spare network, and only if the owner asks for it.
+**Unverified for this Cube.** Two newer Bumper repositories list the black Cube in their catalogs. The MQTT attribute format matches. A working local connection and raw sensor access remain unconfirmed. See the [Sweep Local lab](SWEEP-LOCAL.md) for pinned source versions, an offline Windows test and the separate passive receiver.
 
 ## Steps
 
