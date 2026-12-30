@@ -50,8 +50,99 @@ aside{border-radius:24px 24px 0 0;padding:18px 18px max(36px,env(safe-area-inset
 #firmware h3{font-size:16px;margin:0}#firmware .between{flex-wrap:wrap}
 #firmware button{min-height:44px}#firmware small{display:block;line-height:1.45}
 #checksView #fwResult{margin:5px 0;font-variant-numeric:tabular-nums}
+/* Map workspace and device sheet */
+body{background:#f5f7f6;color:#172922}
+header{background:#f5f7f6;border:none}
+#badge{margin-left:auto;margin-right:14px;color:#456157}
+#badge:not([hidden]){font-weight:600}
+#signout{font-size:13px;font-weight:500;padding:0 2px;color:#54665f}
+.stage{background-color:#f5f7f6;background-image:radial-gradient(#29413415 .85px,transparent 1px);background-size:16px 16px}
+.stage h1{font-size:26px;letter-spacing:-1.2px;line-height:1.2}
+#total,#title,#meta{font-size:13px;font-weight:500;letter-spacing:-.15px}
+#total{margin-top:3px}#title{align-self:flex-end}
+#plan polygon[opacity="1"][stroke="#48544e"]{stroke:#fff;stroke-width:2.4;vector-effect:non-scaling-stroke}
+#plan polygon:focus-visible{outline:none;stroke:#184b39;stroke-width:3}
+#plan{filter:drop-shadow(0 4px 4px #1d413820)}
+#plan text{font-weight:650;fill:#1a342b}
+.stage>.between:last-child{gap:8px;flex-wrap:wrap}
+.tools,#layer{background:white;border-radius:14px;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
+#layer{display:flex;gap:6px;align-items:center;justify-content:center;max-width:none;text-decoration:none;padding:0 12px;color:#1f4136;margin-left:auto}
+#layer svg{width:18px}
+#meta{font-size:12px;max-width:none}
+.tools{flex-shrink:0}
+#device{display:flex;align-items:center;gap:13px;min-height:56px}
+#device strong{font-size:21px;letter-spacing:-.8px;line-height:1.25}
+#device>div{min-width:0}
+#status{display:block;color:#52665e;font-weight:500;letter-spacing:-.15px;font-size:14px}
+.cubeArt{display:block;width:56px;filter:drop-shadow(0 3px 3px #15281f30)}
+#charge{margin-left:auto;display:flex;gap:7px;align-items:center;font-size:15px;font-weight:600;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+#charge i{width:24px;height:13px;border:1px solid #748780;display:block;border-radius:4px;position:relative;padding:2px}
+#charge i:before{content:"";display:block;height:100%;background:#167b57;width:var(--level);border-radius:1px}
+#charge i:after{content:"";position:absolute;right:-3px;top:3px;height:5px;width:2px;border-radius:2px;background:#748780}
+#deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:17px 0 14px}
+#deck button{background:#f1f5f3;border-radius:17px;min-height:59px;letter-spacing:-.15px}
+#deck #go{background:#104c3b;border-radius:18px}
+#deck #go svg{width:18px}
+#deck button[data-cmd=Stop]{color:#92391d;background:#fbf1ec}
+#tabs{margin:2px 0 18px;gap:0;position:static}
+#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;min-height:64px;gap:4px;color:#53665e;padding-bottom:7px}
+#tabs svg{width:21px;height:21px}
+#tabs button[aria-pressed=true]{color:#0d5a43;box-shadow:inset 0 -3px #135740}
+#overview h2{font-size:19px;letter-spacing:-.65px}
+#cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
+#cleanPane #preferences{grid-row:1;margin:0 0 16px;border-top:none;border-bottom:1px solid #e7ebe8}
+#preferences summary{padding:0 0 16px;font-size:16px;list-style:none}
+#preferences summary::-webkit-details-marker{display:none}
+#preferences summary:after{content:"⌄";float:right;transform:translateY(-4px);font-size:19px}
+#preferences[open] summary:after{transform:rotate(180deg)}
+#preferences summary{min-height:44px;padding-top:6px}
+#preferences button{min-height:44px}
+#account{margin:3vh auto;padding:24px}
+#account .cubeArt{width:84px;margin:0 auto 18px}
+#account h1{text-align:center;font-size:29px;letter-spacing:-1.1px}
+#signin>p{text-align:center;font-size:15px;margin:7px auto 23px;max-width:290px}
+#account label{font-size:14px}
+#account input{border-color:#d7e0db}
+#account button.primary{margin-top:8px}
+#account details{margin-top:18px}
+#account summary{font-size:14px}
+@media(min-width:761px){
+ aside{border-left:1px solid #dce4df;padding-inline:clamp(20px,2vw,32px)}
+ header{border-bottom:1px solid #dde6df;background:#fff}
+ .stage h1{font-size:31px}
+}
+@media(max-width:760px){
+ .stage{height:clamp(314px,46dvh,540px);padding:10px 18px 16px}
+ aside{box-shadow:0 -5px 22px #14352709;padding:18px 20px max(44px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0}
+ #canvas{margin:2px -8px 6px}
+ #title{font-size:12px}
+ #meta{flex:1}
+ #layer{padding:0 9px}
+ #signout{font-size:13px}
+}
+@media(max-width:375px){
+ .stage{padding-inline:12px}
+ aside{padding-inline:14px}
+ #layer{font-size:12px;padding:0 6px}
+ #layer svg{display:none}
+ .tools button{width:44px}
+ #meta{font-size:11px;min-width:55px}
+ #device{gap:8px}
+ #device strong{font-size:18px}
+ #deck #go{font-size:16px}
+}
+#plan polygon.included[role=button]{stroke:#11513e;stroke-width:3}
+#plan polygon.excluded{fill-opacity:.35}
+#plan polygon:focus-visible[role=button]{stroke:#a33b10}
+#targets button{overflow-wrap:anywhere}
 </style>
-<section id="account">
+<section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
+<defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
+<circle cx="50" cy="50" r="46" fill="#13181a"/><circle cx="50" cy="50" r="43" fill="url(#shell)" stroke="#727779"/>
+<path d="M9 51Q50 43 91 51" stroke="#090b0e" fill="none" stroke-width="2"/>
+<rect x="22" y="22" width="56" height="20" rx="10" fill="#101519" stroke="#889297"/>
+<circle cx="50" cy="32" r="7.5" fill="#323b40" stroke="#69747b"/><path d="M50 27v5m-3-3a4.4 4.4 0 1 0 6 0" stroke="#95f0ff" stroke-width="1.5" fill="none"/>
+<text x="50" y="69" text-anchor="middle" fill="#fff" font-size="10" letter-spacing="1">yeedi</text></svg>
 <h1 id="welcome">Opening Sweep…</h1>
 <form hidden id="signin">
 <p>Use the same account and region you use in Yeedi.</p>
@@ -85,11 +176,15 @@ const account=$('account'),login=$('signin'),verification=$('verify'),choices=$(
 const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
 document.querySelector('header').append(out)
 const summary=document.createElement('section');summary.id='summary'
-summary.innerHTML='<b id="status">Checking Cube…</b><p id="connection"></p><small id="backupStatus"></small>'
+summary.innerHTML='<div id="device"><span id="portrait"></span><div><strong>Yeedi Cube</strong><b id="status">Checking Cube…</b></div><span id="charge" hidden><i></i><span></span></span></div><p id="connection"></p><small id="backupStatus"></small>'
+const portrait=account.querySelector('.cubeArt').cloneNode(true)
+portrait.querySelector('linearGradient').id='deviceShell'
+portrait.querySelector('[fill="url(#shell)"]').setAttribute('fill','url(#deviceShell)')
+summary.querySelector('#portrait').append(portrait)
 const toolsPanel=document.createElement('section')
 toolsPanel.id='toolsPanel'
 toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
-<section id="routeView" hidden><h2>Plan a route</h2><p>Pick rooms in order. Sweep compares round trips without moving your Cube.</p><label>Start and finish<select id="baseRoom"></select></label><div id="targets"></div><button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p></section>
+<section id="routeView" hidden><h2>Plan a route</h2><p>Tap rooms on the map or list in order. Comparing routes won’t move your Cube.</p><label>Start and finish<select id="baseRoom"></select></label><div id="targets"></div><button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p></section>
 <section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
 <p id="fwResult" role="status"></p>
@@ -98,11 +193,11 @@ $('overview').prepend(toolsPanel)
 const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0
 let comparison=0,activeView=0
-function view(i){
+function view(i,fromTab=false){
  if(i!==4)disarm()
- if(i===0&&floor&&showTravel){showTravel=false;render();paint()}
+ if(fromTab&&(i===0||i===1)&&floor&&showTravel){showTravel=false;render();paint()}
  cleanPane.hidden=i!==3;drivePane.hidden=i!==4
- activeView=i
+ activeView=i;highlightRoute()
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
@@ -112,6 +207,24 @@ function names(id){
  const reported=cover.rooms?.find(r=>r.id===id)?.name
  return custom?.join(' / ')||(reported&&!/^Room \d+$/.test(reported)?reported:'Room '+roomNo(id))
 }
+function highlightRoute(){
+ for(const shape of $('plan').querySelectorAll('polygon[data-room]')){
+  const planning=activeView===1&&!selected&&!floor?.previous
+  const index=chosen.indexOf(shape.dataset.room)
+  shape.classList.toggle('included',planning&&index>=0)
+  shape.classList.toggle('excluded',planning&&index<0&&chosen.length>0)
+  if(planning)shape.setAttribute('aria-pressed',String(index>=0))
+  else shape.removeAttribute('aria-pressed')
+ }
+}
+pickRoom=function(room){
+ if(activeView===4)disarm()
+ if(activeView!==1)return edit(room)
+ const i=cover.rooms?.findIndex(r=>String(r.id)===String(room.room))
+ if(floor.previous||!(i>=0)){$('result').textContent='This room has no confirmed connection yet.';return}
+ $('targets').children[i]?.click()
+}
+new MutationObserver(highlightRoute).observe($('plan'),{childList:true})
 function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
  if(reset){chosen=[];$('result').textContent=''}
@@ -131,6 +244,7 @@ function routes(reset){
   }
   $('targets').append(b)
  }
+ highlightRoute()
  if(rooms.some(r=>r.id===base))$('baseRoom').value=base
  $('compare').disabled=!chosen.length||!$('baseRoom').value
  if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
@@ -215,7 +329,9 @@ function paint(){
  const g=cover.survey||cover.learning
  const visible=!!(g&&(!floor||showTravel)&&!selected)
  layer.hidden=!floor||!g||!!selected
- layer.textContent=visible?'Room map':cover.survey?'Sweep map':'Travelled floor'
+ layer.innerHTML=glyph('M2 8L12 3 22 8 12 13ZM2 12L12 17 22 12M2 16L12 21 22 16')
+ layer.append(visible?'Rooms':'Coverage')
+ layer.setAttribute('aria-label',visible?'Show room map':'Show estimated coverage')
  $('plan').style.display=visible?'none':''
  travel.style.display=visible?'block':'none'
  $('waiting').hidden=visible||!!floor
@@ -240,12 +356,12 @@ function paint(){
 }
 layer.onclick=()=>{showTravel=!showTravel;render();paint()}
 for(const id of ['plus','minus','fit'])$(id).addEventListener('click',paint)
-function statusLine(state){
+function statusLine(state,compact=false){
  if(!state)return 'Cube unavailable'
  const label=({clean:'Cleaning',cleaning:'Cleaning',working:'Cleaning',idle:'Idle',washing:'Washing mop',goCharge:'Returning to dock',goCharging:'Returning to dock',paused:'Paused'})[state.clean]||'Status unknown'
  const rooms=state.jobIds?.length?' · '+state.jobIds.map(names).join(', '):''
  const activity=state.dock==='charging'?(state.clean==='paused'?'Paused job on dock':state.clean==='idle'?'Charging':'Charging · '+label):label
- return activity+' · '+state.battery+'% battery'+rooms
+ return activity+(compact?'':' · '+state.battery+'% battery')+rooms
 }
 
 const panel=document.createElement('section')
@@ -264,11 +380,22 @@ const cleanTab=document.createElement('button'),driveTab=document.createElement(
 cleanTab.textContent='Clean';driveTab.textContent='Drive'
 cleanTab.hidden=driveTab.hidden=true
 $('tabs').prepend(cleanTab);$('tabs').append(driveTab);tabs.push(cleanTab,driveTab)
-tabs.forEach((b,i)=>b.onclick=()=>view(i))
+const symbols=[
+ 'M3 3H21V21H3ZM12 3V16M12 12H21',
+ 'M8 6H16A3 3 0 0 1 16 12H8A3 3 0 0 0 8 18H16M8 6A2.5 2.5 0 1 1 3 6A2.5 2.5 0 1 1 8 6M21 18A2.5 2.5 0 1 1 16 18A2.5 2.5 0 1 1 21 18',
+ 'M2 12H7L10 5 14 19 17 12H22',
+ 'M12 2L14.5 9.5 22 12 14.5 14.5 12 22 9.5 14.5 2 12 9.5 9.5ZM19 2V6M17 4H21',
+ 'M5 12A7 7 0 1 0 19 12A7 7 0 1 0 5 12M2 12H7M17 12H22M12 2V7M12 17V22'
+]
+tabs.forEach((b,i)=>{
+ b.insertAdjacentHTML('afterbegin',glyph(symbols[i]))
+ b.onclick=()=>view(i,true)
+})
 const cleanPane=document.createElement('section'),drivePane=document.createElement('section')
 cleanPane.hidden=drivePane.hidden=true
+cleanPane.id='cleanPane'
 cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2><button class="link" id="saveDrawing" hidden>Save SVG</button></div>
-<p id="surveyText"></p><button id="surveyButton" class="secondary">Set up first run</button>
+<p id="surveyText"></p><button id="surveyButton" class="secondary">Set up mapping</button>
 <section id="guide" hidden>
 <p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
@@ -278,6 +405,7 @@ drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idl
 <label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Stop':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
+cleanPane.prepend(cleanPane.querySelector('#preferences'))
 toolsPanel.append(cleanPane,drivePane)
 for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet','Normal','Max'],['Water','Low','Mid','High'],['Passes','Once','Twice']]){
  const row=document.createElement('div')
@@ -323,10 +451,10 @@ function updateRemote(result){
  if(first)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
- $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':'Map your home'
- $('surveyText').textContent=cover.waiting?'No fresh track yet. Check that the Cube is cleaning.':cover.survey?'About '+cover.survey.area+' m² reached. Gaps are unobserved floor. Future cleans add detail.':'Build a separate map from the path your Cube travels during a whole-home clean.'
+ $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':floor?'Map a new run':'Map your home'
+ $('surveyText').textContent=cover.waiting?'No fresh track yet. Check that the Cube is cleaning.':cover.survey?'About '+cover.survey.area+' m² reached. Gaps are unobserved floor. Future cleans add detail.':'Create a Sweep map from your Cube’s path during a full clean.'
  $('saveDrawing').hidden=!cover.survey
- $('surveyButton').textContent=cover.survey?'Remap home':'Set up first run'
+ $('surveyButton').textContent=cover.survey?'Remap home':'Set up mapping'
  if(expect){
   if(result.at>expect.at&&expect.states.includes(result.state?.clean)){feedback(statusLine(result.state));expect=null}
   else if(Date.now()-expect.time>25000){feedback('Could not verify the change. Check the Cube.');expect=null}
@@ -374,6 +502,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  panel.hidden=cleanTab.hidden=driveTab.hidden=true
@@ -426,9 +555,16 @@ async function sync(){
   $('badge').textContent=selected&&!result.same?'Map changed':result.ticket?'Cube':'Read only'
   updateRemote(result)
   if(result.state?.installed)showInstalled(result.state.installed)
-  $('status').textContent=statusLine(result.state)
+  $('status').textContent=statusLine(result.state,true)
+  const power=result.state?.battery
+  $('charge').hidden=!Number.isFinite(power)||power<0||power>100
+  if(!$('charge').hidden){
+   $('charge').lastElementChild.textContent=power+'%'
+   $('charge').style.setProperty('--level',power+'%')
+   $('charge').setAttribute('aria-label',power+'% battery')
+  }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 async function boot(q={op:'session'}){
  $('error').textContent=''
