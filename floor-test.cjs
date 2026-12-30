@@ -249,8 +249,10 @@ test('a study finds the part of a room that a trip never visited',async()=>{
 })
 test('a study runs outside the main thread and sends nothing',async t=>{
  const {handle}=await online(temp(t));await assert.rejects(handle({op:'study'}));await handle({op:'floor'})
- let ticks=0;const timer=setInterval(()=>ticks++,5),result=await handle({op:'study'});clearInterval(timer)
- assert.equal(result.simulated,true);assert.equal(result.rooms.length,4);assert.ok(ticks>5,'the server stays responsive');assert.deepEqual(mock.writes(),[])
+ // Counts turns of the event loop. Timer ticks are too coarse for this on Windows, about 15 ms apart.
+ let turns=0,running=true;const spin=()=>{turns++;if(running)setImmediate(spin)};spin()
+ const result=await handle({op:'study'});running=false
+ assert.equal(result.simulated,true);assert.equal(result.rooms.length,4);assert.ok(turns>100,'the server stays responsive, '+turns+' turns');assert.deepEqual(mock.writes(),[])
  await assert.rejects(run({rooms:[{id:'1',quality:'measured',outline:null}],zones:[]},[]),e=>/could not be studied/.test(e.userMessage))
 })
 

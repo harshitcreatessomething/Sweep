@@ -24,3 +24,9 @@ private/
 coverage/
 
 *.floor
+
+# Results of local-lab/windows-check.ps1
+local-lab/results/
+local-lab/work/
+local-lab/node24/
+local-lab/lab-files/
