@@ -87,12 +87,14 @@ async function accessAudit(send,map){
 const interrupt=q=>q.op==='act'&&['Stop','Pause'].includes(q.action)
 function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=inspectOnly&&!process.env.SWEEP_TEST?require('./map-feed.cjs').subscribe:null,hosted=null){
  const deviceId=hosted?.deviceId||id
- let feed,editor,book,currentMid
+ let feed,editor,book,currentMid,coverage
  function disconnect(){
-  feed?.close();feed=null;editor?.revoke();book=null;currentMid=null
+  coverage?.close();coverage=null;feed?.close();feed=null;editor?.revoke();book=null;currentMid=null
  }
  function setFloor(mid){
-  if(!book||mid===currentMid)return
+  if(!book)return
+  coverage?.activate(mid,lastState)
+  if(mid===currentMid)return
   if(currentMid)editor?.revoke()
   currentMid=mid;book.load(mid);book.state(lastState)
  }
@@ -100,6 +102,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   if(!readOnly||!listen)return
   if(hosted){
    book=hosted.open(api.uid,selected.ecovacs.vacuum.did)
+   if(hosted.track){
+    coverage=require('./coverage.cjs').coverage(async(name,args)=>{
+     if(selected!==bot||!coverage||!name.startsWith('get'))throw Error()
+     return request(selected,name,args,AbortSignal.timeout(6000))
+    },hosted.track())
+   }
   }else if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')
    let store
@@ -136,10 +144,10 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  const status=async()=>{
   const [b,c,d]=await Promise.allSettled(['getBattery','getCleanInfo_V2','getChargeState'].map(n=>request(bot,n)))
   const battery=b.value?.value??b.value?.level??b.value?.battery
-  if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){verified=0;fail('No current battery reading. Check Yeedi.')}
+  if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
   lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
-  book?.state(lastState)
+  book?.state(lastState);coverage?.state(lastState)
   return {battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
@@ -417,7 +425,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   lastCheck={at:Date.now(),built:map.value?.state==='built'&&Number(map.value?.progress)===100,localized:location.value?.state==='ok'}
   return {...state,monitor:lastCheck}
  }
- return {handle,secret,monitor,disconnect,...(hosted?{floor:()=>book,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {})}
+ return {handle,secret,monitor,disconnect,...(hosted?{floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {})}
 }
 module.exports={journal,accessAudit,controller,request,actions}
 if(require.main===module){

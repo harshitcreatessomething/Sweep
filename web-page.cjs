@@ -7,9 +7,12 @@ function page(){
  const [markup,script]=auth.split('<!--client-->')
  return template.slice(0,template.indexOf('<section id="pair"'))+markup+
  template.slice(template.indexOf('<main hidden>'),template.indexOf('async function api('))
+ .replace('\n draw()\n}\nfunction mode','\n draw();routes(false);paint();view(activeView)\n}\nfunction mode')
+ .replace("'Private map'", "'Read only'")
+ .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Saved in your private Sweep map. Edits stay in Sweep.')
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+
  script+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
- 'setZoom(1);boot();setInterval(sync,5000)</script></html>'
+ 'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script></html>'
 }
 module.exports={page}

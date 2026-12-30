@@ -1,5 +1,7 @@
 <style>
 #account{max-width:425px;margin:8vh auto;padding:24px}#account h1{font-size:34px;margin-bottom:12px}#account button{margin:18px 0 0;width:100%}#account p{margin-top:14px}#account small{display:block;margin:18px 0;font-size:13px}#account #error{color:#9c330a}#status{font-size:13px;line-height:1.5;overflow-wrap:anywhere}#account input{text-transform:none}#signout{font-size:14px}header{gap:10px}#badge{margin-left:auto}#summary{margin-bottom:20px;padding:14px 16px;background:#f2f5f0;border-radius:16px}#summary p{margin-top:4px;font-size:13px}#choices button{background:white;text-align:left;padding:17px;border-radius:14px}#back{color:#954121}
+#routeView p,#checksView p{font-size:14px;margin:8px 0 14px}#reports h3{margin:22px 0 0;font-size:16px}#reports section>div{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;font-size:14px;padding:14px 0;border-bottom:1px solid #e9ebe8}#reports span{text-align:right;overflow-wrap:anywhere;color:#46534f}#status,#targets .room,#result{overflow-wrap:anywhere}#targets .room:after{display:none}#targets .room[aria-pressed=true] .swatch{color:white;background:#154b3b}#routeView select{width:100%;min-height:44px;font:inherit;font-size:16px;background:white;border:1px solid #ced6d2;border-radius:12px;padding:8px;margin:6px 0 10px}#compare{margin-top:14px;width:100%}#layer{font-size:13px;color:#154b3b;text-decoration:underline}#summary{padding:0 0 12px;border-radius:0;background:none;margin:0}#tabs{margin-top:0;margin-bottom:18px}#connection{font-variant-numeric:tabular-nums}#travel{pointer-events:none}#account{margin-top:clamp(10px,5vh,60px)}#account small{line-height:1.45}#account h1{letter-spacing:-1.6px}#account input{height:50px}#account button.primary{background:#154b3b}
+@media(max-width:760px){#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px}#summary p{margin:0}#status{font-size:14px}#summary p{font-size:12px}#layer{line-height:1.15;padding:0 5px;max-width:85px}#meta{max-width:39%}.tools{flex:none}#tabs{position:sticky;top:6px;z-index:2}#account{padding:20px}}
 </style>
 <section id="account">
 <h1 id="welcome">Opening Sweep…</h1>
@@ -9,7 +11,7 @@
 <label>Password<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <button class="primary">Sign in to Yeedi</button>
-<small>Sweep is independent of Yeedi. This server processes your password to sign in and keeps a session for up to seven days. Maps and edits are stored encrypted on the server. The receiver can read your Cube while the browser is closed. Sign out on each device to stop collection.</small>
+<small>Sweep is independent of Yeedi. Sweep records reported positions during cleaning to estimate the floor reached. This server processes your password to sign in and keeps a session for up to seven days. Maps and edits are stored encrypted on the server. The receiver can read your Cube while the browser is closed. Sign out on each device to stop collection.</small>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -21,6 +23,161 @@ const out=document.createElement('button');out.id='signout';out.textContent='Sig
 document.querySelector('header').append(out)
 const summary=document.createElement('section');summary.id='summary'
 summary.innerHTML='<b id="status">Checking Cube…</b><p id="connection"></p>'
+const toolsPanel=document.createElement('section')
+toolsPanel.id='toolsPanel'
+toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
+<section id="routeView" hidden><h2>Plan a route</h2><p>Pick rooms in order. Sweep compares round trips without moving your Cube.</p><label>Start and finish<select id="baseRoom"></select></label><div id="targets"></div><button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p></section>
+<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="reports"></div></section>`
+$('overview').prepend(toolsPanel)
+const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
+let cover={},chosen=[],scan=0
+let comparison=0,activeView=0
+function view(i){
+ activeView=i
+ tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
+ $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
+ for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
+}
+tabs.forEach((b,i)=>b.onclick=()=>view(i))
+function names(id){
+ const custom=floor?.edits[id]?.names
+ const reported=cover.rooms?.find(r=>r.id===id)?.name
+ return custom?.join(' / ')||(reported&&!/^Room \d+$/.test(reported)?reported:'Room '+roomNo(id))
+}
+function routes(reset){
+ const rooms=cover.rooms||[],base=$('baseRoom').value
+ if(reset){chosen=[];$('result').textContent=''}
+ $('baseRoom').replaceChildren(new Option('Choose a room',''));$('targets').replaceChildren()
+ for(const r of rooms){
+  $('baseRoom').add(new Option(names(r.id),r.id))
+  const b=document.createElement('button');b.className='room'
+  const i=chosen.indexOf(r.id)
+  b.setAttribute('aria-pressed',String(i>=0))
+  const order=document.createElement('span');order.className='swatch';order.textContent=i<0?'+':i+1
+  b.append(order,document.createTextNode(names(r.id)))
+  b.onclick=()=>{
+   if(i>=0)chosen.splice(i,1)
+   else if(chosen.length<12)chosen.push(r.id)
+   else{$('result').textContent='Choose up to 12 rooms.';return}
+   $('result').textContent='';routes(false);$('targets').children[rooms.indexOf(r)]?.focus({preventScroll:true})
+  }
+  $('targets').append(b)
+ }
+ if(rooms.some(r=>r.id===base))$('baseRoom').value=base
+ $('compare').disabled=!chosen.length||!$('baseRoom').value
+ if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
+}
+$('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;$('result').textContent=''}
+$('compare').onclick=async()=>{
+ const attempt=++comparison
+ const request={op:'route',base:$('baseRoom').value,ids:[...chosen],graph:cover.graph,revision:cover.revision}
+ $('result').textContent='Comparing routes…'
+ try{
+  const r=await api(request)
+  if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
+  $('result').textContent=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')+' · '+(r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings. Your order is already shortest.')
+ }catch(e){if(attempt===comparison)$('result').textContent=e.message}
+}
+const families={
+ 'Power and faults':['Battery','Charging','Faults'],
+ 'Navigation':['Map','Localization','Position','Trace'],
+ 'Cleaning':['Cleaning','Carpet','Water','Suction','Coverage','Passes','Pattern','Mode','Resume'],
+ 'Station':['Station','Auto-empty','Wash interval','Mop drying','Drying duration'],
+ 'Maintenance':['Lifetime','Consumables']
+}
+function describe(row){
+ const v=row.values
+ if(row.status!=='reported')return row.status==='unavailable'?'No reply':'No supported reading'
+ if(row.key==='Charging'&&v.reading)return v.reading
+ if(row.key==='Consumables')return Object.entries(v).map(([name,left])=>name+' '+left+'% left'+(left<=5?' · Check soon':'')).join(' · ')
+ if(row.key==='Pattern'&&v.setting)return v.setting
+ if(row.key==='Battery'){
+  const n=v.value??v.level??v.battery
+  if(n!=null&&/^([0-9]{1,2}|100)$/.test(String(n)))return n+'%'+([1,'1',true].includes(v.isLow)?' · Low':'')
+ }
+ if(row.key==='Faults'&&Array.isArray(v.code))return v.code.length?'Code '+v.code.join(', '):'None reported'
+ return Object.entries(v).map(([k,x])=>{
+  const label=k.replace('deebotPos.','Robot ').replace('chargePos.','Dock ').replace('cleanState.','').replace('content.','').replace(/([a-z])([A-Z])/g,'$1 $2')
+  const flag=typeof x==='boolean'||(['enable','boost','autoBoost','isLow'].includes(k)&&[0,1,'0','1'].includes(x))
+  return label+' '+(flag?(Number(x)?'On':'Off'):String(x))
+ }).join(' · ')
+}
+function reportSection(key){
+ const name=Object.keys(families).find(k=>families[k].includes(key))||'Other'
+ let section=[...$('reports').children].find(el=>el.firstChild.textContent===name)
+ if(!section){
+  section=document.createElement('section')
+  const heading=document.createElement('h3');heading.textContent=name
+  section.append(heading);$('reports').append(section)
+ }
+ return section
+}
+$('runChecks').onclick=async()=>{
+ const button=$('runChecks')
+ if(button.dataset.running){scan++;button.textContent='Run checks';delete button.dataset.running;$('progress').textContent='Stopped';return}
+ const token=++scan
+ button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren()
+ let count=0,reported=0
+ try{
+  for(let batch=0;batch<12;batch++){
+   $('progress').textContent='Checking… '+count+' of 23'
+   const data=await api({op:'diagnostics',batch})
+   if(scan!==token||main.hidden)return
+   for(const row of data.rows){
+    count++;if(row.status==='reported')reported++
+    const el=document.createElement('div'),key=document.createElement('b'),val=document.createElement('span')
+    key.textContent=row.key
+    val.textContent=describe(row)
+    el.append(key,val);reportSection(row.key).append(el)
+   }
+   if(!data.more)break
+  }
+  $('progress').textContent=reported+' of '+count+' checks returned data at '+new Date().toLocaleTimeString()+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
+ }catch(e){if(scan===token)$('progress').textContent=e.message}
+ finally{if(scan===token){button.textContent='Run checks';delete button.dataset.running}}
+}
+const layer=document.createElement('button')
+layer.id='layer';layer.hidden=true;layer.textContent='Travelled floor'
+$('meta').after(layer)
+const travel=document.createElementNS('http://www.w3.org/2000/svg','svg')
+travel.id='travel';travel.setAttribute('aria-label','Estimated area reached by the robot')
+$('canvas').append(travel)
+let showTravel=false
+function paint(){
+ const g=cover.learning
+ const visible=!!(g&&(!floor||showTravel)&&!selected)
+ layer.hidden=!floor||!g||!!selected
+ layer.textContent=visible?'Room map':'Travelled floor'
+ $('plan').style.display=visible?'none':''
+ travel.style.display=visible?'block':'none'
+ $('waiting').hidden=visible||!!floor
+ if(!visible)return
+ const groups=[...(g.rooms||[]),{runs:g.loose||[]}]
+ let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
+ travel.replaceChildren()
+ for(const group of groups){
+  let path=''
+  for(const [x,y,n] of group.runs){
+   a=Math.min(a,x);b=Math.max(b,x+n);c=Math.min(c,-y-1);d=Math.max(d,-y)
+   path+='M'+x+' '+(-y)+'h'+n+'v-1h-'+n+'Z'
+  }
+  const p=document.createElementNS(travel.namespaceURI,'path')
+  p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'#a5c5b8':color(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
+ }
+ if(b>a)travel.setAttribute('viewBox',[a-2,c-2,b-a+4,d-c+4].join(' '))
+ travel.style.width=travel.style.height=100*zoom+'%'
+ $('meta').textContent='Estimated · '+g.area+' m² reached'
+}
+layer.onclick=()=>{showTravel=!showTravel;render();paint()}
+for(const id of ['plus','minus','fit'])$(id).addEventListener('click',paint)
+function statusLine(state){
+ if(!state)return 'Cube unavailable'
+ const label=({clean:'Cleaning',cleaning:'Cleaning',working:'Cleaning',idle:'Idle',washing:'Washing mop',goCharge:'Returning to dock',goCharging:'Returning to dock',paused:'Paused'})[state.clean]||'Status unknown'
+ const rooms=state.jobIds?.length?' · '+state.jobIds.map(names).join(', '):''
+ const activity=state.dock==='charging'?(state.clean==='paused'?'Paused job on dock':state.clean==='idle'?'Charging':'Charging · '+label):label
+ return activity+' · '+state.battery+'% battery'+rooms
+}
+
 $('overview').prepend(summary)
 $('badge').textContent='Read only'
 function promptUser(){
@@ -28,7 +185,9 @@ function promptUser(){
  account.hidden=login.hidden=false
  $('welcome').textContent='Connect your Cube'
  $('badge').textContent='Read only'
- floor=selected=null;undoStack=[];redoStack=[]
+ $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
+ $('progress').textContent='Read the latest settings, faults and sensor reports.'
+ floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function api(q){
@@ -44,15 +203,22 @@ async function sync(){
  if(main.hidden||saving||reading||document.hidden)return
  reading=true
  try{
-  const before=floor?.revision,result=await api({op:'read',revision:before})
+  const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision})
   if(before!==floor?.revision||main.hidden)return
-  if(!selected&&!saving&&!result.same){
+  if(result.coverage&&result.coverage.revision!==cover.revision){
+   const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
+   if(reset||cover.graph!==result.coverage.graph){comparison++;$('result').textContent=''}
+   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('result').textContent=''}
+   cover=result.coverage
+   if(!selected){if(reset)routes(true);paint()}
+  }
+  if(!selected&&!saving&&!result.same&&result.floor!==floor){
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   $('badge').textContent=selected&&!result.same?'Map changed':'Read only'
-  $('status').textContent=result.state?result.state.battery+'% battery · '+result.state.clean+' · '+result.state.dock:'Cube unavailable'
-  $('connection').textContent=result.receiver+' · Last status '+new Date(result.at).toLocaleTimeString()
- }catch{$('badge').textContent='Disconnected'}finally{reading=false}
+  $('status').textContent=statusLine(result.state)
+  $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
+ }catch{if(!main.hidden){$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 async function boot(q={op:'session'}){
  $('error').textContent=''

@@ -16,3 +16,6 @@
 !hosted.cjs
 !vault.cjs
 !render-edge.cjs
+!map-engine.cjs
+!recorder.cjs
+!coverage.cjs

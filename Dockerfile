@@ -2,6 +2,6 @@ FROM node:24-bookworm-slim
 WORKDIR /srv/sweep
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev && mkdir -p /var/lib/sweep && chown node:node /var/lib/sweep
-COPY server.cjs sensors.cjs readings.cjs planner.cjs geometry.cjs map-feed.cjs model.cjs floor-book.cjs studio.cjs studio.html web-page.cjs web-login.html hosted.cjs render-edge.cjs vault.cjs ./
+COPY map-engine.cjs recorder.cjs coverage.cjs server.cjs sensors.cjs readings.cjs planner.cjs geometry.cjs map-feed.cjs model.cjs floor-book.cjs studio.cjs studio.html web-page.cjs web-login.html hosted.cjs render-edge.cjs vault.cjs ./
 USER node
 CMD ["node","hosted.cjs","--inspect-robot"]
