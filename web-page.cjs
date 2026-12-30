@@ -12,7 +12,6 @@ function page(){
  .replace('el.disabled=!r.closed','el.disabled=floor.previous||!r.closed')
  .replace("$('info').textContent=floor?.rooms", "$('info').textContent=floor?.previous?'Saved view. Editing resumes when the Cube confirms this floor.':floor?.rooms")
  .replace("'Private map'", "panel.hidden?'Read only':'Cube'")
- .replace("const scale=Math.max(.2,Math.min($('plan').clientWidth/560,$('plan').clientHeight/386))","const scale=Math.max(.2,Math.min($('canvas').clientWidth*zoom/560,$('canvas').clientHeight*zoom/386))")
  .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+

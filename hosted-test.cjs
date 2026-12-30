@@ -97,3 +97,20 @@ test('hosted UI includes sign-in and editor without desktop pairing',()=>{
  const demo=require('./studio.cjs').page(true)
  assert.doesNotMatch(demo,/fetch\(|password|Sign in to Yeedi/)
 })
+
+test('map taps plan routes only on Route and disarm Drive before editing',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('pickRoom=function(room)'),html.indexOf('new MutationObserver(highlightRoute)'))
+ const events=[],result={}
+ const $=id=>id==='targets'?{children:[{click:()=>events.push('pick')}]}:result
+ const pick=(activeView,previous=false)=>new Function('activeView','floor','cover','$','edit','disarm',
+  'let pickRoom;'+source+';return pickRoom')(activeView,{previous},{rooms:[{id:'0'}]},$,()=>events.push('edit'),()=>events.push('disarm'))
+ pick(1)({room:'0'})
+ pick(1,true)({room:'0'})
+ pick(1)({room:'99'})
+ assert.deepEqual(events,['pick'])
+ assert.match(result.textContent,/no confirmed connection/)
+ pick(4)({room:'0'})
+ pick(0)({room:'0'})
+ assert.deepEqual(events,['pick','disarm','edit','edit'])
+})
