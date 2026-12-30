@@ -135,6 +135,16 @@ header{background:#f5f7f6;border:none}
 #plan polygon.excluded{fill-opacity:.35}
 #plan polygon:focus-visible[role=button]{stroke:#a33b10}
 #targets button{overflow-wrap:anywhere}
+#canvas{position:relative}
+#cubePin{position:absolute;pointer-events:none;width:22px;height:22px;border:2px solid white;border-radius:50%;background:#132421;box-shadow:0 1px 5px #10292080,0 0 0 6px #00a87350;transform:translate(-50%,-50%)}
+#cubePin:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#80ffce}
+#cubePin.stale{box-shadow:0 0 0 4px #363f4240;background:#6f7774}
+#cubePin.stale:after{background:#eee}
+#locationLine{font-size:12px;color:#4f665d;margin:7px 0 4px;font-variant-numeric:tabular-nums}
+#plan polygon[opacity="1"][stroke="#48544e"]{stroke:transparent}
+#plan polyline:not(.reportedWall){stroke-dasharray:3 5}
+#plan polygon.included[role=button][data-room],#plan polygon[role=button][data-room]:focus-visible{stroke:#16543f;stroke-dasharray:5 3}
+#plan .reportedWall{pointer-events:none}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -354,7 +364,7 @@ function paint(){
  travel.style.width=travel.style.height=100*zoom+'%'
  $('meta').textContent='Estimated · '+g.area+' m² reached'
 }
-layer.onclick=()=>{showTravel=!showTravel;render();paint()}
+layer.onclick=()=>{showTravel=!showTravel;render();paint();positionView()}
 for(const id of ['plus','minus','fit'])$(id).addEventListener('click',paint)
 function statusLine(state,compact=false){
  if(!state)return 'Cube unavailable'
@@ -482,6 +492,50 @@ for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
 $('badge').textContent='Cube'
+// The marker is separate from the SVG so it stays the same size when zoomed.
+const marker=document.createElement('div'),locationLine=document.createElement('div')
+marker.id='cubePin';marker.hidden=true;marker.setAttribute('aria-hidden','true')
+locationLine.id='locationLine'
+$('canvas').append(marker)
+$('device').after(locationLine)
+let fix=null
+function positionView(){
+ marker.hidden=true
+ const age=fix?Math.max(0,Math.ceil((Date.now()-fix.time)/1000)):Infinity
+ const travelVisible=travel.style.display==='block'
+ const walls=floor?.previous?'Saved map':floor?.walls?.length?'Reported walls':'No wall data'
+ const label=age>=120?'Position unavailable':age>=15?'Last seen '+age+'s ago':'Position · '+age+'s ago'
+ locationLine.textContent=label+'  /  '+walls
+ if(age>=120||floor?.previous||!projectPoint&&!travelVisible||main.hidden)return
+ const svg=travelVisible?travel:$('plan'),matrix=svg.getScreenCTM()
+ if(!matrix)return
+ const [x,y]=travelVisible?[fix.x/100,-fix.y/100]:projectPoint([fix.x,fix.y])
+ const bounds=svg.viewBox.baseVal
+ if(x<bounds.x||x>bounds.x+bounds.width||y<bounds.y||y>bounds.y+bounds.height){
+  locationLine.textContent=label+' · Outside this view'
+  return
+ }
+ const pixel=new DOMPoint(x,y).matrixTransform(matrix),canvas=$('canvas'),box=canvas.getBoundingClientRect()
+ marker.style.left=(pixel.x-box.left+canvas.scrollLeft)+'px'
+ marker.style.top=(pixel.y-box.top+canvas.scrollTop)+'px'
+ marker.classList.toggle('stale',age>=15)
+ marker.hidden=false
+}
+function publishFrame(result){
+ const bridge=window.webkit?.messageHandlers?.sweepFrame
+ if(!bridge)return
+ if(!result){bridge.postMessage(null);return}
+ const valid=floor&&!floor.previous&&!selected
+ bridge.postMessage({
+  state:result.state?statusLine(result.state,true):'Status unavailable',
+  battery:result.state?.battery??null,
+  location:valid&&fix?{x:fix.x,y:fix.y,age:Math.max(0,Date.now()-fix.time)}:null,
+  walls:valid?floor.walls.map(w=>w.points):[],
+  rooms:valid?floor.rooms.filter(r=>r.closed).map(r=>({name:floor.edits[r.room]?.names?.join(' / ')||roomLabel(r),points:r.points,anchor:labelPoint(r.points)})):[]
+ })
+}
+setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
+new MutationObserver(positionView).observe($('plan'),{childList:true})
 let fwSession=0
 function showInstalled(value){
  $('fwInstalled').textContent=value?'Installed · '+value:'Installed version unavailable'
@@ -502,6 +556,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
@@ -539,8 +594,9 @@ async function sync(){
  if(main.hidden||saving||reading||document.hidden)return
  reading=true
  try{
+  const sent=Date.now(),sessionAtRead=fwSession
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
-  if(result.reconnected||before!==floor?.revision||main.hidden)return
+  if(sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
    if(reset||cover.graph!==result.coverage.graph){comparison++;$('result').textContent=''}
@@ -554,6 +610,9 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':result.ticket?'Cube':'Read only'
   updateRemote(result)
+  const point=result.location
+  fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age}:null
+  positionView();publishFrame(result)
   if(result.state?.installed)showInstalled(result.state.installed)
   $('status').textContent=statusLine(result.state,true)
   const power=result.state?.battery
