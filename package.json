@@ -8,11 +8,16 @@
     "mqtt": "5.18.1"
   },
   "scripts": {
+    "local:check": "node local-check.cjs",
+    "local:test": "node local-test.cjs",
     "inspect-robot": "node server.cjs --inspect-robot",
     "inspect-report": "node inspect.cjs",
     "inspect-push": "node push-check.cjs",
     "start": "node server.cjs",
-    "test": "node --check app.js && node --check floor.js && node test.cjs && node planner-test.cjs && node map-test.cjs && node push-test.cjs && node zone-test.cjs && node studio-test.cjs && node floor-test.cjs && node coverage-test.cjs && node hosted-test.cjs && node remote-test.cjs && node render-test.cjs && node sleep-test.cjs && node travel-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
+    "test": "node --check app.js && node --check floor.js && node test.cjs && node planner-test.cjs && node map-test.cjs && node push-test.cjs && node zone-test.cjs && node studio-test.cjs && node floor-test.cjs && node coverage-test.cjs && node local-test.cjs && node hosted-test.cjs && node remote-test.cjs && node render-test.cjs && node sleep-test.cjs && node travel-test.cjs && node recovery-test.cjs && node ui-test.cjs && node http-test.cjs",
     "build": "node build.cjs"
+  },
+  "devDependencies": {
+    "mqtt-packet": "9.0.2"
   }
 }
