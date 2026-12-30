@@ -7,7 +7,7 @@ const checks={
  Cleaning:['getCleanInfo_V2','state status content.type cleanState.motionState'],
  Map:['getMapState','state progress'],
  Localization:['getRelocationState','state status'],
- Position:['getPos_V2','deebotPos.x deebotPos.y deebotPos.rotate chargePos.x chargePos.y',{type:['chargePos','deebotPos'],mid:'0'}],
+ Position:['getPos_V2','deebotPos.x deebotPos.y deebotPos.a chargePos.x chargePos.y chargePos.a',{type:['chargePos','deebotPos'],mid:'0'}],
  Carpet:['getCarpetInfo','enable type mode state autoBoost boost'],
  Station:['getStationState','state content.type content.motionState'],
  Water:['getWaterInfo','enable amount state'],

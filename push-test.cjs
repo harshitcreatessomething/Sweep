@@ -5,7 +5,7 @@ const {cloud,pack}=require('./map-mock.cjs')
 const {subscribe}=require('./map-feed.cjs')
 const {decode}=require('./geometry.cjs')
 const {controller}=require('./server.cjs')
-const {outlines}=require('./readings.cjs')
+const engine=require('./map-engine.cjs'),{simulation}=require('./adapters.cjs'),{book}=require('./floor-book.cjs')
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 const ready=async test=>{for(let i=0;i<150;i++){if(test())return;await pause(20)}assert.fail('Feed timeout')}
 const square='1;0,0;2000,0;2000,2000;0,2000;0,0'
@@ -29,7 +29,6 @@ test('both layer encodings, explicit rings and separate wall strokes',()=>{
  assert.deepEqual(d.lines[1].points,[[80,0],[100,0]])
  assert.ok(d.lines[2].closed)
  assert.deepEqual(decode({'2':[square]}).lines[0],d.lines[2])
- assert.equal(outlines(layers,[{id:'1'}])[0].points.length,5)
  const partial=decode([['2',square.slice(0,-4)]])
  assert.equal(partial.lines[0].closed,false)
  assert.equal(partial.partial,true)
@@ -125,4 +124,32 @@ test('a map read echo does not start a feedback loop',async()=>{
  await pause(70)
  assert.equal(checks,1)
  feed.close()
+})
+
+test('a ring that ends one step before its start is complete, a longer gap is not',()=>{
+ // The made-up home uses the documented form: one point every 5 cm, start point not repeated.
+ const info=o=>simulation(o).answers.getMapInfo_V2({mid:'100',type:'0'}).info,rooms=o=>decode(info(o)).lines.filter(l=>l.room!==null)
+ assert.ok(rooms().every(r=>r.closed));assert.deepEqual(rooms({cut:120}).map(r=>r.closed),[false,true,true,true])
+ const plan=book(null);plan.observe({...decode(info()),mid:'100',at:1});const room=plan.snapshot().rooms[0].room
+ assert.equal(plan.edit({room,names:['Den'],revision:plan.snapshot().revision}).edits[room].names[0],'Den')
+ // Corners only and no closing point: the last side is not known, so both decoders leave it open.
+ const corners='1;0,0;2000,0;2000,2000;0,2000';assert.equal(decode([['2',corners]]).lines[0].closed,false)
+ assert.equal(engine.outline(engine.sections([['2',corners]]).rooms.get('1')).quality,'partial')
+ // A text of the cut length loses its last point, even when that point looks complete.
+ const text='1;'+Array.from({length:400},(_,i)=>i<200?i+',0':(399-i)+',50').join(';').slice(0,2043),found=engine.sections([['2',text]])
+ assert.ok(found.cut.has('1'));assert.equal(engine.outline(found.rooms.get('1'),{cut:true}).quality,'partial')
+})
+test('a pushed outline becomes the floor plan when the normal answer leaves it out',async()=>{
+ cloud.reset();const home=simulation({outlines:false}),full=simulation().answers.getMapInfo_V2({mid:'100',type:'0'})
+ for(const [n,a] of Object.entries(home.answers))cloud.data[n]=a
+ const {client,config,send}=transport(),{handle,disconnect}=controller({clear(){}},null,true,(s,active,o)=>subscribe(s,active,{...o,...config}))
+ await handle({op:'login',email:'test',password:'fake',country:'ca'});await handle({op:'select',index:0});client.emit('connect')
+ assert.equal((await handle({op:'floor'})).model.level,'room centers')
+ send(full);for(let i=0;i<150&&!(await handle({op:'mapFeed',since:0})).drawing;i++)await pause(20)
+ const {model}=await handle({op:'floor'});assert.equal(model.level,'floor plan');assert.equal(model.status.outlines,'pushed');assert.deepEqual(model.rooms.map(r=>[r.name,r.area]),[['Living',18],['Kitchen',7.8],['Hall',5.4],['Bedroom',7.8]])
+ // Another floor never gets this outline, and signing out forgets it.
+ const swap=(a,b)=>v=>v==null?v:JSON.parse(JSON.stringify(v).replaceAll('"'+a+'"','"'+b+'"')),rename=swap('100','200'),rename2=swap('200','100');for(const [n,a] of Object.entries(home.answers))cloud.data[n]=q=>rename(a(rename2(q)));
+ assert.notEqual((await handle({op:'floor'})).model.status.outlines,'pushed')
+ for(const [n,a] of Object.entries(home.answers))cloud.data[n]=a
+ disconnect();assert.equal((await handle({op:'floor'})).model.level,'room centers');assert.deepEqual(cloud.writes(),[])
 })

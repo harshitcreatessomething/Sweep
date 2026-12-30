@@ -18,4 +18,8 @@
 !render-edge.cjs
 !map-engine.cjs
 !recorder.cjs
-!coverage.cjs
+!travel.cjs
+!zone.cjs
+!map-store.cjs
+!study.cjs
+!sleep.cjs

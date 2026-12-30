@@ -40,7 +40,8 @@ module.exports={setup,proxy}
 if(require.main===module){
  const {host,port,dir,ca,email}=setup(process.env)
  process.env.SWEEP_MQTT_CA=ca
- const app=create({origin:'https://'+host,key:crypto.randomBytes(32),dir,testEmail:email})
+ if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
+ const app=create({origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email})
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port)
   edge.listen(port,'0.0.0.0')

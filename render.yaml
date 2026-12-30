@@ -14,3 +14,5 @@ services:
         sync: false
       - key: SWEEP_CA_BASE64
         sync: false
+      - key: SWEEP_KEY
+        sync: false

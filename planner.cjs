@@ -1,6 +1,7 @@
 'use strict'
-const {outlines,job}=require('./readings.cjs')
+const {job}=require('./readings.cjs')
 const {decompress}=require('lzma')
+const TYPES={1:'Living room',2:'Dining room',3:'Bedroom',4:'Study',5:'Kitchen',6:'Bathroom',7:'Laundry',8:'Lounge',9:'Storage',10:'Kids room',11:'Sunroom',12:'Corridor',13:'Balcony',14:'Gym'}
 const reject=message=>{throw Object.assign(new Error(message),{userMessage:message})}
 function unpack(value){
  if(Array.isArray(value))return value
@@ -24,7 +25,6 @@ async function activeMap(read){
  const map={...await read('getMapInfo_V2',{type:'0'}).catch(()=>({}))}
  const valid=m=>['number','string'].includes(typeof m)&&/^[a-zA-Z0-9_-]{1,64}$/.test(String(m))&&String(m)!=='0'
  if(!valid(map.mid)||(map.using!=null&&Number(map.using)!==1)){
-  delete map.info
   const cached=await read('getCachedMapInfo').catch(()=>({}))
   const active=Object.values(cached?.info||{}).filter(m=>m&&Number(m.using)===1&&valid(m.mid))
   const current=[...new Map(active.map(m=>[String(m.mid),m])).values()]
@@ -65,7 +65,9 @@ async function rooms(read,preview=false){
   return {x:coord(a[5]),y:coord(a[6]),id:String(a[0]),name:String(a[1]||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,48),links:String(a[3]??'').split(/[-,]/).map(v=>v.trim()).filter(i=>/^\d+$/.test(i))}
  }).sort((a,b)=>Number(a.id)-Number(b.id))
  if(new Set(result.map(a=>Number(a.id))).size!==result.length)reject('Duplicate room IDs. Reload your map.')
- result.forEach((r,i)=>{if(!r.name)r.name='Room '+(i+1)})
+ // The robot sends a room type. Use it when the room has no name of its own.
+ const types=new Map(list.map(a=>[String(a[0]),TYPES[a[2]]]))
+ result.forEach((r,i)=>{if(!r.name)r.name=types.get(r.id)||'Room '+(i+1)})
  const labels=result.map(r=>r.name.toLowerCase())
  const reserved=new Set(labels)
  for(const r of result)if(labels.filter(x=>x===r.name.toLowerCase()).length>1){
@@ -78,15 +80,6 @@ async function rooms(read,preview=false){
  for(const r of result)r.links=[...new Set(r.links.filter(id=>known.has(id)&&id!==r.id))].sort()
  const response={mid:String(map.mid),rooms:result}
  if(preview){
-  let info=map.info
-  if(!info){
-   try{
-    const detail=await read('getMapInfo_V2',{mid:String(map.mid),type:'0'})
-    if(String(detail?.mid)===String(map.mid)&&(detail.using==null||Number(detail.using)===1))info=detail.info
-   }catch{} // A missing outline should not hide a verified list.
-  }
-  const rings=outlines(info,result,unpack)
-  if(rings)response.outlines=rings
   const settings={}
   for(const a of list){
    if(typeof a[7]==='string'&&/^[12]-(0|1|1000)-[012]$/.test(a[7])){
