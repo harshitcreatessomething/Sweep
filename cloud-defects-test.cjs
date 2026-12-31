@@ -146,3 +146,15 @@ test('daily history outlives a bad row that reaches sweep_previous, and is bound
  // The schema can be applied again to a database that already has rows.
  db.exec(require('node:fs').readFileSync('./cloud/schema.sql','utf8'))
 })
+test('more than 80 merged rooms keep the named ones and never block saving',async t=>{
+ const {net,proc,start,later}=await home(t),many=n=>Array.from({length:n},(_,i)=>square('n'+i,i*2000))
+ await proc.stop()
+ const next=await start(),b=browser()
+ await b.open(next);next.draw(many(79),Date.now()+1000)
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.deepEqual(b.names(),{1:'Den',2:'L/R'})
+ assert.equal(row(net).floor.rooms.length,80)
+ next.draw(many(81),Date.now()+2000);later()
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.ok(['1','2'].every(id=>row(net).floor.rooms.some(r=>r.room===id)))
+})

@@ -75,6 +75,11 @@ function park(data,id,item){
  if(item)(data.parked??={})[id]=item
  else if(data.parked){delete data.parked[id];if(!Object.keys(data.parked).length)delete data.parked}
 }
+// At most 80 rooms. Drop unnamed ones first, then those not seen for longest.
+const trim=(rooms,data)=>{
+ const named=r=>!!(data.edits[r.room]||data.parked?.[r.room])
+ return rooms.length<=80?rooms:[...rooms].sort((a,b)=>named(b)-named(a)||b.at-a.at).slice(0,80)
+}
 function book(store){
  let floor,data,rev=0,warning=false,run=false
  function load(mid){
@@ -121,8 +126,7 @@ function book(store){
      }else if(!kept||kept.stamp<item.stamp)park(merged,id,{edit:item.edit,points:item.points,stamp:item.stamp})
     }
    }
-   if(indexed.size>80)return false
-   merged.rooms=[...indexed.values()]
+   merged.rooms=trim([...indexed.values()],merged)
    if(!merged.walls.length)merged.walls=saved.walls
    merged.at=Math.max(data.at,saved.at)
    merged.runs=Math.max(data.runs,saved.runs)
@@ -155,7 +159,7 @@ function book(store){
     if(lost)park(data,id,{edit,points:prev.points,stamp})
     rooms.set(line.room,{...line,at:drawing.at})
    }
-   data.rooms=[...rooms.values()].sort((a,b)=>b.at-a.at).slice(0,80)
+   data.rooms=trim([...rooms.values()],data).sort((a,b)=>b.at-a.at)
    if(walls.length)data.walls=walls
    data.at=drawing.at
    save()
