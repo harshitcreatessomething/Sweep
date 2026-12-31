@@ -16,6 +16,11 @@ function zoneBox(a,b){
  const X=Math.floor(Math.max(a[0],b[0])),Y=Math.floor(Math.max(a[1],b[1]))
  return x<X&&y<Y&&[x,y,X,Y].every(Number.isSafeInteger)?[x,y,X,Y]:null
 }
+// Both ends of a straight line, in whole millimetres.
+function zoneEnds(a,b){
+ const ends=a&&b&&[...a,...b].map(Math.round)
+ return ends&&ends.every(Number.isSafeInteger)&&(ends[0]!==ends[2]||ends[1]!==ends[3])?ends:null
+}
 // The largest rectangle inside one area that is 1 to 10 m per side and clear of every
 // room edge and reported wall. Lines run through the corners plus an even spacing, so a
 // slanted edge only makes the result smaller, never wrong. The server checks it again.
@@ -78,9 +83,10 @@ function areaBox(ring,floor){
  }
  return best
 }
-function zoneDrawing(onBox){
+function zoneDrawing(onBox,label='Cleaning rectangle'){
  const canvas=$('canvas'),plan=$('plan')
- let layer,watch,events,revision,anchor,drag,box,drawing=false
+ let layer,watch,events,revision,anchor,drag,box,drawing=false,line=false,strong=-1
+ const pick=(a,b)=>line?zoneEnds(a,b):zoneBox(a,b)
  function ready(){
   return floor&&!floor.previous&&!selected&&projectPoint&&plan.getClientRects().length&&
    projectPoint([0,0]).every(Number.isFinite)
@@ -99,16 +105,22 @@ function zoneDrawing(onBox){
   layer.replaceChildren()
   const matrix=plan.getScreenCTM()
   if(!matrix)return
-  const marker=(cx,cy)=>add('circle',{cx,cy,r:6/Math.hypot(matrix.a,matrix.b),fill:'#2455db',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke'})
+  const marker=(cx,cy,big)=>add('circle',{cx,cy,r:(big?10:6)/Math.hypot(matrix.a,matrix.b),fill:'#2455db',stroke:'white','stroke-width':2,'vector-effect':'non-scaling-stroke'})
   if(!box){
    if(anchor)marker(...projectPoint(anchor))
+   return
+  }
+  if(line){
+   const [[x1,y1],[x2,y2]]=[projectPoint(box.slice(0,2)),projectPoint(box.slice(2))]
+   for(const [stroke,width] of [['white',8],['#1740ac',5]])add('line',{x1,y1,x2,y2,stroke,'stroke-width':width,'vector-effect':'non-scaling-stroke'})
+   marker(x1,y1,strong===0);marker(x2,y2,strong===1)
    return
   }
   const [x,y]=projectPoint([box[0],box[3]]),[right,bottom]=projectPoint([box[2],box[1]])
   const rect={x,y,width:right-x,height:bottom-y,'vector-effect':'non-scaling-stroke'}
   add('rect',{...rect,stroke:'white','stroke-width':5,fill:'#2455db','fill-opacity':.25})
   add('rect',{...rect,stroke:'#1740ac','stroke-width':3,fill:'none'})
-  for(const a of [x,right])for(const b of [y,bottom])marker(a,b)
+  for(const [i,a] of [x,right].entries())for(const [j,b] of [y,bottom].entries())marker(a,b,i===j&&strong===i)
  }
  function end(){
   watch?.disconnect()
@@ -143,7 +155,7 @@ function zoneDrawing(onBox){
  }
  function move(e){
   if(e.pointerId!==drag?.id)return
-  box=zoneBox(anchor,read(e))
+  box=pick(anchor,read(e))
   refresh()
  }
  function up(e){
@@ -152,9 +164,9 @@ function zoneDrawing(onBox){
   if(!point)return resetPress()
   const tap=!drag.prior&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5
   drag=null
-  box=tap?null:zoneBox(anchor,point)
+  box=tap?null:pick(anchor,point)
   if(!box)return refresh()
-  show(box)
+  show(box,line)
   if(box)onBox([...box])
  }
  function mount(){
@@ -163,7 +175,7 @@ function zoneDrawing(onBox){
   layer=document.createElementNS(plan.namespaceURI,'svg')
   layer.id='zoneOverlay'
   layer.setAttribute('viewBox',plan.getAttribute('viewBox'))
-  layer.setAttribute('aria-label','Cleaning rectangle')
+  layer.setAttribute('aria-label',label)
   layer.style.cssText='position:absolute;top:0;left:0;z-index:1;user-select:none;touch-action:none;cursor:crosshair;pointer-events:all'
   canvas.append(layer)
   events=new AbortController()
@@ -181,15 +193,18 @@ function zoneDrawing(onBox){
   watch.observe(plan,{childList:true,attributeFilter:['style']})
   return true
  }
- function begin(){
+ function begin(asLine=false){
   end()
+  line=asLine
   if(!mount())return false
   drawing=true
   refresh()
   return true
  }
- function show(value){
-  if(!Array.isArray(value)||value.length!==4||!value.every(Number.isFinite)||value[0]>=value[2]||value[1]>=value[3])return end()
+ // `mark` is the corner (0 top left, 1 bottom right) or the end of a line to point out.
+ function show(value,asLine=false,mark=-1){
+  if(!Array.isArray(value)||value.length!==4||!value.every(Number.isFinite)||!asLine&&(value[0]>=value[2]||value[1]>=value[3]))return end()
+  line=asLine;strong=mark
   if(!layer&&!mount())return false
   drawing=false
   anchor=drag=null

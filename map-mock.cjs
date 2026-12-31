@@ -18,18 +18,20 @@ cloud.reset=()=>{
  cloud.down.clear();cloud.silent.clear();cloud.slow={};cloud.sent.length=0
 }
 // Everything that is not a read could move the robot or change a setting.
-cloud.writes=()=>cloud.sent.filter(name=>!name.startsWith('get'))
+cloud.writes=()=>cloud.sent.filter(name=>!/^get/i.test(name))
 cloud.reset()
 if(process.env.SWEEP_MOCK){
  const {data={},slow={}}=JSON.parse(process.env.SWEEP_MOCK)
  Object.assign(cloud.data,data);cloud.slow=slow
 }
 global.fetch=async(url,options)=>{
- const packet=JSON.parse(options.body),name=packet.cmdName
+ const packet=JSON.parse(options.body),name=packet.cmdName??packet.td
  cloud.sent.push(name)
  if(cloud.slow[name])await new Promise(resolve=>setTimeout(resolve,cloud.slow[name]))
  if(cloud.silent.has(name))return {ok:true,json:async()=>({ret:'ok',resp:null})}
- const value=cloud.data[name],data=typeof value==='function'?value(packet.payload.body.data):value??{}
+ const value=cloud.data[name],data=typeof value==='function'?value(packet.payload?.body.data):value??{}
+ // The cleaning log has an address and an envelope of its own.
+ if(!packet.cmdName)return {ok:!cloud.down.has(name)&&new URL(url).pathname.endsWith('/lg/log.do'),status:500,json:async()=>data}
  return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{header:cloud.headers[name],body:{code:0,data}}})}
 }
 

@@ -94,6 +94,13 @@ const text={
   "फ़ोन अनलॉक करें, Sweep खोलें, साइन इन करें और Cube चुनें। कमरे का शॉर्टकट एक योजना खोलता है। आपको खुद योजना जाँचकर सफ़ाई शुरू करनी होगी। अगर रुकने की पुष्टि नहीं हुई है, तो Cube तुरंत जाँचें।",
   "ફોન અનલૉક કરો, Sweep ખોલો, સાઇન ઇન કરો અને Cube પસંદ કરો. રૂમનો શૉર્ટકટ એક યોજના ખોલે છે. તમારે જાતે યોજના તપાસીને સફાઈ શરૂ કરવી પડશે. અટકવાની ખાતરી ન હોય તો તરત જ Cube તપાસો."
  ],
+ "When the owner opens them, Sweep also reads the Cube’s own settings, schedules and cleaning log from Yeedi. It shows them and does not store them. Changes are saved on the Cube.":[
+  "Quand le propriétaire les ouvre, Sweep lit aussi chez Yeedi les réglages, les programmes et le journal de nettoyage du Cube. Sweep les affiche sans les conserver. Les modifications sont enregistrées sur le Cube.",
+  "Cuando el propietario los abre, Sweep también lee de Yeedi los ajustes, los horarios y el registro de limpieza del Cube. Los muestra y no los guarda. Los cambios se guardan en el Cube.",
+  "Wenn der Besitzer sie öffnet, liest Sweep auch die Einstellungen, Zeitpläne und das Reinigungsprotokoll des Cube von Yeedi. Sweep zeigt sie an und speichert sie nicht. Änderungen werden im Cube gespeichert.",
+  "जब मालिक इन्हें खोलता है, तो Sweep Yeedi से Cube की अपनी सेटिंग, शेड्यूल और सफ़ाई का लॉग भी पढ़ता है। Sweep इन्हें सिर्फ़ दिखाता है, सेव नहीं करता। बदलाव Cube में सेव होते हैं।",
+  "માલિક આ ખોલે ત્યારે Sweep Yeedi પાસેથી Cubeનાં પોતાનાં સેટિંગ, શેડ્યૂલ અને સફાઈનો લૉગ પણ વાંચે છે. Sweep તે ફક્ત બતાવે છે, સાચવતું નથી. ફેરફારો Cubeમાં સચવાય છે."
+ ],
  "Why are some controls missing?":[
   "Pourquoi certaines commandes manquent-elles ?",
   "¿Por qué faltan algunos controles?",
@@ -301,7 +308,7 @@ ${landing?'':'<br><a href="/">'+t('Open Sweep')+'</a>'}</footer>${launch}</body>
 <p>${t('A secure browser cookie identifies your session for up to 7 days. With {0}, it can also hold an encrypted Yeedi session. Active use can renew it for up to 30 days from sign-in. Signing out ends this session. It leaves saved maps in place.',strong('Stay signed in'))}</p></section>
 
 <section><h2>${t('What the Cube shares')}</h2>
-<p>${t('Sweep reads the robot’s status, battery, faults, cleaning settings and positions from Yeedi’s cloud. If you use controls, Sweep sends your requests through that cloud. Readings can continue while a session is active even if you close the page.')}</p>
+<p>${t('Sweep reads the robot’s status, battery, faults, cleaning settings and positions from Yeedi’s cloud. If you use controls, Sweep sends your requests through that cloud. Readings can continue while a session is active even if you close the page.')} ${t('When the owner opens them, Sweep also reads the Cube’s own settings, schedules and cleaning log from Yeedi. It shows them and does not store them. Changes are saved on the Cube.')}</p>
 <p>${t('Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. For up to 6 of the latest runs per floor, Sweep also keeps the positions the Cube reported, with their times, so that you can replay them. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.')} ${t('Sweep also keeps the no-go lines, no-go areas and no-mop areas that the Cube reports.')}</p></section>
 
 <section><h2>${t('Where copies live')}</h2>

@@ -15,7 +15,7 @@ def check_flat_at_once(t):
     def stub(r):
         if r.request.url == 'https://test.invalid/':
             return r.fulfill(content_type='text/html', body=HTML)
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='c'), read=frame)[r.request.post_data_json['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='c'), read=frame, cubeLog=dict(rows=[]))[r.request.post_data_json['op']])
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
     until(t, 'sweepSolid.read().shown&&!sweepSolid.read().moving')

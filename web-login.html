@@ -25,9 +25,9 @@ body{background:var(--page)}
 #reports [data-kind=missing] span{color:var(--muted)}
 #reports section>div>*{min-width:0;overflow-wrap:anywhere}
 #cleaningHistory small{display:block;line-height:1.45;color:var(--muted)}
-#runHistory{list-style:none;margin:8px 0;padding:0}
-#runHistory time{font-weight:650}
-#runHistory span{display:block;font-variant-numeric:tabular-nums}
+#runHistory,#cubeLog ol{list-style:none;margin:8px 0;padding:0}
+#runHistory time,#cubeLog time{font-weight:650}
+#runHistory span,#cubeLog span{display:block;font-variant-numeric:tabular-nums}
 #feedback:empty,#steerNote:empty{display:none}
 #feedback,#steerNote,#driveReady{color:var(--info)}
 #feedback[data-alert=true],#steerNote[data-alert=true]{color:var(--bad)}
@@ -342,6 +342,59 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #care{margin:20px 0 4px}
 #firmware{margin-top:22px}
 #firmware .between{flex-wrap:wrap}
+#cubeSettings .hint{color:var(--info)}
+#cubeNote:empty{display:none}
+#cubeNote[data-bad=true]{color:var(--bad)}
+.cubeRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.cubeRow>span:first-child{flex:1 1 150px}
+.cubeRow select,.cubeRow input[type=time]{min-height:44px;width:auto;margin:0;padding:6px 10px;font:inherit;font-size:16px;font-weight:450;background:var(--field);color:inherit;border:1px solid var(--edge);border-radius:12px}
+.cubeRow .slide,.cubeRow .times{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cubeRow .times{flex:1 0 100%}
+.cubeRow output{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+.cubeRow input[type=range]{width:150px;min-height:44px;accent-color:var(--brand)}
+.flip{position:relative;flex:none;width:58px;height:44px;background:none;padding:0}
+.flip::before{content:"";position:absolute;inset:8px 3px;border-radius:14px;background:var(--track);border:1px solid var(--line)}
+.flip::after{content:"";position:absolute;top:11px;left:6px;width:22px;height:22px;border-radius:50%;background:var(--paper);box-shadow:0 1px 3px #0005;transition:left .15s}
+.flip[aria-checked=true]::before{background:var(--brand)}
+.flip[aria-checked=true]::after{left:30px}
+#cubePart h3{margin:20px 0 8px}
+#cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+#cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
+#cubeRead,#cubeLog button{min-height:44px;margin-top:10px}
+#cubeLog h3{margin:22px 0 4px}
+#cubeLog p{font-size:14px;margin:4px 0;color:var(--info)}
+#cubeLog p:empty{display:none}
+#cubeAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
+#cubeAsk[hidden],#cubeJobs[hidden],#cubeParts[hidden],#cubeRows[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.flip::after{transition:none}}
+/* Zones on the Cube. The panel takes the place of the tabs. Stop stays above it. */
+#zoneTools button{min-height:44px;padding:0;font-size:15px}
+.stage:has(#plan[style*="display: none"]) #zoneTools,.stage:has(+aside :is(#zoneEdit:not([hidden]),#nearby:checked)) #zoneTools,
+.stage:has(+aside #zoneEdit:not([hidden])) :is(#mapZones,#layer,#solidToggle),aside:has(#zoneEdit:not([hidden])) #overview{display:none}
+.stage:has(+aside #zoneEdit:not([hidden])) #plan{pointer-events:none}
+#zoneEdit h2{font-size:20px;letter-spacing:-.5px}
+#zoneEdit h3{font-size:16px;margin:14px 0 6px}
+#zoneEdit p{font-size:14px;line-height:1.45;margin:6px 0}
+#zoneEdit button{min-height:44px}
+#zoneEditNote:empty{display:none}
+#zoneEdit #zoneEditNote{padding:10px 14px;background:var(--tint);border-radius:12px;color:var(--info)}
+#zoneEdit #zoneEditNote[data-bad=true]{color:var(--bad)}
+#zoneEdit .room svg{width:34px;height:21px;flex:none}
+#zoneEdit .choices{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#zoneEdit .choices button{flex:1 1 auto;padding:8px 14px;border-radius:13px}
+#zoneEdit .choices [aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
+#zonePad{display:grid;grid-template-columns:repeat(3,56px);gap:6px;justify-content:center;margin:10px 0}
+#zonePad button{min-height:48px;border-radius:13px;background:var(--tint);color:var(--link);font-size:21px}
+#zonePad :is([data-x="0"]){grid-column:2}
+#zonePad [data-x="-1"]{grid-column:1;grid-row:2}
+#zonePad [data-x="1"]{grid-column:3;grid-row:2}
+#zoneShapeSize{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+#zoneDelete{color:var(--bad)}
+#zoneAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
+#newVersion{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:10px 16px;padding:8px 14px;background:var(--tint);border-radius:14px;font-size:15px}
+#newVersion[hidden]{display:none}
+#newVersion span{flex:1 1 200px}
+#newVersion button{min-height:44px;color:var(--link);font-weight:600}
 #fwInstalled{font-size:14px}
 #weekSummary h2{margin-bottom:8px}
 #weekSummary h3{margin:16px 0 6px}
@@ -349,7 +402,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #eraseData summary{color:var(--bad)}
 #spot>.between{margin-top:10px}
 #weekSummary+#cleaningHistory,#runsPart details{border-top:1px solid var(--line);margin-top:10px}
-#runHistory li{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#runHistory li,#cubeLog li{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 #connection{margin-top:10px}
 #runHint,#calendarNote{margin:8px 0}
 #runNow{width:100%}
@@ -417,6 +470,8 @@ html:not(:lang(en)) #deck #go{flex-direction:column;gap:2px}
 html:not(:lang(en)) #badge{white-space:normal}
 /* Long legends and accessible labels must not collapse the room editing surface. */
 @media(max-width:760px){
+ .stage:has(#zoneTools:not([hidden])){height:auto;min-height:calc(50dvh + 72px)}
+ .stage:has(#zoneTools:not([hidden])) #canvas{flex:1 0 auto;height:clamp(160px,30dvh,300px)}
  .stage:has(#mapZones:not([hidden])){height:auto;min-height:calc(50dvh + 72px)}
  .stage:has(#mapZones:not([hidden])) #canvas{flex:1 0 auto;height:clamp(160px,30dvh,300px)}
  /* Editing and steering use a short drawing. The rest grows with the legend, so that the
@@ -1249,8 +1304,9 @@ function placeStop(){
  const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
  // Viewers have no Drive tab or ticket. Keep their only action in reach.
- const stopOnly=$('go').hidden
- nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&(!!quiet||activeView===4&&!selected)
+ // While zones are edited the map fills a phone, and Stop also cancels a change.
+ const stopOnly=$('go').hidden,editingZones=$('zoneEdit')?.hidden===false
+ nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&!editingZones&&(!!quiet||activeView===4&&!selected)
 }
 if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
@@ -1774,7 +1830,7 @@ function buttons(){
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
- const reviewing=activeView===1||!!selected
+ const reviewing=activeView===1||!!selected||$('zoneEdit')?.hidden===false
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
@@ -1990,6 +2046,7 @@ function historyDate(time){
 function historyLanguage(){
  for(const time of $('runHistory').querySelectorAll('time'))historyDate(time)
  if(runLog)showWeeks()
+ /*LIVE_ONLY*/cubeLog.language()/*END_LIVE*/
  window.sweepReplay?.language?.()
 }
 function showHistory(rows,replays=[]){
@@ -2021,6 +2078,7 @@ function showHistory(rows,replays=[]){
   historyDate(time)
   list.append(item)
  }
+ /*LIVE_ONLY*/cubeLog.draw()/*END_LIVE*/
 }
 // Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
 function historyRows(rows){
@@ -2120,6 +2178,21 @@ function forgetNative(){
 /*END_LIVE*/
 setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
 new MutationObserver(positionView).observe($('plan'),{childList:true})
+/*LIVE_ONLY*/
+// The server puts its own page label here. A reading with another label means that Sweep was
+// updated while this page stayed open. Never reload by itself: Stop has to stay on the screen.
+const pageBuild='SWEEP_BUILD',newVersion=document.createElement('div')
+newVersion.id='newVersion';newVersion.hidden=true;newVersion.setAttribute('role','status')
+newVersion.innerHTML='<span>A new version of Sweep is ready.</span><button type="button" id="getVersion">Update now</button>'
+main.before(newVersion)
+function noticeVersion(build){
+ newVersion.hidden=!/^[0-9a-f]{12}$/.test(pageBuild)||!/^[0-9a-f]{12}$/.test(build||'')||build===pageBuild
+}
+$('getVersion').onclick=()=>{
+ if(selected||saving||importing){newVersion.firstChild.textContent='Save or cancel your map edit first. Then press Update now.';return}
+ location.reload()
+}
+/*END_LIVE*/
 let fwSession=0
 function showInstalled(value){
  $('fwInstalled').textContent=value?'Installed · '+value:'Installed version unavailable'
@@ -2133,12 +2206,16 @@ $('fwCheck').onclick=async()=>{
   if(session!==fwSession)return
   if(data.installed)showInstalled(data.installed)
   const rows=[]
-  if(data.reported)rows.push('OTA version '+data.reported)
+  if(data.reported)rows.push((data.newer===true?'Newer version offered · ':'OTA version ')+data.reported)
+  if(data.newer===false)rows.push('No newer version offered')
   if(typeof data.automatic==='boolean')rows.push('Automatic updates '+(data.automatic?'on':'off'))
   message.textContent=rows.length?rows.join(' · '):'Your Cube returned no update details.'
  }catch(e){if(session===fwSession)message.textContent=e.message}
  finally{if(session===fwSession)button.disabled=false}
 }
+/*CUBE_PANEL*/
+/*ZONE_EDIT*/
+/*SCHEDULE_PANEL*/
 /*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
@@ -2150,6 +2227,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
+ newVersion.hidden=true;cubePanel.reset();cubeLog.reset();zoneEditor.reset();schedulePanel.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -2198,7 +2276,13 @@ async function api(q){
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
+ if(q.op==='cubeSchedule'&&(result.status===400||result.status===409)){
+  const {error}=await result.json()
+  if(binding!==tabBinding)throw Error('Session changed')
+  throw Object.assign(Error(error||(result.status===409?'Another request is running. Nothing was sent.':'')),{scheduleError:true})
+ }
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
+ if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){
@@ -2227,7 +2311,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result)
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result);zoneEditor.read(result)/*END_LIVE*/
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
@@ -2246,6 +2330,7 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
   updateRemote(result,sent)
+  /*LIVE_ONLY*/schedulePanel.read(result)/*END_LIVE*/
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)
@@ -2259,7 +2344,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString(document.documentElement?.lang||undefined)
- }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/schedulePanel.reset();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 /*LIVE_ONLY*/
 $('retrySession').onclick=()=>boot()
@@ -2281,6 +2366,7 @@ async function boot(q={op:'session'}){
   const result=await api(q)
   if(!result.reconnected)doctor.session(result)
   if(result.binding){
+   if(tabBinding!==result.binding||q.op==='select')schedulePanel.reset()
    if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
    tabBinding=result.binding
   }

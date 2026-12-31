@@ -45,11 +45,11 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  cloud.data.getOta={ver:'4.5.6',supportAuto:1,autoSwitch:0,url:'https://private.invalid'}
  cloud.headers.getOta={fwVer:'3.1.4',serial:'private'}
  const beforeFirmware=cloud.sent.length
- assert.deepEqual(await A({op:'firmware',action:'Start',name:'setOta'}),{installed:'3.1.4',reported:'4.5.6',automatic:false})
+ assert.deepEqual(await A({op:'firmware',action:'Start',name:'setOta'}),{installed:"3.1.4",reported:"4.5.6",newer:true,automatic:false})
  assert.deepEqual(cloud.sent.slice(beforeFirmware).filter(n=>/ota/i.test(n)),['getOta'])
  cloud.data.getOta={ver:'https://private.invalid',autoSwitch:1}
  cloud.headers.getOta={fwVer:'<script>'}
- assert.deepEqual(await A({op:'firmware'}),{installed:null,reported:null,automatic:null})
+ assert.deepEqual(await A({op:'firmware'}),{installed:null,reported:null,newer:null,automatic:null})
  cloud.silent.add('getOta')
  await A({op:'firmware'},503)
  cloud.silent.delete('getOta')

@@ -9,7 +9,7 @@ const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
 const notifier=require('./notices.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,cubeSettings=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  if(testEmail!=null)testEmail=testEmail.trim().toLowerCase()
  const invited=new Map()
@@ -24,6 +24,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  if(invited.size>10)throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
  const zones=remote&&zoneRuns===true
+ const cubed=remote&&cubeSettings===true
+ const schedules=require('./cube-schedule.cjs')
  const {control,interrupt,sampleStatus,familyAction}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  // Keep the owner's envelope. Older guest tickets lack a grant ID, and
@@ -52,7 +54,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   return privateStore(scope,dir,Buffer.from(hash('storage',scope),'hex'),'.account')
  }
  const alerts=notices?notifier.create({origin,aliases,key,hash,boxes,archive,ledger,erasedAt,now,...(notices===true?{}:notices)}):null
- const html=alerts?alerts.page(plain):plain
+ const marked=alerts?alerts.page(plain):plain
+ // The page carries this label. A page that was opened earlier sees another one in its
+ // next reading and offers to load the new version.
+ const build=hash('page',marked).slice(0,12),html=marked.replace('SWEEP_BUILD',build)
  // With notices off and no archive, only the disk knows this device. Signing out must still
  // remove it, or it would be told again once they are on. An archive keeps the sign-out.
  function dropNotices(s){
@@ -96,7 +101,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  function start(country,saved,member){
   let mapStore
-  const hosted={remote,zones,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
+  const hosted={remote,zones,cubeSettings:cubed,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    mapStore=boxes.cache(alias,floorStore(country,uid,alias))
@@ -758,11 +763,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,history:r.client.floor()?.history()??null,replays:r.client.coverage()?.replays(r.client.floor()?.active())??[],backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     info.role=s.role
+    info.build=build
     if(roster&&!s.guest)info.manageHousehold=true
     if(remote)info.canStop=true
     const enabled=remote&&s.role!=='viewer'
     if(enabled)info.remoteEnabled=true
     if(zones&&!s.guest)info.zoneEnabled=true
+    if(cubed&&s.role==='owner')info.cubeEnabled=true
     if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
     if(remote&&r.gate.late&&now()-r.gate.late.at<60000)info.late=r.gate.late.action
     if(enabled&&!r.gate.pending){
@@ -779,6 +786,88 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash('firmware',r.id),12))return send(429)
     try{return send(200,await r.client.handle({op:'firmware'}))}
     catch{return send(503,{error:'No update details received. Check that your Cube is online.'})}
+   }
+   if(q.op==='cubeLog'){
+    if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    if(!limit(hash('cube-log',r.gate.id),12))return send(429)
+    const rows=await r.client.log().catch(()=>null)
+    if(sessions.get(token)!==s)return send(401)
+    return rows?send(200,{rows}):send(503,{error:'Yeedi did not send the log. Try again later.'})
+   }
+   // Settings, sounds and station jobs of the Cube itself. Owner only, one at a time. They
+   // never hold back Stop: a Stop ends the wait and drops a change that was not sent yet.
+   if(['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op)){
+    if(!cubed||s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    const fields={cube:[],cubeSet:['key','value','was','confirm'],cubeDo:['action','confirm'],cubeRenew:['part','was','confirm'],
+     cubeZones:[],cubeZone:['act','kind','corners','line','id','was','view','dock','confirm']}[q.op],reads=['cube','cubeZones'].includes(q.op)
+    if(Object.keys(q).some(k=>!['op','binding',...fields].includes(k)))return send(400)
+    if(!reads&&q.confirm!==true)return send(400,{error:'Confirm this change first.'})
+    if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.'})
+    if(!limit(hash(reads?'cube-read':'cube-write',r.gate.id),reads?20:40))return send(429)
+    const client=r.client,epoch=r.gate.epoch
+    const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch&&!retired&&!r.erasing
+    const resting=async()=>{
+     const state=await client.handle({op:'read'}).catch(()=>null)
+     return state?.clean==='idle'&&state.dock==='charging'
+    }
+    r.gate.cubeBusy=true
+    try{
+     const {cube}=client
+     if(q.op==='cubeZones'||q.op==='cubeZone'){
+      // The page names the floor it shows without learning the ID of the map.
+      const view=()=>hash('zone-map',r.id,client.floor()?.active())
+      if(q.op==='cubeZone'&&q.view!==view())return send(400,{error:'The map changed. Read the zones again. Nothing was sent.'})
+      const result=q.op==='cubeZones'?await client.cubeZones.list():await client.cubeZones.change(q,{current,resting})
+      if(sessions.get(token)!==s)return send(401)
+      return send(200,reads?{...result,view:view()}:result)
+     }
+     const result=q.op==='cube'?{values:await cube.settings(),parts:await cube.parts().catch(()=>[])}:
+      q.op==='cubeSet'?await cube.change(q,{current,resting}):
+      q.op==='cubeDo'?await cube.job(q.action,{current,resting}):await cube.renew(q.part,q.was,{current})
+     if(sessions.get(token)!==s)return send(401)
+     return send(200,result)
+    }catch(e){return send(400,{error:e.userMessage||'No answer from your Cube. Check that it is online.'})}
+    finally{r.gate.cubeBusy=false}
+   }
+   // Schedules that the Cube keeps and starts by itself. The page never sends a stored row or
+   // an ID of its own: it names one entry of the list it was shown, and that list is used up.
+   if(q.op==='cubeSchedule'){
+    if(!cubed||s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    const shown=s.schedules,listing=q.do==='list'
+    s.schedules=null
+    const {op,binding,...change}=q
+    if(listing&&Object.keys(change).length!==1)return send(400)
+    if(!listing&&(!shown||shown.robot!==r||shown.client!==r.client||q.version!==shown.token))return send(400,{error:'This list is out of date. Read the schedules again.'})
+    if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.'})
+    if(!limit(hash(listing?'cube-read':'cube-write',r.gate.id),listing?20:40))return send(429)
+    const client=r.client,epoch=r.gate.epoch,{direct}=client.cube
+    const open=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&!r.erasing
+    // An answer without content is an empty list. No answer at all throws before this.
+    const rows=async()=>{const {name,data}=schedules.read(),got=await direct.read(name,data);return got&&typeof got==='object'&&!Object.keys(got).length?[]:got}
+    const present=view=>{
+     if(!view.version)return view
+     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client}
+     return {...view,version:s.schedules.token}
+    }
+    r.gate.cubeBusy=true
+    try{
+     const [before,map]=await Promise.all([rows(),direct.map()])
+     if(!open())return send(401)
+     if(listing)return send(200,present(schedules.list(before,map)))
+     let command
+     try{command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
+     catch(e){
+      if(e.code!=='STALE')throw e
+      return send(200,present({...schedules.list(before,map),outcome:'stale'}))
+     }
+     if(r.gate.epoch!==epoch||retired)return send(400,{error:'Cancelled. Nothing was sent.'})
+     // A lost acknowledgement does not tell whether the Cube kept it. Only the next reading does.
+     await direct.send(command.name,command.data).catch(()=>{})
+     const after=await rows().catch(()=>null)
+     if(!open())return send(401)
+     return send(200,present(schedules.result(command,after,map)))
+    }catch(e){return send(400,{error:e.code==='INVALID'?'Check the time, days and rooms. Nothing was sent.':e.code==='UNREADABLE'?'Sweep can’t read the schedules on this Cube. Nothing was changed.':'No answer from your Cube. Check that it is online.'})}
+    finally{r.gate.cubeBusy=false}
    }
    if(q.op==='diagnostics'){
     if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=12)return send(400)

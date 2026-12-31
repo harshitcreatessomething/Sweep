@@ -19,6 +19,26 @@ Public store and press reviews read on 31 December 2026. Counts are separate rev
 
 Owners like the quick setup, simple layout, room cleaning, no-go zones, per-room settings, schedules, Do Not Disturb, station controls, wear tracking and voice control. Sweep must not be worse at these.
 
-Still behind the stock app: schedules that run by themselves, editing no-go zones on the robot, voice assistants, notices when the app is closed.
+## Where Sweep stands against the stock app
+
+"Built" means tested with a simulated Cube only. Everything marked with a switch is off until the owner has tried it beside the Cube.
+
+| Stock app | Sweep | Switch |
+|---|---|---|
+| Schedules that run by themselves | Built. The Cube keeps them and starts by itself, so Sweep may sleep and stores no sign-in | `SWEEP_CUBE_SETTINGS` |
+| No-go and no-mop zones: add, move, delete | Shown today. Editing is being built. The older command it needs may not work on this Cube | `SWEEP_CUBE_SETTINGS` |
+| Do Not Disturb, child lock, volume, resume after charging, more suction on carpet | Built | `SWEEP_CUBE_SETTINGS` |
+| Auto-empty, mop wash interval, drying time, wash, dry and empty now | Built | `SWEEP_CUBE_SETTINGS` |
+| Find the robot, reset a part counter | Built | `SWEEP_CUBE_SETTINGS` |
+| Firmware | Version, newer version offered, switch for automatic updates. No "install now": no documented command | `SWEEP_CUBE_SETTINGS` |
+| Cleaning log of the last runs | Built, read only, joined with Sweep's own history and replay | None |
+| Notices when the app is closed | Built for browsers and the iPhone Home Screen app | `SWEEP_NOTICES` |
+| Siri | Built in the iPhone app | None |
+| Alexa and Google Assistant | Missing. Needs a skill and account linking that both companies have to approve | |
+| Rename, merge or split rooms in the Cube's own map | Missing on purpose. A wrong write can damage the map. Sweep keeps its own names and up to 6 areas per room | |
+| Choose between saved floors, voice language | Missing. No confirmed command for this model | |
+| Pairing and Wi-Fi setup, new account | Needs the Yeedi app | |
+
+Only in Sweep: 3D home, replay of a cleaning, "Not seen here", up to 6 areas per room, room order by doorways, time estimates, connection doctor with a reason, export and encrypted backup, access for guests that ends by itself, deletion of all data.
 
 Main sources: the App Store pages of `id1509407909` in eight countries, Google Play `com.yeedi.app`, Best Buy, TechRadar, Top Ten Reviews, 9to5Google, Trusted Reviews and The Ambient.

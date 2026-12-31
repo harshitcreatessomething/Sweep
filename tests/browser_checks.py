@@ -190,7 +190,7 @@ def check_route(t):
             return r.fulfill(status=400 if 'error' in data else 200, json=data)
         if op not in ['session', 'read']:
             return r.abort()
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[op])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame, cubeLog=dict(rows=[]))[op])
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
     t.locator('#tabs button', has_text='Route').click()
@@ -275,7 +275,7 @@ def check_preview(t):
         if op == 'route':
             assert r.request.post_data_json['floorRevision'] == 1
             return r.fulfill(json=dict(plan='private-token', ids=['0','1'], legs=[], before=2, after=2))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[op])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[op])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -354,7 +354,7 @@ def check_routine(t):
         if q['op'] == 'control':
             actions.append(q)
             return r.fulfill(json=dict(ack=True, at=101))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -362,7 +362,7 @@ def check_routine(t):
     t.select_option('#baseRoom', '0')
     t.locator('#targets button').nth(1).click()
     t.click('#compare')
-    t.get_by_text('Weekly reminder', exact=True).click()
+    t.locator('#routine summary', has_text='Weekly reminder').click()
     t.fill('#runWhen','2099-11-30T09:30')
     with t.expect_download() as download:
         t.click('#addReminder')
@@ -412,7 +412,7 @@ def check_start_result(t):
         if q['op']=='control':
             actions.append(q['action'])
             return r.fulfill(json=dict(ack=True,at=frame['at']+1))
-        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[q['op']])
     def report(clean,delta,**extra):
         frame['at'] += delta
         frame['state'] = dict(clean=clean,dock='charging',battery=80) | extra
@@ -471,7 +471,7 @@ def check_history(t):
             return r.abort()
         op = r.request.post_data_json['op']
         ops.append(op)
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[op])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[op])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -497,7 +497,7 @@ def check_history(t):
     assert rows.count() == 1
     t.evaluate('promptUser()')
     assert not t.text_content('#runHistory') and t.is_hidden('#cleaningHistory')
-    assert not errors and set(ops)=={'session','read'}, (errors,ops)
+    assert not errors and set(ops)=={'session','read','cubeLog'}, (errors,ops)
 
 
 def check_replay(t):
@@ -535,7 +535,7 @@ def check_replay(t):
         if q['op'] == 'replay':
             assert q['run'] == at
             return r.fulfill(json=dict(replay=path))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     def pixels(sample):
         """Count canvas pixels that match, for example the shading or the dots."""
@@ -645,7 +645,7 @@ def check_replay(t):
     t.evaluate('promptUser()')
     assert t.is_hidden('#replayStage') and not t.text_content('#replayRooms')
     assert t.evaluate("document.querySelector('#replayCanvas').width") == 0
-    assert not errors and set(ops) == {'session', 'read', 'replay'}, (errors, ops)
+    assert not errors and set(ops) == {'session', 'read', 'replay', 'cubeLog'}, (errors, ops)
 
 
 def check_insights(t):
@@ -676,7 +676,7 @@ def check_insights(t):
         if q['op'] == 'diagnostics':
             rows = [dict(key='Consumables', status='reported', values={'Filter': 62, 'Main brush': 4, 'Side brush': 30})]
             return r.fulfill(json=dict(rows=rows, more=False))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     def fits():
         assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -751,7 +751,7 @@ def check_settings(t):
         if q['op'] == 'control':
             actions.append(q['action'])
             return r.fulfill(json=dict(ack=True, at=101))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -825,7 +825,7 @@ def check_erase(t):
         if q['op'] == 'session' and not signed['value']:
             return r.fulfill(json=dict(login=True))
         return r.fulfill(json=dict(session=dict(selected=True, binding=account['name'], cacheId='mine'), read=frame,
-                                 restoreMap=dict(accepted=True))[q['op']])
+                                 restoreMap=dict(accepted=True), cubeLog=dict(rows=[]))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -944,7 +944,7 @@ def check_controls(t):
             result = dict(frame, same=True)
             del result['floor']
             return r.fulfill(json=result)
-        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -1025,7 +1025,7 @@ def check_press(t):
         if q['op'] == 'control':
             actions.append(q['action'])
             return r.fulfill(json=dict(ack=True, at=frame['at']))
-        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame, cubeLog=dict(rows=[]))[q['op']])
 
     frame['state'] = dict(clean='cleaning', dock='not charging', battery=80)
     t.route('**/*', stub)
@@ -1196,7 +1196,7 @@ def check_3d(t):
             return r.abort()
         op = r.request.post_data_json['op']
         ops.append(op)
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[op])
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame, cubeLog=dict(rows=[]))[op])
 
     read = lambda key: t.evaluate('sweepSolid.read()')[key]
 
