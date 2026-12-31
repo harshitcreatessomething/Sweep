@@ -362,7 +362,7 @@ def check_routine(t):
     t.select_option('#baseRoom', '0')
     t.locator('#targets button').nth(1).click()
     t.click('#compare')
-    t.get_by_text('Weekly reminder', exact=True).click()
+    t.locator('#routine summary', has_text='Weekly reminder').click()
     t.fill('#runWhen','2099-11-30T09:30')
     with t.expect_download() as download:
         t.click('#addReminder')

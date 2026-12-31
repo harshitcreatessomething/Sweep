@@ -17,7 +17,7 @@ function capture(overrides={}){
   ${slice('const lifetime=300000','const bar=')}
   ${slice('window.sweepTrail=','// The base maps')}
   const showHistory=()=>{}
-  ${slice('function historyRows','const pageBuild=')}
+  ${slice('function historyRows','setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()')}
   return (result,selection=selected)=>{selected=selection;publishFrame(result,499900)}`)(...Object.values(env))
  return (result,selection)=>{send(result,selection);return posted}
 }
