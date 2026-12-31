@@ -56,9 +56,9 @@ async function launch(t,archive,{mid='1',drawing=true,country='ca',now=Date.now}
  return call
 }
 const read={op:'read'}
-// One extra row per Cube names its saved floors, so that a deletion finds them all.
+// One extra row per account names its saved floors, so that a deletion finds them all.
 const hash=(...f)=>require('node:crypto').createHmac('sha256',Buffer.alloc(32,15)).update(JSON.stringify(f)).digest('hex')
-const index=(country='ca')=>hash('archive-index-v1',hash('map',country,'fake','fake'))
+const index=(country='ca')=>hash('archive-index-v1',country,'fake')
 const maps=store=>[...store.rows].filter(([id])=>![index(),index('us')].includes(id))
 const edit=floor=>({op:'edit',revision:floor.revision,room:'1',names:['Private room name']})
 test('cloud map restores on a fresh disk without browser data, repeated reads do not write',async t=>{
@@ -80,8 +80,8 @@ test('cloud map restores on a fresh disk without browser data, repeated reads do
  await b(read);await a(read)
  assert.equal(store.puts,3)
  // First server: deletion time, map, index, and the deletion time again after its first
- // save. Second server: deletion time and map. Later reads and edits ask nothing.
- assert.equal(store.gets,6)
+ // save. Second server: deletion time, map and index. Later reads and edits ask nothing.
+ assert.equal(store.gets,7)
 })
 test('map keys isolate countries and floors, mismatched archives cannot overwrite saved data',async t=>{
  const store=memory(),a=await launch(t,store)

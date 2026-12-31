@@ -3,7 +3,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
 const {cloud,square,d1,boot,browser,id,hash,alias,boxes}=require('./archive-fixture.cjs')
 const rooms=[square('1'),square('2',2000)]
-const marker=hash('erased-v1','ca','fake'),index=hash('archive-index-v1',alias)
+const marker=hash('erased-v1','ca','fake'),index=hash('archive-index-v1','ca','fake')
 const erase={op:'erase',confirm:true}
 const everything=net=>['sweep_floors','sweep_previous','sweep_history'].flatMap(table=>net.db.prepare('SELECT id FROM '+table).all().map(r=>table+' '+r.id)).sort()
 const files=proc=>fs.readdirSync(proc.dir).filter(f=>f.endsWith('.floor'))
@@ -205,4 +205,51 @@ test('a first save that lands just after the deletion is removed again',async t=
  assert.equal((await b.call(proc,erase)).erased,true)
  slow.resolve();await read
  assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('also deletes the maps of a Cube that left the account, and rows from before the index',async t=>{
+ const {net,proc,b,start}=await home(t)
+ // Saved by an earlier version: a row, but no index yet. Opening it lists it.
+ net.db.prepare('DELETE FROM sweep_floors WHERE id=?').run(index)
+ await proc.stop()
+ const next=await start(),again=browser(undefined,b.backup)
+ await again.open(next);next.draw(rooms);assert.equal((await again.read(next)).cloud,'saved')
+ assert.deepEqual(boxes.open(index,net.rows().find(r=>r.id===index).value).floors,[{alias,mid:'1'}])
+ // Another Cube of this account that is no longer in its list of devices.
+ const sold='b'.repeat(64),row=hash('archive-v1',sold,'9')
+ net.db.prepare('INSERT INTO sweep_floors VALUES(?,?,?,?)').run(row,'v','sealed',1)
+ net.db.prepare('INSERT INTO sweep_history VALUES(?,?,?,?,?)').run(row,1,'v','sealed',1)
+ net.db.prepare('UPDATE sweep_floors SET value=? WHERE id=?').run(boxes.seal(index,{floors:[{alias,mid:'1'},{alias:sold,mid:'9'}]}),index)
+ assert.equal((await again.call(next,erase)).erased,true)
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('an index that cannot be read stops the deletion instead of leaving maps behind silently',async t=>{
+ const {net,proc,b}=await home(t)
+ net.db.prepare("UPDATE sweep_floors SET value='damaged' WHERE id=?").run(index)
+ const r=await b.call(proc,erase)
+ assert.equal(r.status,409);assert.match(r.error,/could not confirm/)
+ assert.ok(net.rows().some(r=>r.id===id('1')))
+})
+test('a start is refused during a deletion, a deletion is refused right after a start',async t=>{
+ let shift=0
+ const {net,proc,b}=await home(t,{now:()=>Date.now()+shift,app:o=>require('./hosted.cjs').create({...o,enableRemote:true,testEmail:'owner@example.invalid'})})
+ cloud.data.getChargeState={isCharging:1}
+ const acts=[]
+ cloud.data.clean_V2=body=>{acts.push(body.act);return {}}
+ const press=async action=>b.call(proc,{op:'control',action,ticket:(await b.read(proc)).ticket})
+ const {ticket}=await b.read(proc);assert.ok(ticket)
+ const slow=Promise.withResolvers(),entered=Promise.withResolvers()
+ net.gate=async body=>{if(body.op==='erase'&&!body.ids.length){net.gate=null;entered.resolve();await slow.promise;throw Error('offline')}}
+ const deleting=b.call(proc,erase);await entered.promise
+ const start=await b.call(proc,{op:'control',action:'Start',ticket})
+ assert.equal(start.status,409);assert.match(start.error,/Nothing was sent/)
+ const stop=await b.call(proc,{op:'control',action:'Stop'})
+ assert.equal(stop.status,200,stop.error)
+ slow.resolve();assert.equal((await deleting).status,409)
+ shift=5000 // The pause between two commands.
+ assert.deepEqual(acts,['stop'])
+ assert.equal((await press('Start')).status,200);assert.deepEqual(acts,['stop','start'])
+ // The Cube has said ok, but does not report that it is cleaning yet.
+ assert.equal((await b.read(proc)).state.clean,'idle')
+ const r=await b.call(proc,erase)
+ assert.equal(r.status,409);assert.match(r.error,/busy/)
 })

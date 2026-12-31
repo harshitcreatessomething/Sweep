@@ -868,8 +868,12 @@ $('eraseNow').onclick=async()=>{
   const result=await api({op:'erase',confirm:true})
   // A late answer must not write this browser's copy again.
   cacheKey=undefined
-  for(const id of result.cacheIds)try{localStorage.removeItem(backupKey(id))}catch{}
-  history.replaceState(null,'','/#deleted');location.reload()
+  let kept=false
+  for(const id of result.cacheIds)try{
+   localStorage.removeItem(backupKey(id))
+   if(localStorage.getItem(backupKey(id))!==null)kept=true
+  }catch{kept=true}
+  history.replaceState(null,'',kept?'/#deleted-except-browser':'/#deleted');location.reload()
  }catch(e){
   $('eraseNote').textContent=e.name==='Error'?e.message:'Connection lost. Sweep could not confirm the deletion. Try again.'
   $('eraseConfirm').checked=$('eraseConfirm').disabled=false
@@ -1287,9 +1291,11 @@ async function sync(){
  }catch{if(!main.hidden&&!recovering){if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
-if(location.hash==='#deleted'){
+if(['#deleted','#deleted-except-browser'].includes(location.hash)){
+ const kept=location.hash!=='#deleted'
  history.replaceState(null,'','/')
- $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'
+ $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'+
+  (kept?' This browser did not let Sweep remove its own encrypted copy. Clear this site’s data in your browser settings.':'')
  $('erasedNote').hidden=false
 }
 async function boot(q={op:'session'}){

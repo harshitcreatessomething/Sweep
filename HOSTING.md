@@ -86,7 +86,7 @@ Each account, robot and floor has a separate opaque key. The Worker stores seale
 **Checks → Delete my Sweep data** erases every floor that Sweep saved for the signed-in Yeedi account: its rows in sweep_floors, sweep_previous and sweep_history, the files on this server and this browser's copy. It ends every session of that account and refuses older remembered logins. It never touches the Cube, its own map or the Yeedi account.
 
 - **Update the Worker first.** Deploy the current `cloud/worker.mjs` to the existing Worker. It needs no schema change and no new secret. With an older Worker, Sweep reports that it could not confirm the deletion and changes nothing.
-- One sealed index row per Cube names its saved floors, so that a deletion also finds floors the Cube no longer reports. It is written with the first save after this update. A floor saved only by an earlier version is found while it is the active floor.
+- One sealed index row per account names its saved floors, so that a deletion also finds Cubes that left the account and floors a Cube no longer reports. A floor is listed when it is saved, or when an existing row is first opened after this update. A floor saved by an earlier version that was never opened again needs an operator.
 - One sealed row with the time of the deletion stays. It keeps older browser copies and remembered logins from bringing the data back. It holds no account or home data.
 - While the archive is unreachable, nobody can tell whether a browser copy is from before a deletion. Sweep then holds that copy back, shows the map without its names and edits, and merges it once the archive answers.
 - A second server that still has the account open ends its sessions at its next save, and does not save.

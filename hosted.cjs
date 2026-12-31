@@ -103,17 +103,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
      return retire(r)
     }else c.expected=null
    }
+   // Before the first save, and for every row that is already there.
+   if(!c.indexed&&(c.expected||r.archive()?.value)){
+    await update(indexId(r.country,client.identity()),old=>old?.floors?.some(f=>f.alias===alias&&f.mid===mid)?null:{floors:[...(old?.floors||[]),{alias,mid}]})
+    c.indexed=true
+    if(!current())return 'waiting'
+   }
    const packet=r.archive()
    if(!packet)return 'waiting'
    if(packet.failed||client.floor().snapshot()?.saved===false)return 'unavailable'
    if(packet.version===c.saved)return 'saved'
    // Coalesce position samples. A room edit bypasses this delay.
    if(!urgent&&c.next>now())return 'pending'
-   if(!c.indexed){
-    await update(indexId(alias),old=>old?.mids?.includes(mid)?null:{mids:[...(old?.mids||[]),mid]})
-    c.indexed=true
-    if(!current())return 'waiting'
-   }
    const first=c.expected===null
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
     // Another process saved first. Merge its row and try once more now, because
@@ -124,7 +125,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    if(first&&await deleted()){
     // The deletion overtook this first save.
-    await archive.erase([id,indexId(alias)])
+    await archive.erase([id,indexId(r.country,client.identity())])
     return retire(r)
    }
    c.saved=c.expected=packet.version
@@ -153,10 +154,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    unsent.delete(family)
   }catch{} // The minute timer and shutdown try again.
  }
- // Deleting stored data. The index names every floor saved for one Cube, so that a
- // deletion also reaches floors the Cube no longer reports. The marker keeps older
- // remembered logins and browser copies from bringing the data back.
- const indexId=alias=>hash('archive-index-v1',alias),markerId=(country,uid)=>hash('erased-v1',country,uid)
+ // Deleting stored data. The index names every floor saved for one account, so that a
+ // deletion also reaches Cubes that left the account and floors a Cube no longer
+ // reports. The marker keeps older remembered logins and browser copies from
+ // bringing the data back.
+ const indexId=(country,uid)=>hash('archive-index-v1',country,uid),markerId=(country,uid)=>hash('erased-v1',country,uid)
  const erasures=new Map()
  async function update(id,change){
   for(let i=0;i<3;i++){
@@ -184,7 +186,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   const mine=x=>x.country===country&&x.client.identity()===uid
   const robots=[...active.values()].filter(mine)
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(r=>r.pending||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
+  if(robots.some(r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
   const cubes=s.devices.map(d=>hash('map',country,uid,s.client.deviceIdAt(d.index)))
   const floors=new Map(cubes.map(alias=>[alias,new Set()]))
   for(const r of robots){
@@ -199,13 +201,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    if(archive){
     await archive.erase([])
     await update(marker,()=>({at}))
-    const ids=[]
-    for(const [alias,mids] of floors){
-     const row=await archive.get(indexId(alias))
-     for(const mid of row&&boxes.open(indexId(alias),row.value)?.mids||[])mids.add(mid)
-     ids.push(indexId(alias),...[...mids].map(mid=>hash('archive-v1',alias,mid)))
+    const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
+    // Without a readable list, nobody can say that everything is gone.
+    if(row&&!list)throw Error('Unreadable index')
+    for(const {alias,mid} of list?.floors||[]){
+     if(!floors.has(alias))floors.set(alias,new Set())
+     floors.get(alias).add(mid)
     }
-    await archive.erase(ids)
+    await archive.erase([index,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
    }
   }catch{
    for(const r of robots)r.erasing=false
@@ -380,6 +383,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
      if(!limit(hash('controls',r.id),160))return send(429)
+     // A start now would leave a moving Cube without anyone signed in to stop it.
+     if(r.erasing)return send(409,{error:'Your Sweep data is being deleted. Nothing was sent.'})
     }
     const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed,now)
     return send(200,{...result,at:now()})

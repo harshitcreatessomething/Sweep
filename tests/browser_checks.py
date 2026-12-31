@@ -308,6 +308,18 @@ def check_erase(t):
     t.reload()
     t.wait_for_selector('#signin')
     assert t.is_hidden('#erasedNote')
+    # A browser that keeps its own copy is reported, never passed off as clean.
+    signed['value'] = True
+    t.reload()
+    t.wait_for_selector('#go')
+    t.wait_for_function('key=>localStorage.getItem(key)', arg=mine)
+    t.evaluate("Storage.prototype.removeItem=()=>{throw Error('blocked')}")
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
+    t.check('#eraseConfirm')
+    t.click('#eraseNow')
+    t.get_by_text('did not let Sweep remove its own encrypted copy').wait_for()
+    assert t.evaluate('location.hash') == '' and len(sent) == 3
     assert not errors, errors
 
 
