@@ -617,9 +617,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
-    // A Stop ends the same job for all accounts on this Cube. Share only
-    // that fact, never the other account's notices, readings or recipients.
-    if(q.action==='Stop'||q.action==='StopAll'){
+    // A Stop ends the same job for all accounts on this Cube, and a Pause holds a start
+    // that one of them still checks. Share only that fact, never the other account's
+    // notices, readings or recipients.
+    if(['Stop','StopAll','Pause'].includes(q.action)){
      for(const peer of r.gate.peers){
       peer.startWatch=null
       alerts?.ordered(peer,q.action)
