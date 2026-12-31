@@ -261,7 +261,7 @@ def other_account(browser, server, subs):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
     for width in [320, 390, 820, 1366]:
         server = Server()
         subs = server.info['subs']

@@ -119,3 +119,8 @@ test('the container gets every file the hosted server and its page load, and the
  assert.deepEqual([...needed].filter(f=>!copied.includes(f)),[])
  assert.deepEqual(copied.filter(f=>!allowed.includes(f)),[])
 })
+
+test('every browser check starts the browser that the machine has',()=>{
+ for(const file of fs.readdirSync(path.join(__dirname,'tests')).filter(f=>f.endsWith('.py')))
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname,'tests',file),'utf8'),/chromium\.launch\(\)/,file)
+})
