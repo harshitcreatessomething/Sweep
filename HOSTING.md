@@ -43,6 +43,10 @@ Only the invited Render tester can use the optional remote. Set SWEEP_REMOTE_ENA
 
 Under **Clean**, choose **Set up first run** and review the preparation steps. **Start mapping clean** starts a real auto clean. Keep the browser open and awake. The new Sweep map starts with fresh positions, then grows over later cleans. Use **Save SVG** for an unencrypted drawing you can view offline. Keep it private. Remapping replaces the position drawing once new points arrive. Rooms and dividers stay on the separate room map. The Cube still uses its own navigation. Sweep needs cloud access, a floor ID and valid positions. It cannot force a visit to every space.
 
+**Clean → Cleaning settings → Check settings on Cube** reads the mode, suction, water flow and pass count. Acknowledged setting changes trigger one readback. Sweep only marks reported values and warns about mismatches. Unknown values stay unselected. The summary clears after one minute, on disconnect, or when you leave the page. Room overrides may differ. The water setting describes mop flow, not the tank level.
+
+Readback is for the signed-in owner with remote controls enabled. It allows up to 24 checks per Cube every ten minutes across tabs. Each check uses the existing read operations and may refresh battery status. It grants no control ticket. A command supersedes pending results. No setting is sent again automatically.
+
 **Drive** is experimental. Supervise next to the idle robot on a level floor clear of hazards. Each directional tap schedules a separate stop request after 350 ms on the server. Delivery, order, stopping distance and model support are unverified. Be ready to stop the Cube physically. The direction pad locks after 30 seconds or when leaving the tab.
 
 Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.

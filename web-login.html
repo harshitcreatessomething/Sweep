@@ -41,6 +41,10 @@ body{background:#f0f4fb}
 .options{display:flex;align-items:center;gap:4px;margin:9px 0;font-size:14px}
 .options b{width:58px}
 .options button{flex:1;background:#f0f4fb;border-radius:10px;font-size:13px}
+.options button[aria-pressed=true]{background:#2455db;color:white;font-weight:700}
+#currentSettings{display:block;font-size:14px;font-weight:400;line-height:1.45;padding-top:5px;color:#52627a}
+#settingsNote:empty{display:none}
+#settingsNote[data-alert=true]{color:#a61d2a;font-weight:600}
 #arm{display:flex;align-items:center;font-size:14px;gap:10px;margin:14px 0}
 #nearby{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
 #pad{margin:16px auto;display:grid;max-width:236px;grid-template-columns:repeat(3,1fr);gap:5px}
@@ -106,9 +110,9 @@ header{background:#f0f4fb;border:none}
 #overview h2{font-size:19px;letter-spacing:-.65px}
 #cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
 #cleanPane #preferences{grid-row:1;margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
-#preferences summary{padding:0 0 16px;font-size:16px;list-style:none}
+#preferences summary{position:relative;padding:0 0 16px;font-size:16px;list-style:none}
 #preferences summary::-webkit-details-marker{display:none}
-#preferences summary:after{content:"⌄";float:right;transform:translateY(-4px);font-size:19px}
+#preferences summary:after{content:"⌄";position:absolute;top:5px;right:0;transform:translateY(-4px);font-size:19px}
 #preferences[open] summary:after{transform:rotate(180deg)}
 #preferences summary{min-height:44px;padding-top:6px}
 #preferences button{min-height:44px}
@@ -333,6 +337,7 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small>Assumes a 34 cm robot and a 20 cm brush. Furniture and rugs may be missing.</small>
 </details>
 <details id="reviewRun" hidden><summary>Review room cleaning</summary>
+<small id="roomSettings">Settings unknown. Check Cleaning settings in Clean before starting.</small>
 <p>Starts a real cleaning from the dock. The Cube may choose a different path or order. Split rooms are cleaned as one original room.</p>
 <label><input type="checkbox" id="runConsent"> I’m here to supervise these rooms.</label>
 <button class="primary" id="runNow" data-cmd="RoomRun" disabled>Start room cleaning</button>
@@ -854,7 +859,7 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Dock">${glyph('M3 11L12 3 21 11V20H3ZM13 10L10 14H14L12 17')}Dock</button>
 <button id="go"></button>
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
-</div><p id="controlNote"></p><p id="feedback" role="status"></p>`
+</div><p id="controlNote"></p><p id="feedback" role="status"></p><p id="settingsNote" role="status"></p>`
 summary.append(panel)
 const backups=document.createElement('section')
 backups.id='mapBackups'
@@ -1083,20 +1088,79 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
 <div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
-<details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
+<details id="preferences"><summary>Cleaning settings<span id="currentSettings">Settings unknown</span></summary>
+<button class="secondary" type="button" id="readSettings">Check settings on Cube</button>
+<p>Tap a setting to change it while idle. Water controls mop flow.</p></details>`
 drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake stops steering only. Stop all also ends cleaning.</p>
 <p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor. I allow one extra brake if a move is still unconfirmed when braking starts.</label>
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
 toolsPanel.append(cleanPane,drivePane)
-for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet','Normal','Max'],['Water','Low','Mid','High'],['Passes','Once','Twice']]){
+const settingsRows=[
+ ['Mode','mode',[[1,'Vacuum'],[0,'Vac + mop']]],
+ ['Suction','speed',[[1000,'Quiet'],[0,'Normal'],[1,'Max']]],
+ ['Water','amount',[[0,'Low'],[1,'Mid'],[2,'High']]],
+ ['Passes','count',[[1,'Once'],[2,'Twice']]]
+]
+for(const [title,field,options] of settingsRows){
  const row=document.createElement('div')
  row.className='options'
- row.innerHTML='<b>'+title+'</b>'+options.map(x=>'<button data-cmd="'+x+'">'+x+'</button>').join('')
+ row.setAttribute('role','group');row.setAttribute('aria-label',title)
+ row.innerHTML='<b>'+title+'</b>'+options.map(([,x])=>'<button data-setting="'+title+'" data-cmd="'+x+'">'+x+'</button>').join('')
  $('preferences').append(row)
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
+let settingsEpoch=0,settingsUntil=0
+function settingsNote(text,alert=false){
+ $('settingsNote').textContent=text
+ $('settingsNote').dataset.alert=String(alert)
+}
+function resetSettings(){
+ settingsEpoch++;settingsUntil=0
+ $('readSettings').disabled=false
+ for(const button of $('preferences').querySelectorAll('[data-setting]'))button.removeAttribute('aria-pressed')
+ $('currentSettings').textContent='Settings unknown'
+ $('roomSettings').textContent='Settings unknown. Check Cleaning settings in Clean before starting.'
+ settingsNote('')
+}
+async function readSettings(title,requested){
+ if(panel.hidden||document.hidden||main.hidden)return
+ resetSettings()
+ const epoch=settingsEpoch
+ $('readSettings').disabled=true
+ settingsNote('Checking settings on the Cube…')
+ try{
+  const data=await api({op:'settings'})
+  if(epoch!==settingsEpoch)return
+  const labels={}
+  for(const [key,field,options] of settingsRows){
+   const value=data[key]?.[field]
+   labels[key]=options.find(([n])=>value===n||value===String(n))?.[1]
+  }
+  if(!Object.values(labels).some(Boolean))throw Error('No settings reported.')
+  for(const button of $('preferences').querySelectorAll('[data-setting]')){
+   const actual=labels[button.dataset.setting]
+   if(actual)button.setAttribute('aria-pressed',String(button.dataset.cmd===actual))
+  }
+  const summary='Cube reported '+(labels.Mode||'mode unknown')+' · '+
+   ['Suction','Water','Passes'].map(key=>key.toLowerCase()+' '+(labels[key]||'unknown').toLowerCase()).join(' · ')
+  $('currentSettings').textContent=summary
+  $('roomSettings').textContent=summary+'. Room settings may differ.'
+  settingsUntil=Date.now()+60000
+  if(!requested)settingsNote(Object.values(labels).every(Boolean)?'Settings checked.':'Some settings weren’t reported.')
+  else if(!labels[title])settingsNote(requested+' unconfirmed. Check the Cube before starting.',true)
+  else if(requested===labels[title])settingsNote(requested+' confirmed by the Cube.')
+  else settingsNote('Asked for '+requested+'. Cube reports '+labels[title]+'. Check before starting.',true)
+ }catch(err){
+  if(epoch===settingsEpoch)settingsNote((requested?requested+' unconfirmed. ':'')+
+   (err.name==='Error'?err.message:'Couldn’t read settings.')+' Check the Cube before starting.',true)
+ }finally{if(epoch===settingsEpoch)$('readSettings').disabled=false}
+}
+$('readSettings').onclick=()=>{
+ if(busy)settingsNote('Wait for the current command to finish.')
+ else readSettings()
+}
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
 // A press belongs to the action and robot state it started with. The label can
 // change under a finger or a held key, so check both again on release.
@@ -1182,6 +1246,7 @@ $('nearby').onchange=()=>{
  buttons()
 }
 function expireControls(){
+ if(settingsUntil&&Date.now()>=settingsUntil)resetSettings()
  if(panel.hidden)return
  if(!$('routine').hidden)runReady()
  const now=Date.now()
@@ -1199,7 +1264,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
-function suspendControls(){$('runConsent').checked=false;controlTicket=null;disarm()}
+function suspendControls(){resetSettings();$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
@@ -1226,7 +1291,7 @@ function updateRemote(result,sent){
  ticketUntil=sent+15000
  controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
  panel.hidden=cleanTab.hidden=driveTab.hidden=!(result.remoteEnabled||result.ticket)
- if(panel.hidden){disarm();if(activeView>=3)view(0);return}
+ if(panel.hidden){resetSettings();disarm();if(activeView>=3)view(0);return}
  if(first)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
@@ -1267,6 +1332,9 @@ async function operate(e){
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
+ const setting=button.dataset.setting
+ if(setting||$('readSettings').disabled)resetSettings()
+ const epoch=settingsEpoch
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
   allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
  const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
@@ -1279,7 +1347,10 @@ async function operate(e){
   const start=['Start','Resume','RoomRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(start||states)expect={action,start,states,roomIds,at:response.at,time:Date.now()}
-  feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
+  if(setting){
+   feedback('')
+   if(epoch===settingsEpoch)void readSettings(setting,action)
+  }else feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
@@ -1400,6 +1471,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ resetSettings()
  resetFiles()
  clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
@@ -1441,6 +1513,7 @@ async function api(q){
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
+ if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&!['erase','control'].includes(q.op))throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
@@ -1491,7 +1564,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){

@@ -490,6 +490,72 @@ def check_history(t):
     assert not errors and set(ops)=={'session','read'}, (errors,ops)
 
 
+def check_settings(t):
+    """A successful write response alone must never mark a setting as selected."""
+    t.set_default_timeout(5000)
+    errors, actions, reads = [], [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    frame = dict(state=dict(clean='idle', dock='charging', battery=80), ticket='fake', at=100,
+                 floor=dict(revision=1, rooms=[], walls=[], edits={}, at=99),
+                 coverage=dict(revision=1, rooms=[]))
+    settings = dict(Mode=dict(mode=0), Suction=dict(speed='1000'), Water=dict(amount=1), Passes=dict(count=2))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'settings':
+            reads.append(q)
+            return r.fulfill(json=settings)
+        if q['op'] == 'control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True, at=101))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.click('#preferences summary')
+    selected = t.locator('#preferences [aria-pressed=true]')
+    assert not reads and not actions and not selected.count()
+    t.click('#readSettings')
+    t.wait_for_function("document.querySelectorAll('#preferences [aria-pressed=true]').length===4")
+    assert selected.all_text_contents() == ['Vac + mop', 'Quiet', 'Mid', 'Twice']
+    assert reads == [dict(op='settings', binding='test')] and not actions
+    assert 'Vac + mop' in t.inner_text('#currentSettings') and 'Vac + mop' in t.text_content('#roomSettings')
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('[data-cmd=Vacuum]')
+    t.wait_for_function("document.getElementById('settingsNote').textContent.includes('Cube reports Vac + mop')")
+    assert 'Vacuum' in t.inner_text('#settingsNote') and len(reads) == 2 and actions == ['Vacuum']
+    assert 'Vacuum' not in selected.all_text_contents()
+    t.evaluate('sync()')
+    settings.clear()
+    settings.update(Mode=dict(mode='1'), Water=dict(amount=None), Passes=dict(count=8))
+    t.click('[data-cmd=Vacuum]')
+    t.wait_for_function("document.getElementById('settingsNote').textContent.includes('Vacuum confirmed')")
+    assert selected.all_text_contents() == ['Vacuum'] and actions == ['Vacuum', 'Vacuum']
+    assert 'unknown' in t.inner_text('#currentSettings').lower()
+    t.evaluate('settingsUntil=Date.now()-1;expireControls()')
+    assert not selected.count() and 'Vacuum' not in t.text_content('#roomSettings')
+    t.evaluate("""() => {
+        const original = api
+        window.pending = null
+        api = q => q.op==='settings' ? new Promise(resolve => {window.pending=resolve}) : original(q)
+    }""")
+    t.click('#readSettings')
+    t.wait_for_function('!!window.pending')
+    t.click('#deck [data-cmd=Stop]')
+    t.wait_for_function('!!expect')
+    t.evaluate('pending({Mode:{mode:1}})')
+    assert not selected.count() and actions == ['Vacuum', 'Vacuum', 'Stop']
+    t.evaluate('window.pending=null')
+    t.click('#readSettings')
+    t.wait_for_function('!!window.pending')
+    t.evaluate('promptUser();pending({Mode:{mode:1}})')
+    assert not selected.count() and not t.text_content('#settingsNote') and not errors, errors
+
+
 def check_erase(t):
     """Deleting stored data needs an explicit yes, clears this browser and never hides a failure."""
     errors, sent = [], []
@@ -848,10 +914,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')
