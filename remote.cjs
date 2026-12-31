@@ -2,11 +2,16 @@
 // The hosted remote has its own narrow vocabulary. Never accept a cloud payload.
 const moves={Forward:'forward',Back:'backward',Left:'SpinLeft',Right:'SpinRight',Brake:'stop'}
 const settings=['Vacuum','Vac + mop','Quiet','Normal','Max','Low','Mid','High','Once','Twice']
-const allowed=['Start','Resume','Pause','Stop','Dock',...settings,...Object.keys(moves)]
-const interrupt=a=>['Stop','Pause','Brake'].includes(a)
+const commands=['Start','Resume','Pause','Stop','Dock',...settings,...Object.keys(moves)]
+// Every action sends the one command it names, once. StopAll is the exception by
+// design: Stop on the steering screen ends a manual move and a cleaning, because
+// the last status cannot tell which of them is running. It repeats neither.
+const parts={StopAll:['Brake','Stop']}
+const allowed=[...commands,...Object.keys(parts)]
+const interrupt=a=>['Stop','Pause','Brake','StopAll'].includes(a)
 function reject(userMessage){throw Object.assign(Error(),{userMessage})}
 function wire(action,actions){
- if(!allowed.includes(action))reject('Unknown control.')
+ if(!commands.includes(action))reject('Unknown control.')
  if(Object.hasOwn(moves,action))return ['move',{act:moves[action]}]
  return actions[action]
 }
@@ -16,6 +21,9 @@ async function control(r,q,current,now){
  if(!halt){
   if(r.pending||r.cool>now())reject('Wait for the last command to finish.')
   if(['Start','Resume'].includes(a)&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
+  // Older pages confirmed proximity only. Never start a move without the
+  // operator also authorizing its conditional second brake.
+  if(manual&&q.allowLateBrake!==true)reject('Confirm the extra brake for late moves. Reload Drive if needed.')
   if(manual&&q.nearby!==true)reject('Confirm you can see the robot.')
  }
  const id=r.epoch=(r.epoch||0)+1
@@ -25,6 +33,7 @@ async function control(r,q,current,now){
   try{await client.remote(action)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
+ if(halt)r.halted=id
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
  r.pending=(r.pending||0)+1
@@ -45,8 +54,16 @@ async function control(r,q,current,now){
    if(manual&&state.dock!=='not charging')reject('Place the idle Cube on a clear floor off the dock.')
    if(manual){
     // Stop independently of the browser and of the move acknowledgement.
-    const stop=new Promise(resolve=>setTimeout(resolve,350)).then(()=>send('Brake'))
-    const results=await Promise.allSettled([send(a),stop])
+    let braked=false,followUp
+    const move=send(a).finally(()=>{
+     // This move settled after its brake was sent, so it may also have reached
+     // the Cube after it. Brake again now, whether or not the first brake has
+     // been answered. This follows a late move. It never repeats a failed brake.
+     if(braked)followUp=Promise.allSettled([send('Brake')])
+    })
+    const stop=new Promise(resolve=>setTimeout(resolve,350)).then(()=>{braked=true;return send('Brake')})
+    const results=await Promise.allSettled([move,stop])
+    if(followUp)results.push(...await followUp)
     if(results.some(x=>x.status==='rejected'))reject('Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.')
     if(!valid())reject('Control interrupted. Check the Cube before trying again.')
     return {ack:true}
@@ -56,8 +73,16 @@ async function control(r,q,current,now){
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(a==='Start'||a==='Resume')r.startUntil=began+25000
-  await send(a)
-  if((a==='Pause'||a==='Stop')&&valid())r.startUntil=0
+  const results=await Promise.allSettled((parts[a]||[a]).map(send))
+  // A stop overtook this command, which may still have reached the Cube last.
+  // Never stop again automatically. Tell the owner instead.
+  const late=['Start','Resume','Dock'].includes(a)&&r.halted>id
+  if(late)r.late={action:a,at:now()}
+  const failed=results.find(x=>x.status==='rejected')
+  if(failed)throw failed.reason
+  if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0
+  // Only a confirmed newer stop, pause or start settles that question.
+  if(!late&&['Pause','Stop','StopAll','Start','Resume'].includes(a)&&r.late?.at<began)r.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}

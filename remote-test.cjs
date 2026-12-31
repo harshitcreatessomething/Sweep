@@ -48,18 +48,18 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  assert.ok((await a(read)).coverage.waiting)
  time+=1000
  await a(await cmd('Forward'),400)
- await a(await cmd('Forward',{nearby:true}),400)
+ await a(await cmd('Forward',{nearby:true,allowLateBrake:true}),400)
  cloud.data.getChargeState={isCharging:0}
  const moves=[]
  cloud.data.move=d=>{moves.push(d.act);return {}}
  for(const action of ['Left','Right','Forward','Back']){
   time+=1000
-  await a(await cmd(action,{nearby:true}))
+  await a(await cmd(action,{nearby:true,allowLateBrake:true}))
  }
  assert.deepEqual(moves,['SpinLeft','stop','SpinRight','stop','forward','stop','backward','stop'])
  cloud.silent.add('move');time+=1000
  const before=cloud.writes().length
- await a(await cmd('Forward',{nearby:true}),400)
+ await a(await cmd('Forward',{nearby:true,allowLateBrake:true}),400)
  assert.equal(cloud.writes().length,before+2)
  // Finish the previous start hold. Pause this exact request at its status
  // check, independent of how quickly the test runner schedules the second tab.
@@ -95,6 +95,37 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  await a(await cmd('Dock'))
  assert.deepEqual(calls,['stop','resume','pause'])
  assert.equal(cloud.writes().at(-1),'charge')
+ // A Start still on its way when another browser stops is reported to both.
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ const overtaken=async()=>{
+  time+=30000
+  const left=Promise.withResolvers(),arrive=Promise.withResolvers()
+  global.fetch=async(url,options)=>{
+   const q=JSON.parse(options.body)
+   if(q.cmdName==='clean_V2'&&q.payload.body.data.act==='start'){left.resolve();await arrive.promise}
+   return mockFetch(url,options)
+  }
+  const old=a(await cmd('Start'),400)
+  await left.promise
+  await b({op:'control',action:'Stop'})
+  assert.equal((await b(read)).late,undefined)
+  time+=500;arrive.resolve();global.fetch=mockFetch
+  await old
+ }
+ calls.length=0
+ await overtaken()
+ assert.equal((await a(read)).late,'Start')
+ assert.equal((await b(read)).late,'Start')
+ assert.deepEqual(calls,['stop','start']) // No automatic second stop.
+ cloud.silent.add('clean_V2');time+=1000
+ await b({op:'control',action:'Stop'},400)
+ assert.equal((await b(read)).late,'Start') // That stop was not confirmed.
+ cloud.silent.delete('clean_V2');time+=1000
+ await b({op:'control',action:'Stop'})
+ assert.equal((await a(read)).late,undefined)
+ await overtaken()
+ time+=60001
+ assert.equal((await a(read)).late,undefined)
 })
 
 const {control}=require('./remote.cjs')
@@ -130,7 +161,7 @@ test('a superseded steering request always brakes, even after its browser goes a
   async handle(){return {clean:'idle',dock:'not charging'}},
   async remote(action){sent.push(action);started.resolve()}
  }}
- const old=control(r,{action:'Left',nearby:true},()=>current,()=>100)
+ const old=control(r,{action:'Left',nearby:true,allowLateBrake:true},()=>current,()=>100)
  await started.promise
  current=false
  await control(r,{action:'Stop'},()=>true,()=>100)
@@ -187,4 +218,225 @@ test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async
   assert.deepEqual(sent,['Start','Stop'])
   assert.equal(r.startUntil,0)
  }
+})
+
+test('a failed battery reading cannot block Stop, Pause or the automatic brake',async()=>{
+ cloud.reset()
+ const {controller}=require('./server.cjs')
+ const session={version:1}
+ const client=controller({read:()=>session},undefined,true,()=>({snapshot:()=>({}),close(){}}),{remote:true,deviceId:'test',open:()=>null})
+ await client.handle({op:'login',country:'ca',email:'one@example.com',password:'fake'})
+ await client.handle({op:'select',index:0})
+ cloud.data.getBattery={}
+ await assert.rejects(client.handle({op:'read'}))
+ cloud.sent.length=0
+ for(const action of ['Start','Forward','Dock','Max'])await assert.rejects(client.remote(action))
+ assert.deepEqual(cloud.writes(),[])
+ for(const action of ['Stop','Pause','Brake'])await client.remote(action)
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2','move'])
+})
+
+test('steering requires explicit late brake consent before dispatch',async()=>{
+ for(const allowLateBrake of [undefined,false,'true',1]){
+  const sent=[]
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',dock:'not charging'}},
+   async remote(a){sent.push(a)}
+  }}
+  await assert.rejects(control(r,{action:'Forward',nearby:true,allowLateBrake},()=>true,()=>100),{userMessage:/brake/i})
+  assert.deepEqual(sent,[])
+  await control(r,{action:'Brake'},()=>true,()=>100)
+  assert.deepEqual(sent,['Brake'])
+ }
+})
+
+test('a late move is braked at once, without waiting for the reply to the first brake',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const turn=()=>new Promise(resolve=>setImmediate(resolve))
+ for(const outcome of ['acknowledged','timed out'])for(const second of ['acknowledged','lost']){
+  const sent=[],move=Promise.withResolvers(),first=Promise.withResolvers()
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',dock:'not charging'}},
+   async remote(action){
+    sent.push(action)
+    if(action==='Forward')await move.promise
+    else if(sent.length===2)await first.promise
+    else if(second==='lost')throw Error()
+   }
+  }}
+  const done=control(r,{action:'Forward',nearby:true,allowLateBrake:true},()=>true,()=>100).then(()=>'ack',e=>e.userMessage)
+  await turn();t.mock.timers.tick(350);await turn()
+  assert.deepEqual(sent,['Forward','Brake'])
+  if(outcome==='acknowledged')move.resolve();else move.reject(Error())
+  await turn()
+  // The first brake still has no reply.
+  assert.deepEqual(sent,['Forward','Brake','Brake'])
+  assert.equal(r.pending,1)
+  first.resolve()
+  const result=await done
+  if(outcome==='acknowledged'&&second==='acknowledged')assert.equal(result,'ack')
+  else assert.match(result,/unconfirmed/)
+  assert.deepEqual(sent,['Forward','Brake','Brake'])
+ }
+})
+test('a move that settles before its brake gets exactly one brake, and a failed brake is reported, not retried',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const turn=()=>new Promise(resolve=>setImmediate(resolve))
+ for(const lost of [false,true]){
+  const sent=[]
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',dock:'not charging'}},
+   async remote(action){sent.push(action);if(lost&&action==='Brake')throw Error()}
+  }}
+  const done=control(r,{action:'Left',nearby:true,allowLateBrake:true},()=>true,()=>100).then(()=>'ack',e=>e.userMessage)
+  await turn();t.mock.timers.tick(350)
+  const result=await done
+  assert.deepEqual(sent,['Left','Brake'])
+  if(lost)assert.match(result,/unconfirmed/);else assert.equal(result,'ack')
+ }
+})
+test('each stop action sends only what it names, and nothing repeats it',async()=>{
+ for(const [action,expected] of [['Brake',['Brake']],['Stop',['Stop']],['Pause',['Pause']],['StopAll',['Brake','Stop']]])for(const lost of [false,true]){
+  const sent=[]
+  const r={users:new Set(),startUntil:9e9,client:{async handle(){return null},async remote(a){sent.push(a);if(lost)throw Error()}}}
+  const result=await control(r,{action},()=>true,()=>100).then(()=>'ack',e=>e.userMessage)
+  assert.deepEqual(sent,expected)
+  if(lost)assert.match(result,/No confirmation/);else assert.equal(result,'ack')
+  assert.equal(r.startUntil,lost||action==='Brake'?9e9:0)
+ }
+ const {wire,interrupt}=require('./remote.cjs'),{actions}=require('./server.cjs')
+ assert.ok(['Stop','Pause','Brake','StopAll'].every(interrupt))
+ assert.throws(()=>wire('StopAll',actions),{userMessage:/Unknown control/}) // Never one robot command.
+})
+test('a start, resume or dock that settles after a stop is reported and never followed by an automatic command',async()=>{
+ for(const [action,clean] of [['Start','idle'],['Resume','paused'],['Dock','idle']])for(const halt of ['Stop','Pause','StopAll'])for(const lost of [false,true]){
+  const sent=[],started=Promise.withResolvers(),late=Promise.withResolvers()
+  let clock=1000
+  const r={users:new Set(),client:{
+   async handle(){return {clean,dock:'not charging'}},
+   async remote(a){sent.push(a);if(a===action){started.resolve();await late.promise}}
+  }}
+  const run=a=>control(r,{action:a},()=>true,()=>clock)
+  const old=run(action)
+  await started.promise
+  await run(halt)
+  assert.equal(r.late,undefined)
+  const before=[...sent]
+  if(lost)late.reject(Error());else late.resolve()
+  await assert.rejects(old)
+  assert.deepEqual(sent,before)
+  assert.deepEqual(r.late,{action,at:clock})
+  // A failed stop or a refused command keeps the warning. A confirmed stop clears it.
+  clock+=1000
+  const working=r.client.remote
+  r.client.remote=async()=>{throw Error()}
+  await assert.rejects(run('Stop'))
+  r.client.remote=working
+  await assert.rejects(run('Dock'))
+  assert.deepEqual(r.late?.action,action)
+  clock+=1000
+  await run('Stop')
+  assert.equal(r.late,null)
+ }
+})
+test('the main button cannot start or resume a cleaning just after it said something else',()=>{
+ const html=require('./web-page.cjs').page(),source=html.slice(html.indexOf('let holdUntil=0'),html.indexOf("$('nearby').onchange"))
+ let clock=1000,later
+ const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
+ const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
+ const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','performance',
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
+  "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
+  $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f},{now:()=>clock})
+ assert.deepEqual(page('idle'),['Start',false])
+ assert.deepEqual(page('clean'),['Pause',false]) // Pause is never held back.
+ for(const [state,label] of [['idle','Start'],['paused','Resume']]){
+  assert.deepEqual(page('clean'),['Pause',false])
+  assert.deepEqual(page(state),[label,true])
+  clock+=1499;assert.deepEqual(page(),[label,true])
+  clock+=1;later();assert.deepEqual(page(),[label,false])
+ }
+})
+
+test('a press keeps the action it started with and is cancelled when the robot changes before release',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('let press=null,lateNote'),html.indexOf('function buttons('))
+ const make=()=>{
+  let clock=1000
+  const page=new Function('performance','state','document','window',`let remoteState=state.robot,activeView=0
+${source}
+return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:pressedAction,view(v){activeView=v},set(s){remoteState=s;notePress()}}`)({now:()=>clock},{robot:{clean:'cleaning',dock:'not charging'}},{addEventListener(){}},{addEventListener(){}})
+  return {...page,wait(ms){clock+=ms}}
+ }
+ const button=cmd=>{const b={dataset:{cmd},disabled:false};b.closest=()=>b;return b}
+ const idle={clean:'idle',dock:'charging'}
+ const down=(p,b,type)=>p.begin(type==='pointer'?{type:'pointerdown',target:b}:{type:'keydown',key:type,repeat:false,target:b})
+ for(const type of ['pointer','Enter',' ']){
+  // Pressed as Pause, released as Clean all, long after any short lock.
+  const p=make(),go=button('Pause')
+  down(p,go,type);p.wait(4000);p.set(idle);go.dataset.cmd='Start';p.wait(4000);p.end()
+  assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),false)
+  // A fresh press is a new decision.
+  down(p,go,type);p.end()
+  assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),true)
+  // Start is also cancelled when the robot changed and changed back.
+  down(p,go,type);p.set({...idle,dock:'not charging'});p.set(idle);p.end()
+  assert.equal(p.intended({detail:0},go,'Start'),false)
+ }
+ // A different job can have the same Pause label.
+ for(const type of ['pointer','Enter',' ']){
+  const p=make(),go=button('Pause')
+  down(p,go,type);p.set(idle);p.set({clean:'cleaning',dock:'not charging'});p.end()
+  assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Pause'),false)
+ }
+ // The same job goes on when the Cube leaves its dock or one reading is missed.
+ // Pause must still work then. A start needs an unchanged robot.
+ const docked={clean:'cleaning',dock:'charging'},away={clean:'cleaning',dock:'not charging'}
+ for(const steps of [[docked,away],[null,away],[{dock:'not charging'},away]]){
+  const p=make(),go=button('Pause')
+  down(p,go,'pointer');for(const s of steps)p.set(s)
+  p.end();assert.equal(p.intended({detail:1},go,'Pause'),true)
+ }
+ for(const steps of [[{...idle,dock:'not charging'},idle],[null,idle]]){
+  const p=make(),go=button('Start')
+  p.set(idle);down(p,go,'pointer');for(const s of steps)p.set(s)
+  p.end();assert.equal(p.intended({detail:1},go,'Start'),false)
+ }
+ // A new name for the same running job does not cancel Pause.
+ const p=make(),go=button('Pause')
+ down(p,go,'pointer');p.set({clean:'clean',dock:'not charging'});p.end()
+ assert.equal(p.intended({detail:1},go,'Pause'),true)
+ // A held Enter key clicks again and again. Only its first click counts.
+ down(p,go,'Enter')
+ assert.equal(p.intended({detail:0},go,'Pause'),true)
+ for(let i=0;i<20;i++){
+  p.wait(i?40:1200)
+  // The repeat never becomes a click, on Stop and Brake too.
+  let clicks=1
+  p.begin({type:'keydown',key:'Enter',repeat:true,target:i%2?go:button('Stop'),preventDefault(){clicks=0}})
+  assert.equal(clicks,0)
+ }
+ assert.equal(p.intended({detail:0},go,'Pause'),false)
+ p.end()
+ // A press that began on a disabled button never becomes a start.
+ const locked=button('Start');locked.disabled=true
+ down(p,locked,'pointer');locked.disabled=false;p.end()
+ assert.equal(p.intended({detail:1},locked,'Start'),false)
+ // Stop is never held back, whatever changed. Assistive technology clicks without a press.
+ for(const a of ['Stop','Brake','StopAll']){
+  const stop=button(a==='StopAll'?'Stop':a)
+  down(p,stop,'pointer');p.set(idle);p.set({clean:'cleaning'});p.end()
+  assert.equal(p.intended({detail:1},stop,a),true)
+ }
+ p.drop();assert.equal(p.intended({detail:0},go,'Start'),true)
+ assert.equal(p.intended({detail:1},go,'Start'),false)
+ // On the steering screen Stop is its own action, whatever the last status says.
+ const stop=button('Stop')
+ assert.equal(p.commandOf(stop),'Stop');p.view(4)
+ for(const s of [idle,{clean:'cleaning'},null]){p.set(s);assert.equal(p.commandOf(stop),'StopAll')}
+ // It stays that action if the screen changes during the press.
+ down(p,stop,'pointer');p.view(0);p.end()
+ assert.equal(p.commandOf(stop),'StopAll')
+ down(p,stop,'pointer');p.end()
+ assert.equal(p.commandOf(stop),'Stop')
 })
