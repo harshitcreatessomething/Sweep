@@ -35,7 +35,7 @@ details p{margin-top:0;padding-bottom:1.25rem}
 #delete{background:var(--paper);border:1px solid var(--line);padding:1.25rem;border-radius:1rem;margin-bottom:1.3rem;scroll-margin-top:1rem}
 footer{border-top:1px solid var(--line);font-size:.94rem;padding-block:1rem 2rem}
 `
-function documents({supportEmail,archive,render}){
+function documents({supportEmail,archive,render,notices}){
  // Only the separately configured PUBLIC address may be printed. No query
  // parameters, whitespace, HTML or mail headers, and no fallback to testEmail.
  const email=typeof supportEmail==='string'&&supportEmail.length<=254&&
@@ -62,20 +62,22 @@ ${nav('/privacy','Privacy')}${nav('/support','Support')}</nav></header>
 
 <section><h2>What the Cube shares</h2>
 <p>Sweep reads the robot’s status, battery, faults, cleaning settings and positions from Yeedi’s cloud. If you use controls, Sweep sends your requests through that cloud. Readings can continue while a session is active even if you close the page.</p>
-<p>Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.</p></section>
+<p>Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. For up to 6 of the latest runs per floor, Sweep also keeps the positions the Cube reported, with their times, so that you can replay them. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.</p></section>
 
 <section><h2>Where copies live</h2>
 <p><strong>On this device.</strong> The browser or iOS app can keep an encrypted backup of the latest floor for each Cube until you replace it, delete it or clear site data. The iOS app also saves your display and welcome preferences until you change them or remove the app.</p>
+<p><strong>Optional iPhone widgets.</strong> If enabled, the app shares a protected status, battery reading, timestamps and last-run summary with its widgets on this device. These can appear on the Lock Screen. Turn off Widgets and Live Activity in the map menu, sign out or delete your Sweep data to remove the saved summary. The screen can show the previous view until iOS refreshes it.</p>
 <p><strong>On the server.</strong> ${render?'Render hosts this pilot. Its temporary disk can be cleared when the service stops.':'This Sweep server can retain floor files until deletion.'} Floor files are encrypted. The operator can decrypt them with the server key.</p>
 ${archive?`<p><strong>Cloud backup is on.</strong> Cloudflare D1 stores encrypted floors and their history until deletion. Sweep can keep recovery copies from up to 14 previous days with activity. Those copies can be older than two weeks. Cloudflare’s own database recovery window is 7 days on its free plan or 30 days on its paid plan.</p>`:
  '<p><strong>Cloud backup is off.</strong> This server does not send new backups to Cloudflare D1. A previous host or another browser may still hold copies.</p>'}
-<p><strong>Service records.</strong> Sweep uses short-lived counters based on account and connection details to limit repeated requests. The counters reset after ten minutes. Pilot invitations can keep an email address on the access list until the operator removes it. ${archive?'Encrypted sign-out and deletion records have no automatic expiry. They help block old sign-ins and copies. ':''}Hosting providers and Yeedi manage their own service records under their own policies.</p></section>
+${notices?`<p><strong>Notices.</strong> They are off until you turn them on for a device. Sweep then stores the address that your browser’s notice service gave it, its keys, your room-name choice and the time, encrypted, for up to 5 devices. It also stores what your Cube was last seen doing and which notices were sent. The text goes encrypted through the service of your browser’s maker (Apple, Google, Mozilla or Microsoft), which can see when a notice is sent. It holds no email, account details or map, and room names only if you allow them. Turning notices off or signing out on a device removes that device. <strong>Delete my Sweep data</strong> removes them all.</p>
+`:''}<p><strong>Service records.</strong> Sweep uses short-lived counters based on account and connection details to limit repeated requests. The counters reset after ten minutes. Pilot invitations can keep an email address on the access list until the operator removes it. ${archive?'Encrypted sign-out and deletion records have no automatic expiry. They help block old sign-ins and copies. ':''}Hosting providers and Yeedi manage their own service records under their own policies.</p></section>
 
 <section id="delete"><h2>Delete your Sweep data</h2>
 <ol><li>Wait until the Cube is idle. Close other Sweep tabs and sign in to the right account.</li>
 <li>Open <strong>Checks</strong>, choose <strong>Delete my Sweep data</strong>, read the warning and confirm.</li>
 <li>Check the result. If deletion fails, your data may still be stored. Contact support if you cannot sign in, no longer have the Cube or see a saved floor return.</li></ol>
-<p>This requests removal of your Sweep maps, edits and cleaning history. It does not delete your Yeedi account or reset the Cube. Clear site data on your other browsers and remove any map files, images or calendar reminders you saved separately. For an old installation, ask support to check for older copies.</p></section>
+<p>This requests removal of your Sweep maps, edits, cleaning history and replays. It does not delete your Yeedi account or reset the Cube. Clear site data on your other browsers and remove any map files, images or calendar reminders you saved separately. For an old installation, ask support to check for older copies.</p></section>
 <section><h2>Privacy questions or deletion help</h2>${contact}
 <p>Never send a password, verification code or floor plan. <a href="/support">Get help with Sweep</a></p></section>`)
  const support=layout('Sweep support','/support',`

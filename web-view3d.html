@@ -565,8 +565,9 @@
  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',update)
  still.addEventListener?.('change',()=>{dirty=true;wake()})
  setInterval(()=>{if(!document.hidden&&!main.hidden)update()},1000)
- // For the browser checks. This only reads the view or times a frame of it.
  window.sweepSolid={
+  update,
+  // For the browser checks. These only read the view or time a frame of it.
   // Draw a full frame now and wait for its pixels, to time it.
   time:(full=false)=>{const from=performance.now();look.yaw+=1;drawScene(fitCanvas(full),from,full);pen.getImageData(0,0,1,1);return performance.now()-from},
   read:()=>({shown,sharp,frames,cost,look:{...look},moving:!!(move||spin),live:structuredClone(live),labels:scene?.shapes.map(s=>s.label)||[],zones:scene?.zones.length||0}),

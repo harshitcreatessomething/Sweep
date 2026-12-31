@@ -862,11 +862,31 @@ def check_erase(t):
     assert len(sent) == 1 and sent[0]['confirm'] is True
     assert t.is_disabled('#eraseNow') and not t.is_checked('#eraseConfirm')
     assert t.evaluate('key=>localStorage.getItem(key)', mine) and t.is_visible('#go')
+    # Another tab already has a successful read in hand when deletion completes.
+    peer = t.context.new_page()
+    peer.route('**/*', stub)
+    peer.goto('https://test.invalid/')
+    peer.wait_for_selector('#go')
+    peer.evaluate('''async () => {
+        const request = requestFloor
+        requestFloor = async (q, binding) => {
+            const response = await request(q,binding)
+            if(q.op==='read') await new Promise(done => window.release=done)
+            return response
+        }
+        window.delayed=sync()
+    }''')
+    peer.wait_for_function('!!window.release',timeout=5000)
+    t.bring_to_front()
     answer.update(status=200, json=dict(erased=True, cacheIds=['mine']))
     t.check('#eraseConfirm')
     t.click('#eraseNow')
     t.get_by_text('Your Sweep data was deleted').wait_for()
+    # The page does not know the Cloudflare plan, so it names the longer of the two periods.
+    assert 'up to 30 more days' in t.inner_text('#erasedNote') and '7 days' not in t.inner_text('#erasedNote')
     t.wait_for_selector('#signin')
+    peer.evaluate('release();window.delayed')
+    peer.close()
     assert t.evaluate('key=>localStorage.getItem(key)', mine) is None
     assert t.evaluate('key=>localStorage.getItem(key)', other) == 'other account'
     assert t.evaluate('location.hash') == '' and len(sent) == 2
@@ -1325,10 +1345,11 @@ if __name__ == '__main__':
             browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width in (320, 390, 820, 1366):
             for check in checks:
-                page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
+                context = browser.new_context(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
+                page = context.new_page()
                 try:
                     check(page)
                     print(check.__name__, width, 'passed', flush=True)
                 finally:
-                    page.close()
+                    context.close()
         browser.close()

@@ -258,6 +258,28 @@ test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async
  }
 })
 
+test('signing out and in again cannot repeat an unconfirmed start either',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=100000
+ const {a,read,login}=await remotePair(t,()=>time)
+ const start=async code=>a({op:'control',action:'Start',ticket:(await a(read)).ticket},code)
+ await login(a)
+ cloud.silent.add('clean_V2')
+ await start(400) // Sent, and the answer was lost.
+ cloud.silent.clear()
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ await a({op:'logout'});await login(a)
+ time+=5000
+ assert.match((await start(400)).error,/already sent/)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ // Stop still works at once and ends the wait. So does time.
+ await a({op:'control',action:'Stop'});time+=1000
+ await start(200)
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2','clean_V2'])
+ await a({op:'logout'});await login(a)
+ time+=25001
+ await start(200)
+})
 test('a failed battery reading cannot block Stop, Pause or the automatic brake',async()=>{
  cloud.reset()
  const {controller}=require('./server.cjs')
@@ -383,7 +405,7 @@ test('the main button cannot start or resume a cleaning just after it said somet
  const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
  const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
  const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','performance',
-  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{},placeStop=()=>{}\n"+source+
   "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
   $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f},{now:()=>clock})
  assert.deepEqual(page('idle'),['Start',false])
@@ -981,3 +1003,66 @@ test('zone cleaning starts the shared watch and flags a write overtaken by Stop'
   assert.deepEqual(sent,late?['ZoneRun','Stop']:['ZoneRun'])
  }
 })
+
+async function profilePair(t,profile){
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[
+  ['0','Den',0,'1',0,0,0,'2-1-2'],
+  ['1','Hall',0,'0-2',0,300,0,profile],
+  ['2','Office',0,'1-03',0,600,0,'2-9-1'],
+  ['03','Study',0,'2',0,900,0,'2-0-2','private']
+ ]}
+ const {a,b,read,login}=await remotePair(t,()=>100000,{roomRuns:true,guests:['two@example.com']})
+ await login(a)
+ const preview=async c=>{
+  await c(read)
+  const {coverage,floor,ticket}=await c(read)
+  assert.doesNotMatch(JSON.stringify(coverage),/roomProfiles|roomSettings|passes|private/)
+  const query={op:'route',ids:['03','1','2'],base:'0',graph:coverage.graph,floorRevision:floor.revision}
+  return {query,ticket}
+ }
+ return {a,b,preview,...await preview(a)}
+}
+
+test('room profiles expose only selected, recognized values to owners with a runnable plan',async t=>{
+ const {a,b,preview,query,ticket}=await profilePair(t,'1-1000-0')
+ await b({op:'login',country:'ca',email:'two@example.com',password:'fake'})
+ await b({op:'select',index:0})
+ const guest=await b((await preview(b)).query)
+ const stale=await a({...query,floorRevision:query.floorRevision-1})
+ for(const route of [guest,stale]){
+  assert.equal(route.plan,undefined)
+  assert.doesNotMatch(JSON.stringify(route),/roomProfiles|roomSettings|passes|private/)
+ }
+ const count=cloud.sent.length
+ const route=await a(query)
+ assert.ok(route.plan)
+ assert.deepEqual(route.roomProfiles,{'1':{passes:1,speed:1000,water:0},'03':{passes:2,speed:0,water:2}})
+ assert.doesNotMatch(JSON.stringify(route),/roomSettings|1-1000-0|2-9-1|private/)
+ assert.equal(cloud.sent.length,count,'preview uses the existing catalog')
+ const reads=()=>cloud.sent.filter(n=>n==='getMapSet_V2').length,before=reads()
+ await a({op:'control',action:'RoomRun',ticket,plan:route.plan,confirm:true})
+ assert.equal(reads(),before+1,'same single room preflight')
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
+for(const [change,old,next] of [['changed','1-1-1','2-1-1'],['appeared',null,'2-1-1'],['disappeared','1-1-1','bad']]){
+ test('room profiles refuse a run if selected settings '+change+' after review',async t=>{
+  const {a,query,ticket,preview}=await profilePair(t,old)
+  const {plan}=await a(query)
+  assert.ok(plan)
+  cloud.data.getMapSet_V2.subsets[1][7]=next
+  const expected=next==='bad'?undefined:{passes:2,speed:1,water:1}
+  const result=await a({op:'control',action:'RoomRun',ticket,plan,confirm:true,roomProfiles:{'1':expected}},400)
+  assert.match(result.error,/settings changed/i)
+  assert.deepEqual(cloud.writes(),[])
+  const fresh=await preview(a)
+  assert.notEqual(fresh.query.graph,query.graph)
+  await a(query,400)
+  const retry=await a(fresh.query)
+  assert.ok(retry.plan)
+  assert.deepEqual(retry.roomProfiles['1'],expected)
+ })
+}

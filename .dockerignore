@@ -40,4 +40,12 @@
 !web-zone.js
 !insights.cjs
 !web-insights.js
+!web-shortcuts.js
 !start-result.js
+!connection-doctor.js
+!web-push.cjs
+!notice-rules.cjs
+!notice-files.cjs
+!notices.cjs
+!notice-worker.js
+!web-notices.html

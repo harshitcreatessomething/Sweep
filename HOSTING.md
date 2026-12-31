@@ -110,6 +110,15 @@ FROM sweep_history AS h WHERE sweep_floors.id='ID' AND h.id=sweep_floors.id AND 
 
 Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.
 
+### Rolling back to a version before cleaning history
+
+Room names, dividers and several areas survive a rollback and the way forward again. Two things do not:
+
+- **Cleaning history and replays are lost.** The older version merges a cloud map without its history and saves it like that, also into the browser copy. Save a map file first, or put an earlier day back with the statement above.
+- **A deletion does not hold.** The older version does not know the record of a deletion. A second phone or browser with an old copy brings the deleted map back into the cloud. After going forward again, open Sweep once on every device and delete again.
+
+Reload every open page after a rollback or a deploy.
+
 ### Repeat the touch and route checks
 
 With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot. With the Playwright WebKit runtime installed, run `python tests/browser_checks.py --webkit` for the controls, routing, calendar and path preview subset. The full Chromium run also tests drag and held presses through CDP. Neither engine replaces testing on an iPhone.
@@ -129,6 +138,7 @@ Guest invitations and room runs default to off. The existing owner, encryption k
 - Set `SWEEP_GUEST_EMAILS` on the server to a comma-separated list of up to ten additional Yeedi sign-in addresses. Each guest uses their own Yeedi account and can view its robots, edit their Sweep maps and compare routes. Guests cannot send robot commands. A restart with an address removed blocks its remembered login. Avoid reusing a revoked address while a previously issued ticket is valid. Keep addresses in private server settings. This is an invitation pilot. It has no public signup.
 - `SWEEP_ROOM_RUNS=1` requires existing owner controls. Leave it unset until supervised testing. Compare a route with no avoided rooms, review the numbered cleaning stops, confirm supervision and start within one minute. A split in Sweep still addresses one full original robot room. The robot determines transit and cleaning order. Never depend on a preview as a virtual boundary.
 - A room request uses one server-selected list. An out-of-date map revision can still produce a comparison, but it cannot arm room cleaning. After a failed check, refresh the map and compare again. The server checks the account session, device, current graph, freshly reported room data, idle state, dock, battery and recent controls. The 20% threshold is a Sweep pilot precaution. A map change or interrupted preflight cancels the request. If the robot reports a different order or no room IDs, inspect the job before doing anything else. No automatic retry.
+- Open **Review room cleaning → Saved room settings** to see suction, water flow and passes for each original stop. These come from the usual room list. **Not reported** means the Cube did not provide a recognized combination. Overall cleaning settings can differ. Sweep sends only the stop list and leaves saved settings unchanged. If a selected profile changes, appears or disappears at the final check, compare again and review it before starting.
 - A weekly reminder downloads a calendar file with room numbers, the Sweep origin and a local time. The calendar may sync these details. The file includes no sign-in token or robot commands. It opens Sweep for review and never schedules physical movement.
 - Each map read can wait up to 450 ms for a shared location update. Server sleep still interrupts recording. Do not infer cleaned areas from missing samples.
 
@@ -177,3 +187,19 @@ A run with a **Replay** button in **Checks → Cleaning history** keeps its repo
 The dots are reported positions. Sweep joins only readings that follow each other closely and never draws across a gap. Longer silences show as "No readings for 2 minutes". **Not seen here** shades floor more than about 15 cm from the reported path. It can be furniture or a missed reading, and it does not measure dirt. **Plan these rooms again** opens **Route** with rooms that are at least 30% not seen. It sends no command.
 
 **Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.
+
+### Notices when the page is closed
+
+Off by default. Set `SWEEP_NOTICES=1` and redeploy to offer them, and remove the variable to stop. While it is off, the page, its content policy and the public files are the same as before. No other service, account, secret or package is needed. **Checks → Notices** then turns them on per browser, for up to five devices per Yeedi account.
+
+A notice is sent when a cleaning ends, on a fault, when the battery is below 20% as the Cube stops, when a start from Sweep did not work, and when a part has 5% or less left. Each event is written to the encrypted storage before it is sent, so a crash can lose a notice and does not repeat one. An event older than ten minutes, or one between two readings more than five minutes apart, is not sent.
+
+- **The server must be awake.** A free Render service sleeps after about 15 minutes without a visitor. Then no cleaning is watched and nothing is sent. An open Sweep page that is on screen keeps it awake. After a restart, open Sweep once.
+- **Reading.** Notices use the status that Sweep already reads once a minute while a session is active. By itself that status holds no fault number, and part life is only read by **Run checks**. `SWEEP_NOTICE_READS=1` allows two more reads per event: the fault number once when a fault begins, and part life once after a cleaning, at most every 20 hours. It is off by default.
+- **Key.** The VAPID signing key is derived with HKDF-SHA256 from SWEEP_KEY and the label `sweep/web-push/vapid-p256/v1`. It is the same after each restart. A new SWEEP_KEY ends every subscription, and each device must turn notices on again. The hostname is sent to the push services as the contact address.
+- **Outgoing traffic.** The server needs outgoing TCP 443 to `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. Every other address, private IP addresses and redirects are refused.
+- **Storage.** With cloud map storage, each account can have five sealed device rows and one sealed row with what the Cube was last seen doing and which notices were sent. The Worker needs no change. Without it, they are in the server's data directory. On Render without cloud map storage a restart loses them, and a browser that had them on registers again when Sweep is opened.
+- **Removal.** Turning off, signing out on that device, a 404 or 410 from the push service and **Delete my Sweep data** remove the rows and their recovery copies. Switching the server off leaves the sealed rows in place until then.
+- **iPhone and iPad.** Web Push needs iOS 16.4 or later and Sweep on the Home Screen. The Sweep iOS app does not show these notices.
+
+Run `node --test web-push-test.cjs notices-test.cjs` and `python tests/notice_browser.py`. The push services, the archive and the Cube are simulated. A real push service, a real iPhone and a real Cube need a separate check.
