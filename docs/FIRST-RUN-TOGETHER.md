@@ -1,0 +1,36 @@
+# Ten minutes with the real Cube
+
+Everything in this release was tested with simulated robots. This is the first check with the real one. Harshit stands next to the Cube the whole time. Nobody starts anything from another place.
+
+## Before
+
+- The Cube is on its dock, above 50 percent, with nothing paused. The floor is clear.
+- You can reach its power button. The Yeedi app is closed on every phone.
+- One phone, one open Sweep page, freshly loaded.
+- Stop the test at once if Sweep shows something that the Cube is not doing.
+
+## The test
+
+| Minutes | Do | You should see | If not |
+|---|---|---|---|
+| 0 to 1 | Compare the page with the Yeedi app: battery, rooms, names, no-go zones. | The same. "Zones could not be read" is possible, because nobody has seen the format of this model yet. | Note it and go on. Wrong zones: no spot or area cleaning today. |
+| 1 to 2 | **Clean all**, wait until it leaves the dock, press **Stop**. | It starts once and stops within a few seconds. | Press the power button on the Cube. The test ends here. |
+| 2 to 3 | **Clean all** again, **Pause**, wait 5 seconds, **Resume**, **Stop**. | Each press does one thing. The page says what the Cube reports, not what was pressed. | Press Stop, then the power button. The test ends here. |
+| 3 | **Dock**. | It drives home and charges. | Carry it home. |
+| 4 to 8 | **Route**, pick one small room, compare, review, start. Watch where it goes. | It cleans that room only. The dot follows it, a few seconds late. | Stop. Write down which room it cleaned. Room cleaning stays off. |
+| 8 to 9 | **Stop**, **Dock**. | As before. | As before. |
+| 9 to 10 | **Checks**, **Cleaning history**, **Replay**. | The last run with its path. "Not seen here" shows the rest of the room. | Not a safety problem. Note it. |
+
+Leave for another day: **Drive**, spot and area cleaning, schedules, and anything at the station.
+
+## Going live: the order
+
+1. Harshit says yes to this release and to the Cloudflare Worker update.
+2. Check that the Cube is idle on its dock and that nobody else is signed in.
+3. Note the D1 recovery bookmark. Deploy `cloud/worker.mjs` first. With the older Worker, **Delete my Sweep data** refuses and changes nothing. Everything else keeps working with both versions.
+4. Merge the release into `main`, move `codex/render-pilot` to the same commit, deploy once in Render. Change no setting.
+5. Leave these switches off: `SWEEP_ZONE_RUNS`, `SWEEP_NOTICES`, `SWEEP_NOTICE_READS`, and all schedule settings.
+6. Check without any command: `/health` on both addresses, the page equals the commit, the login is still there, the map and all room names are there, the position arrives.
+7. Reload every open Sweep page.
+
+**Going back:** deploy `2ad3b6f`. Room names, dividers and areas survive. Cleaning history and replays from the time in between are lost. A deletion made in between has to be repeated after going forward again.
