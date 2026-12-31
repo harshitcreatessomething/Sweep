@@ -99,3 +99,10 @@ test('the public pages ship in the hosted container',()=>{
  assert.match(fs.readFileSync(path.join(__dirname,'Dockerfile'),'utf8'),/^COPY .*public-pages\.cjs .*\.\/$/m)
  assert.match(fs.readFileSync(path.join(__dirname,'.dockerignore'),'utf8'),/^!public-pages\.cjs$/m)
 })
+
+test('the privacy page names the kept position replays, with the limit the code keeps',()=>{
+ const {documents}=require('./public-pages.cjs'),{LIMIT}=require('./replay.cjs')
+ const text=documents({archive:true,render:true})['/privacy']
+ assert.match(text,new RegExp('up to '+LIMIT+' of the latest runs[^.]*positions[^.]*replay'))
+ assert.match(text,/removal of your Sweep maps, edits, cleaning history and replays/)
+})

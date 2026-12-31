@@ -62,7 +62,7 @@ ${nav('/privacy','Privacy')}${nav('/support','Support')}</nav></header>
 
 <section><h2>What the Cube shares</h2>
 <p>Sweep reads the robot’s status, battery, faults, cleaning settings and positions from Yeedi’s cloud. If you use controls, Sweep sends your requests through that cloud. Readings can continue while a session is active even if you close the page.</p>
-<p>Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.</p></section>
+<p>Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. For up to 6 of the latest runs per floor, Sweep also keeps the positions the Cube reported, with their times, so that you can replay them. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.</p></section>
 
 <section><h2>Where copies live</h2>
 <p><strong>On this device.</strong> The browser or iOS app can keep an encrypted backup of the latest floor for each Cube until you replace it, delete it or clear site data. The iOS app also saves your display and welcome preferences until you change them or remove the app.</p>
@@ -75,7 +75,7 @@ ${archive?`<p><strong>Cloud backup is on.</strong> Cloudflare D1 stores encrypte
 <ol><li>Wait until the Cube is idle. Close other Sweep tabs and sign in to the right account.</li>
 <li>Open <strong>Checks</strong>, choose <strong>Delete my Sweep data</strong>, read the warning and confirm.</li>
 <li>Check the result. If deletion fails, your data may still be stored. Contact support if you cannot sign in, no longer have the Cube or see a saved floor return.</li></ol>
-<p>This requests removal of your Sweep maps, edits and cleaning history. It does not delete your Yeedi account or reset the Cube. Clear site data on your other browsers and remove any map files, images or calendar reminders you saved separately. For an old installation, ask support to check for older copies.</p></section>
+<p>This requests removal of your Sweep maps, edits, cleaning history and replays. It does not delete your Yeedi account or reset the Cube. Clear site data on your other browsers and remove any map files, images or calendar reminders you saved separately. For an old installation, ask support to check for older copies.</p></section>
 <section><h2>Privacy questions or deletion help</h2>${contact}
 <p>Never send a password, verification code or floor plan. <a href="/support">Get help with Sweep</a></p></section>`)
  const support=layout('Sweep support','/support',`
