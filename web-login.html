@@ -1768,7 +1768,9 @@ $('readSettings').onclick=()=>{
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
 // A press belongs to the action and robot state it started with. The label can
 // change under a finger or a held key, so check both again on release.
-let press=null,lateNote=false
+let press=null,lateNote=false,shownCube
+// Each finger that is down on Stop, also while another one touches the screen.
+const stops=new Map(),changedPress='Nothing was sent. The button or the Cube’s status changed. Check it and press again.'
 const stopping=a=>['Stop','Brake','StopAll'].includes(a)
 const commandOf=button=>button.dataset.cmd==='Stop'&&activeView===4?'StopAll':button.dataset.cmd
 function job(){
@@ -1791,23 +1793,31 @@ function beginPress(e){
   if(e.repeat&&e.key==='Enter'&&button)e.preventDefault()
   if(e.repeat||e.key!=='Enter'&&e.key!==' ')return
  }
- press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled,x:e.clientX,y:e.clientY}:null
+ // The right and the middle button never press anything.
+ if(e.pointerType==='mouse'&&e.button){press=null;return}
+ press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled,cube:shownCube,pointer:e.pointerId,x:e.clientX,y:e.clientY}:null
+ if(e.type==='pointerdown'&&press&&stopping(press.action))stops.set(e.pointerId,press)
 }
 function endPress(e){
- if(!press)return
- press.released=performance.now()
- // The page can move under a finger that rests on Stop. The browser then sends the click
- // somewhere else, or nowhere. The press began on Stop and ended in the same place, so it
- // is a Stop. A finger that slid away has changed its mind.
- const p=press
- if(e.type==='pointerup'&&stopping(p.action)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<24)setTimeout(()=>{
+ const pointer=e.type==='pointerup',p=pointer?stops.get(e.pointerId):null
+ if(pointer)stops.delete(e.pointerId)
+ if(press&&(!pointer||press.pointer===e.pointerId))press.released=performance.now()
+ if(!p)return
+ // The page can move under a finger that rests on Stop, or a second finger can touch it.
+ // The browser then sends the click somewhere else, or nowhere. The press began on Stop and
+ // ended in the same place, so it is a Stop. A finger that slid away has changed its mind.
+ p.released=performance.now()
+ if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<24)setTimeout(()=>{
   if(p.sent)return
+  if(p.cube!==shownCube)return feedback(changedPress,true)
   const same=p.action==='Brake'?[]:document.querySelectorAll('[data-cmd=Stop]')
   const button=[p.button,...same].find(b=>!b.disabled&&!b.closest('[hidden]'))
   if(!button)return
-  if(press===p)press={...p,button}
+  const other=press===p?null:press
+  press={...p,button}
   void operate({target:button})
   p.sent=true
+  if(other)press=other
  },60)
 }
 // That click must not press what has moved under the finger instead.
@@ -1815,8 +1825,8 @@ document.addEventListener('click',e=>{
  if(press&&stopping(press.action)&&e.detail&&!press.button.contains(e.target)&&performance.now()-press.released<1000){e.preventDefault();e.stopPropagation()}
 },true)
 function intended(e,button,action){
- // Nothing may hold back a stop.
- if(stopping(action))return true
+ // Nothing may hold back a stop, except that it was meant for another Cube.
+ if(stopping(action))return !(e.detail&&press?.button===button&&press.cube!==shownCube)
  const now=performance.now(),p=press?.button===button&&!(now-press.released>1000)?press:null
  if(p?.used){
   // Still the same press. Only a new one is a new decision.
@@ -1831,7 +1841,7 @@ function intended(e,button,action){
 }
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
 for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
-document.addEventListener('pointercancel',()=>{press=null},true)
+document.addEventListener('pointercancel',e=>{stops.delete(e.pointerId);if(press?.pointer===e.pointerId)press=null},true)
 let holdUntil=0,stopShown='Stop'
 function buttons(){
  notePress()
@@ -1988,7 +1998,7 @@ async function operate(e){
  }
  if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
- if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
+ if(!intended(e,button,action)){feedback(changedPress,true);return}
  const survey=ownsMap()&&button.id==='begin',id=++serial
  const setting=button.dataset.setting
  if(setting||$('readSettings').disabled)resetSettings()
@@ -2218,7 +2228,7 @@ newVersion.innerHTML='<span>A new version of Sweep is ready.</span><button type=
 main.before(newVersion)
 function noticeVersion(build){
  // It moves the page down. Never do that under a finger or while the Cube is cleaning.
- if(press&&!press.released||job()==='running')return
+ if(press&&!press.released||stops.size||job()==='running')return
  newVersion.hidden=!/^[0-9a-f]{12}$/.test(pageBuild)||!/^[0-9a-f]{12}$/.test(build||'')||build===pageBuild
 }
 $('getVersion').onclick=()=>{
@@ -2417,7 +2427,8 @@ async function boot(q={op:'session'}){
   if(result.selected){
    const prior=!ownsMap()?undefined:q.op==='session'?readBackup(result.cacheId):q.backup
    if(cacheKey!==backupKey(result.cacheId))cacheKey=undefined
-   setFileSource(result.cacheId,prior)
+   shownCube=result.cacheId
+  setFileSource(result.cacheId,prior)
    if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
    $('backupStatus').textContent=!ownsMap()?'':!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''

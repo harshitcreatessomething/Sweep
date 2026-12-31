@@ -802,16 +802,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      cubeZones:[],cubeZone:['act','kind','corners','line','id','was','view','confirm']}[q.op],reads=['cube','cubeZones'].includes(q.op)
     if(Object.keys(q).some(k=>!['op','binding',...fields].includes(k)))return send(400)
     if(!reads&&q.confirm!==true)return send(400,{error:'Confirm this change first.'})
-    // Each answer carries one pass for one change. A request that arrives twice, or after a
-    // lost answer, finds its pass used and sends nothing. Zones and schedules compare their
+    // Each answer carries one pass for one change. A request that arrives twice, after a lost
+    // answer or after a Stop finds its pass used and sends nothing. Zones and schedules compare their
     // whole list instead.
     const passes=['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op),pass=s.cubePass
     if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.',...(passes&&!reads&&{pass:q.pass})})
     if(passes&&!reads){
      s.cubePass=null
-     if(!pass||pass.id!==q.pass||pass.robot!==r)return send(400,{error:'Read the settings again first. Nothing was sent.'})
+     if(!pass||pass.id!==q.pass||pass.robot!==r||pass.epoch!==r.gate.epoch)return send(400,{error:'Read the settings again first. Nothing was sent.'})
     }
-    const next=()=>passes?{pass:(s.cubePass={id:crypto.randomUUID(),robot:r}).id}:{}
+    const next=()=>passes?{pass:(s.cubePass={id:crypto.randomUUID(),robot:r,epoch:r.gate.epoch}).id}:{}
     if(!limit(hash(reads?'cube-read':'cube-write',r.gate.id),reads?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch
     const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch&&!retired&&!r.erasing
@@ -834,7 +834,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       q.op==='cubeSet'?await cube.change(q,{current,resting}):
       q.op==='cubeDo'?await cube.job(q.action,{current,resting}):await cube.renew(q.part,q.was,{current})
      if(sessions.get(token)!==s||s.until<=now())return send(401)
-     return send(200,{...result,...next()})
+     // What the Cube holds now is unknown without a reading. Then the owner reads first.
+     return send(200,{...result,...(result.value!==null&&result.part!==null&&next())})
     }catch(e){
      // Refused before anything went out: the owner may press again. After a write without an
      // answer only a new reading gives another pass.
@@ -871,15 +872,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const [first,map]=await Promise.all([rows(),direct.map()]),before=none(first)?[]:first
      seen=shape(first)
      if(!open())return send(401)
-     if(listing)return send(200,present(schedules.list(before,map)))
+     // No data at all can also be a reading that went wrong. It never allows a new schedule.
+     const listed=()=>({...schedules.list(before,map),...(first==null&&{canAdd:false,silent:true})})
+     if(listing)return send(200,present(listed()))
      let command
      try{
       // An empty answer of another kind than the one on the page is no confirmation of it.
-      if(none(first)&&seen!==shown.shape)throw Object.assign(Error(),{code:'STALE'})
+      if(first==null||none(first)&&seen!==shown.shape)throw Object.assign(Error(),{code:'STALE'})
       command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
      catch(e){
       if(e.code!=='STALE')throw e
-      return send(200,present({...schedules.list(before,map),outcome:'stale'}))
+      return send(200,present({...listed(),outcome:'stale'}))
      }
      if(r.gate.epoch!==epoch||retired)return send(400,{error:'Cancelled. Nothing was sent.'})
      // A lost acknowledgement does not tell whether the Cube kept it. Only the next reading does.

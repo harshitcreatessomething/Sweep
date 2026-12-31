@@ -147,6 +147,7 @@ const zoneEditor=(()=>{
    const good=result.result==='saved'
    tell(good?act==='remove'?'Deleted. Confirmed by your Cube':'Saved. Confirmed by your Cube':
     result.result==='changed'?'This was changed somewhere else. Here is what the Cube reports now.':
+    result.result==='near'?'The Cube saved this zone closer to the dock than planned. Delete it, or make sure that the Cube can still leave its dock.':
     result.result==='both'?'The new zone is on the Cube, but the old one is still there too. Choose the old one to delete it.':
     'The Cube did not confirm the change. Read again before you try again.',!good)
   })
