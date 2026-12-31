@@ -163,3 +163,24 @@ test('300 seeded rooms with corners, slants and walls: every rectangle is valid 
  }
  assert.ok(found>300,String(found))
 })
+
+test('an older open tab cannot flatten a room with several areas, the current page and a reset can',async t=>{
+ const {cloud,square,d1,boot,browser}=require('./archive-fixture.cjs')
+ cloud.reset()
+ const net=await d1(t),proc=await boot(t,net.archive()),b=browser()
+ await b.open(proc);proc.draw([square('1')]);await b.read(proc)
+ const names=['Sofa','Table','Door'],cuts=[{part:0,axis:'x',percent:50},{part:1,axis:'y',percent:50}]
+ assert.equal((await b.name(proc,'1',names,{cuts})).status,200)
+ // What the page of 2ad3b6f sends when its owner renames the room it shows as one.
+ const old=browser(undefined,b.backup);await old.open(proc);await old.read(proc)
+ assert.equal((await old.name(proc,'1',['Sofa'],{axis:'',percent:50})).status,409)
+ await b.read(proc);assert.deepEqual(b.floor.edits['1'],{names,cuts})
+ assert.equal((await b.name(proc,'1',['Lounge'],{axis:'',percent:50,areas:true})).status,200)
+ assert.deepEqual(b.names(),{1:'Lounge'})
+ assert.equal((await b.name(proc,'1',names,{cuts})).status,200)
+ assert.equal((await old.read(proc)).status,200)
+ assert.equal((await old.call(proc,{op:'edit',room:'1',revision:old.floor.revision,reset:true})).status,200)
+ assert.deepEqual(old.floor.edits,{})
+ // The page says that it knows areas.
+ assert.match(require('./web-page.cjs').page(),/op:'edit',room,revision:floor\.revision,areas:true/)
+})

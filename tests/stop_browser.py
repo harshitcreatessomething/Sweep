@@ -1,0 +1,131 @@
+"""Stop has to stay on the screen while the Cube may be moving. Synthetic page, no real commands."""
+import os
+from playwright.sync_api import sync_playwright
+from browser_checks import HTML, until
+
+REACH = """()=>[...document.querySelectorAll('[data-cmd="Stop"]')].some(b=>{
+  const r=b.getBoundingClientRect(),hit=r.width&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+  return hit&&b.contains(hit)&&r.top>=-1&&r.bottom<=innerHeight+1})"""
+
+
+def open_page(b, width, height, solid=False):
+    t = b.new_page(viewport={'width': width, 'height': height}, has_touch=True, service_workers='block')
+    if solid:
+        t.add_init_script("try{localStorage.setItem('sweep.view3d','1')}catch{}")
+    t.set_default_timeout(6500)
+    t.errors, t.writes, t.ops, t.refuse = [], [], [], set()
+    t.on('pageerror', lambda e: t.errors.append(str(e)))
+    ring = lambda x, y: [[x, y], [x+4000, y], [x+4000, y+4000], [x, y+4000], [x, y]]
+    rooms = [dict(room=str(i), closed=True, points=ring(i % 3*4000, i//3*4000)) for i in range(6)]
+    t.state = dict(clean='idle', dock='charging', battery=90)
+    run = dict(at=1704308400000, seconds=732, area=27.5, rooms=[], partial=False, observed=False)
+    path = dict(run=run['at'], at=run['at'], every=0, points=[n for i in range(40) for n in (i*3000, 200+i*90, 900)], gaps=[], seen=[9, 2, 30])
+    t.frame = dict(at=100, ticket='k', state=t.state, remoteEnabled=True, zoneEnabled=True, history=[run], replays=[run['at']],
+                   coverage=dict(graph=5, floorVersion=1, revision=1, rooms=[dict(id=str(i), name='Zone '+str(i)) for i in range(6)]),
+                   floor=dict(revision=2, rooms=rooms, walls=[], edits={}, at=90))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        op = q['op']
+        t.ops.append(op)
+        if op in t.refuse:
+            t.refuse.discard(op)
+            return r.fulfill(status=401, json={})
+        if op == 'control':
+            t.writes.append(q['action'])
+        return r.fulfill(json=dict(
+            session=dict(selected=True, binding='test', cacheId='c'), read=t.frame, replay=dict(replay=path), control=dict(ack=True, at=110),
+            route=dict(ids=q.get('ids'), before=2, after=2, unconstrained=2, legs=[], plan='opaque'))[op])
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#go')
+    return t
+
+
+def tab(t, name):
+    t.locator('#tabs button', has_text=name).click()
+
+
+def check_reach(b, width, height):
+    t = open_page(b, width, height)
+    # A room run is confirmed far below the main Stop button.
+    tab(t, 'Route')
+    t.click('#routeAll')
+    t.select_option('#baseRoom', '0')
+    t.click('#compare')
+    t.click('#reviewRun summary')
+    t.check('#runConsent')
+    assert t.is_hidden('#nearStop')
+    t.click('#runNow')
+    until(t, '!!expect')
+    assert t.writes == ['RoomRun']
+    until(t, '('+REACH+')()')
+    # While it cleans: at the end of a long page, in the room editor and next to an open replay.
+    t.state.update(clean='cleaning', dock='not charging')
+    t.frame['at'] = 120
+    t.evaluate('sync()')
+    tab(t, 'Checks')
+    t.evaluate("document.querySelector('#eraseData').scrollIntoView({block:'end'})")
+    until(t, '('+REACH+')()')
+    t.click('#cleaningHistory summary')
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    until(t, '('+REACH+')()')
+    t.click('#replayClose')
+    tab(t, 'Rooms')
+    t.locator('#list .room').first.click()
+    t.wait_for_selector('#edit')
+    until(t, '('+REACH+')()')
+    t.click('#nearStop button')
+    until(t, '!!expect')
+    assert t.writes == ['RoomRun', 'Stop'], t.writes
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    # Nothing extra on the screen while the Cube rests.
+    t.state.update(clean='idle', dock='charging')
+    t.frame['at'] = 140
+    t.evaluate('sync()')
+    until(t, "document.querySelector('#nearStop').hidden")
+    # An unanswered start may still arrive, whatever the last reading says.
+    t.evaluate("feedback('No confirmation. Check the Cube.',true);buttons()")
+    until(t, '('+REACH+')()')
+    t.evaluate('promptUser()')
+    assert t.is_hidden('#nearStop')
+    assert not t.errors, t.errors
+    t.close()
+
+
+def check_restart(b, width, height):
+    # A restarted server knows no session. The remembered login brings the controls back.
+    t = open_page(b, width, height)
+    t.state.update(clean='cleaning', dock='not charging')
+    t.evaluate('sync()')
+    t.refuse.add('control')
+    t.click('#deck [data-cmd="Stop"]')
+    until(t, "document.querySelector('#feedback').textContent.includes('Nothing was sent')")
+    assert t.is_visible('#deck [data-cmd="Stop"]') and t.is_hidden('#signin')
+    assert t.ops.count('control') == 1 and not t.writes
+    t.click('#deck [data-cmd="Stop"]')
+    until(t, '!!expect')
+    assert t.writes == ['Stop'] and not t.errors, (t.writes, t.errors)
+    # Also when the status read finds out in the same moment.
+    t.writes.clear()
+    t.refuse.update(['control', 'read'])
+    t.evaluate("expect=null;feedback('');document.querySelector('#deck [data-cmd=\\'Stop\\']').click();sync()")
+    until(t, "document.querySelector('#feedback').textContent.includes('Nothing was sent')")
+    assert not t.writes and t.is_visible('#deck [data-cmd="Stop"]') and not t.errors, (t.writes, t.errors)
+    t.close()
+
+
+if __name__ == '__main__':
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        for size in [(320, 568), (390, 844), (667, 375), (844, 390), (1366, 768)]:
+            check_reach(b, *size)
+            print('Stop in reach', *size, 'passed', flush=True)
+        check_restart(b, 390, 844)
+        print('Stop after a server restart passed', flush=True)
+        b.close()

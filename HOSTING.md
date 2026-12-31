@@ -110,6 +110,15 @@ FROM sweep_history AS h WHERE sweep_floors.id='ID' AND h.id=sweep_floors.id AND 
 
 Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.
 
+### Rolling back to a version before cleaning history
+
+Room names, dividers and several areas survive a rollback and the way forward again. Two things do not:
+
+- **Cleaning history and replays are lost.** The older version merges a cloud map without its history and saves it like that, also into the browser copy. Save a map file first, or put an earlier day back with the statement above.
+- **A deletion does not hold.** The older version does not know the record of a deletion. A second phone or browser with an old copy brings the deleted map back into the cloud. After going forward again, open Sweep once on every device and delete again.
+
+Reload every open page after a rollback or a deploy.
+
 ### Repeat the touch and route checks
 
 With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot. With the Playwright WebKit runtime installed, run `python tests/browser_checks.py --webkit` for the controls, routing, calendar and path preview subset. The full Chromium run also tests drag and held presses through CDP. Neither engine replaces testing on an iPhone.

@@ -41,7 +41,8 @@ function history(onFinish,now=Date.now){
     if(room(id))run.rooms.add(id)
    }
   }else if(terminal(state))finish(false)
-  else if(!['paused','pause'].includes(state))return close()
+  // Washing the mop at the station is part of the same run. It adds no cleaning time.
+  else if(!['paused','pause','washing'].includes(state))return close()
   last=at;previous=state
  }
  // Bind an already-requested diagnostic read to this moving segment. A delayed

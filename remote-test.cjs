@@ -258,6 +258,28 @@ test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async
  }
 })
 
+test('signing out and in again cannot repeat an unconfirmed start either',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=100000
+ const {a,read,login}=await remotePair(t,()=>time)
+ const start=async code=>a({op:'control',action:'Start',ticket:(await a(read)).ticket},code)
+ await login(a)
+ cloud.silent.add('clean_V2')
+ await start(400) // Sent, and the answer was lost.
+ cloud.silent.clear()
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ await a({op:'logout'});await login(a)
+ time+=5000
+ assert.match((await start(400)).error,/already sent/)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ // Stop still works at once and ends the wait. So does time.
+ await a({op:'control',action:'Stop'});time+=1000
+ await start(200)
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2','clean_V2'])
+ await a({op:'logout'});await login(a)
+ time+=25001
+ await start(200)
+})
 test('a failed battery reading cannot block Stop, Pause or the automatic brake',async()=>{
  cloud.reset()
  const {controller}=require('./server.cjs')
@@ -383,7 +405,7 @@ test('the main button cannot start or resume a cleaning just after it said somet
  const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
  const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
  const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','performance',
-  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{},placeStop=()=>{}\n"+source+
   "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
   $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f},{now:()=>clock})
  assert.deepEqual(page('idle'),['Start',false])
