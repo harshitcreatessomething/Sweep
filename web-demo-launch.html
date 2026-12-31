@@ -1,8 +1,8 @@
 <style id="demoLaunchStyle">
-#tryDemo{display:none;background:#e2eaff;color:#153eac;font-weight:650;font-size:15px;border-radius:14px;padding:8px 14px;min-height:44px}
+#tryDemo{display:none;background:var(--tint);color:var(--link);font-weight:650;font-size:15px;border-radius:14px;padding:8px 14px;min-height:44px}
 body:has(#account:not([hidden]) :is(#signin,#retrySession):not([hidden])) header #tryDemo{display:block}
 body:has(#account:not([hidden]) :is(#signin,#retrySession):not([hidden])) header #badge{display:none}
-#demoDialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0;background:#f0f4fb;overflow:hidden}
+#demoDialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0;background:var(--page);overflow:hidden}
 html:has(#demoDialog[open]){overflow:hidden}
 #demoFrame{display:block;width:100%;height:100%;border:0}
 #demoDialog>button{position:absolute;top:10px;right:10px}

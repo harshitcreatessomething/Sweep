@@ -1,16 +1,29 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#f0f4fb">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#f0f4fb" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#101929" media="(prefers-color-scheme:dark)">
 <title>Sweep · My floor</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#141f36;background:#f0f4fb;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;background:none;min-height:44px;font-weight:600}button:hover{filter:brightness(.95)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid #2455db;outline-offset:2px}
-[hidden]{display:none!important}header,.between,.logo,.tools,.segments,.actions{display:flex;align-items:center}header,.between{justify-content:space-between}header{height:72px;padding:0 4%;border-bottom:1px solid #0001;background:white}.logo{font-size:26px;font-weight:750;letter-spacing:-1.3px;gap:8px}.logo svg{width:30px;color:#2455db}#badge{font-size:13px;color:#52627a}.stage{display:flex;flex-direction:column;position:relative;min-width:0;min-height:0;background-image:radial-gradient(#272f301a 1px,transparent 1px);background-size:20px 20px;padding:30px 4% 20px}main{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,32vw,440px);height:calc(100dvh - 72px)}
-h1,h2,p{margin:0}h1{font-size:clamp(24px,2.2vw,34px);letter-spacing:-1.3px}h2{font-size:22px;letter-spacing:-.8px}small,p,.muted{font-size:15px;color:#52627a}aside{background:#fff;padding:32px 28px max(26px,env(safe-area-inset-bottom));overflow:auto}#canvas{position:relative;flex:1;min-height:0;overflow:auto}#plan{width:100%;height:100%;display:block}#plan text{font-size:15px;font-weight:620;letter-spacing:-.3px;paint-order:stroke;stroke:#ffffffaa;stroke-width:3;fill:#141f36;pointer-events:none}#plan polygon{cursor:pointer}
-.tools{border-radius:15px;background:#fff;box-shadow:0 2px 6px #0001}.tools button{width:45px;font-size:22px}.tools button+button{border-left:1px solid #0001}#fit{font-size:14px}#list{margin-top:16px}.room{width:100%;padding:15px 0;display:flex;align-items:center;text-align:left;gap:13px;border-bottom:1px solid #dbe3f0}.room b{flex:1;overflow-wrap:anywhere;font-weight:580}.swatch{width:17px;height:17px;border-radius:5px;border:1px solid #0001}.room span:last-child{font-size:23px;color:#888}.room small{display:block;font-weight:400;font-size:12px;margin-top:2px}
-#info{margin-top:6px}#storage{margin-top:20px;font-size:13px}.primary,.secondary{background:#2455db;color:white;border-radius:16px;padding:13px 17px;min-height:50px;flex:1}.secondary{background:#f0f4fb;color:#141f36}.actions{gap:10px;margin-top:20px}.segments{background:#f0f4fb;padding:4px;border-radius:15px;margin:18px 0 12px}.segments button{flex:1;border-radius:12px;font-size:14px;min-height:40px}.segments [aria-pressed=true]{background:white;box-shadow:0 1px 4px #0002}
-label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:100%;font-size:16px;margin-top:6px;background:#fff;border:1px solid #ccc;border-radius:13px;padding:13px;font-weight:450}input[type=range]{padding:0;accent-color:#2455db;min-height:36px;cursor:pointer}#reset{margin-top:10px;color:#b4232c}#notice{color:#b4232c;padding-top:10px}#pair{margin:11vh auto;padding:30px;max-width:420px}#pair input{letter-spacing:5px;font-size:24px}#pair p,#edit p{margin-top:10px}.link{color:#1740ac;padding:0;font-size:14px}#waiting{position:absolute;left:12%;right:12%;top:45%;text-align:center}#meta{font-variant-numeric:tabular-nums}#overview>.between{gap:10px}#title{font-size:14px}#undo{font-size:14px;color:#1740ac}#hint{margin-top:8px}
+/* Every colour of the page, once. Dark follows the phone. */
+:root{color-scheme:light dark;--ink:#141f36;--soft:#354666;--muted:#52627a;--info:#19366b;--link:#1d4bc4;--brand:#2455db;--on-brand:#fff;--focus:#2455db;--data:#2455db;
+--good:#146c43;--warn:#9b390c;--bad:#b4232c;--stop:#b4232c;--stop-face:#fff0f1;--stop-ink:#b4232c;
+--page:#f0f4fb;--paper:#fff;--raised:#fff;--lift:#fff;--field:#fff;--fill:#f0f4fb;--tint:#e9f0ff;--track:#dbe5f5;--line:#dbe3f0;--edge:#7d8ba3;--grid:#29413415;
+--low:0 2px 9px #263c3010,0 0 0 1px #23463612;--high:0 2px 10px #10292050;
+--room-0:#b3cffd;--room-1:#bdebee;--room-2:#dccbf7;--room-3:#fbd9a6;--room-4:#bfe0b0;--room-5:#f9c3c8;--room-6:#e6e58f;--room-note:#46556d;--avoided:#a9b4c6;
+--casing:#fff;--wall:#141f36;--trail:#1740ac;--zone-no:#b4232c;--zone-mop:#0a5f80;--unseen:#cf5f22}
+@media(prefers-color-scheme:dark){:root{--ink:#f2f6ff;--soft:#d3ddf0;--muted:#b4c2da;--info:#c9daff;--link:#a5c4ff;--brand:#3b6cf0;--focus:#a5c4ff;--data:#7fa6ff;
+--good:#7fd8a6;--warn:#ffbb8c;--bad:#ffa3a3;--stop:#d1363f;--stop-face:#d1363f;--stop-ink:#fff;
+--page:#101929;--paper:#172338;--raised:#2c3d5e;--lift:#33487a;--field:#101929;--fill:#22304a;--tint:#22345a;--track:#33456a;--line:#344561;--edge:#7f90ae;--grid:#c9daff12;
+--low:0 2px 9px #0006,0 0 0 1px #c9daff1c;--high:0 2px 12px #000a;
+--room-0:#3767bc;--room-1:#1f747d;--room-2:#7f55af;--room-3:#8f5f29;--room-4:#39754d;--room-5:#ae475b;--room-6:#676f20;--room-note:#f2f6ff;--avoided:#4a566e;
+--casing:#0b1220;--wall:#f2f6ff;--trail:#e3ecff;--zone-no:#ffb3b3;--zone-mop:#a6e2ff;--unseen:#ff9d63}}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--page);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;background:none;min-height:44px;font-weight:600}@media(hover:hover){button:not(:disabled):hover{filter:brightness(.95)}}button:disabled{cursor:default;color:var(--muted)}button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}header,.between,.logo,.tools,.segments,.actions{display:flex;align-items:center}header,.between{justify-content:space-between}header{height:72px;padding:0 4%;border-bottom:1px solid var(--line);background:var(--paper)}.logo{font-size:26px;font-weight:750;letter-spacing:-1.3px;gap:8px}.logo svg{width:30px;color:var(--link)}#badge{font-size:13px;color:var(--muted)}.stage{display:flex;flex-direction:column;position:relative;min-width:0;min-height:0;background-image:radial-gradient(var(--grid) 1px,transparent 1px);background-size:20px 20px;padding:30px 4% 20px}main{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,32vw,440px);height:calc(100dvh - 72px)}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,2.2vw,34px);letter-spacing:-1.3px}h2{font-size:22px;letter-spacing:-.8px}small,p,.muted{font-size:15px;color:var(--muted)}aside{background:var(--paper);padding:32px 28px max(26px,env(safe-area-inset-bottom));overflow:auto}#canvas{position:relative;flex:1;min-height:0;overflow:auto}#plan{width:100%;height:100%;display:block}#plan text{font-size:15px;font-weight:620;letter-spacing:-.3px;paint-order:stroke;stroke:var(--casing);stroke-width:3;fill:var(--ink);pointer-events:none}#plan polygon{cursor:pointer}
+.tools{border-radius:15px;background:var(--paper);box-shadow:var(--low)}.tools button{width:45px;font-size:22px}.tools button+button{border-left:1px solid var(--line)}#fit{font-size:14px}#list{margin-top:16px}.room{width:100%;padding:15px 0;display:flex;align-items:center;text-align:left;gap:13px;border-bottom:1px solid var(--line)}.room b{flex:1;overflow-wrap:anywhere;font-weight:580}.swatch{width:17px;height:17px;border-radius:5px;border:1px solid var(--line)}.room span:last-child{font-size:23px;color:var(--muted)}.room small{display:block;font-weight:400;font-size:12px;margin-top:2px}
+#info{margin-top:6px}#storage{margin-top:20px;font-size:13px}.primary,.secondary{background:var(--brand);color:var(--on-brand);border-radius:16px;padding:13px 17px;min-height:50px;flex:1}.secondary{background:var(--fill);color:var(--ink)}.actions{gap:10px;margin-top:20px}.segments{background:var(--fill);padding:4px;border-radius:15px;margin:18px 0 12px}.segments button{flex:1;border-radius:12px;font-size:14px;min-height:40px}.segments [aria-pressed=true]{background:var(--raised);box-shadow:var(--low)}
+label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:100%;font-size:16px;margin-top:6px;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:13px;font-weight:450}input::placeholder{color:var(--muted);opacity:1}input[type=range]{padding:0;accent-color:var(--brand);min-height:36px;cursor:pointer}#reset{margin-top:10px;color:var(--bad)}#notice{color:var(--bad);padding-top:10px}#pair{margin:11vh auto;padding:30px;max-width:420px}#pair input{letter-spacing:5px;font-size:24px}#pair p,#edit p{margin-top:10px}.link{color:var(--link);padding:0;font-size:14px}#waiting{position:absolute;left:12%;right:12%;top:45%;text-align:center}#meta{font-variant-numeric:tabular-nums}#overview>.between{gap:10px}#title{font-size:14px}#undo{font-size:14px;color:var(--link)}#hint{margin-top:8px}
 @media(max-width:760px){header{height:55px;padding:0 18px}.logo{font-size:23px}.logo svg{width:25px}main{display:flex;flex-direction:column;height:auto;min-height:calc(100dvh - 55px)}.stage{height:48dvh;min-height:300px;padding:12px 18px 9px}aside{padding:20px 20px max(32px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;flex:1;overflow:visible}.tools button{width:40px;min-height:40px}#meta{font-size:12px}.room{padding:11px 0}.segments{margin:12px 0 5px}label{margin-top:8px}.actions{margin-top:13px}#list{margin-top:8px}h2{font-size:20px}.stage:has(+aside #edit:not([hidden])){height:40dvh;min-height:240px}}
-.room small{display:block;font-size:13px;font-variant-numeric:tabular-nums}.room b{font-size:16px}#plan polygon{cursor:pointer;transition:fill .14s}#plan polygon:hover{filter:brightness(.96)}#plan text{stroke:none;font-weight:650}#plan .size{font-size:12px;font-weight:500;fill:#52627a}#plan .knob{cursor:grab;touch-action:none}.link,#undo,#redo{color:#2455db;font-size:14px}#measure{display:flex;gap:8px;margin:16px 0}#measure span{padding:10px;border-radius:10px;flex:1;text-align:center;font-size:14px;font-weight:600}#info,#storage,#hint{line-height:1.55;font-size:14px}#title{font-size:13px;text-align:right}#notice{color:#b4232c}#ratio{width:100%}.room:after{content:"›";font-size:22px;color:#52627a}.room:disabled:after{content:""}#plan polyline{pointer-events:none}#save{background:#2455db}#canvas{overscroll-behavior:contain}.stage{background-color:#f0f4fb}#edit input:focus{outline:2px solid #2455db}#total{font-size:14px;font-weight:550;color:#52627a}#ratioValue{float:right}.segments button{min-height:44px}
+.room small{display:block;font-size:13px;font-variant-numeric:tabular-nums}.room b{font-size:16px}#plan polygon{cursor:pointer;transition:fill .14s}#plan polygon:hover{filter:brightness(.96)}#plan text{stroke:none;font-weight:650}#plan .size{font-size:12px;font-weight:500;fill:var(--room-note)}#plan .knob{cursor:grab;touch-action:none}.link,#undo,#redo{color:var(--link);font-size:14px}#measure{display:flex;gap:8px;margin:16px 0}#measure span{padding:10px;border-radius:10px;flex:1;text-align:center;font-size:14px;font-weight:600}#info,#storage,#hint{line-height:1.55;font-size:14px}#title{font-size:13px;text-align:right}#notice{color:var(--bad)}#ratio{width:100%}.room:after{content:"›";font-size:22px;color:var(--muted)}.room:disabled:after{content:""}#plan polyline{pointer-events:none}#save{background:var(--brand)}#canvas{overscroll-behavior:contain}.stage{background-color:var(--page)}#edit input:focus{outline:2px solid var(--focus)}#total{font-size:14px;font-weight:550;color:var(--muted)}#ratioValue{float:right}.segments button{min-height:44px}
 @media(max-width:760px){#plan text{font-size:17px}#plan .size{font-size:14px}#measure{margin:10px 0}#title{max-width:48%}#badge{font-size:12px}#storage{padding-bottom:24px}.stage{height:45dvh}#overview h2{font-size:19px}.room{min-height:58px}#slide{margin:4px 0}.stage:has(+aside #edit:not([hidden])){height:38dvh;min-height:236px}}
 .room .swatch{display:grid;place-items:center;border-radius:9px;width:30px;height:30px;font-size:13px;flex:none}.room small{font-size:14px}#canvas{isolation:isolate}#waiting{position:absolute;inset:0;display:grid;place-items:center;text-align:center;margin:auto;max-width:265px}#plan circle{cursor:pointer}#plan text{pointer-events:none}#title{font-variant-numeric:tabular-nums}
 @media(max-width:760px){.stage{height:50dvh;min-height:336px}aside{padding-top:15px}#badge{white-space:nowrap}.room{min-height:56px}#signout{white-space:nowrap}.tools button{min-width:44px}.stage:has(+aside #edit:not([hidden])){min-height:280px}}
@@ -18,19 +31,19 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #slide .between{gap:8px}
 #ratioValue{float:none;font-variant-numeric:tabular-nums}
 #dividerKeys{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:12px}
-#dividerKeys button{background:#edf3ff;color:#1740ac;border-radius:14px;font-size:21px}
+#dividerKeys button{background:var(--tint);color:var(--link);border-radius:14px;font-size:21px}
 #dividerKeys input{margin:0;min-height:44px}
-#snapHint:not(:empty){display:block;font-size:14px;margin-top:8px;color:#1740ac}
-#edit #splitIssue{color:#a62a27;font-size:14px}
+#snapHint:not(:empty){display:block;font-size:14px;margin-top:8px;color:var(--link)}
+#edit #splitIssue{color:var(--bad);font-size:14px}
 #measure span{padding:9px 4px;font-variant-numeric:tabular-nums}
 #edit #hint{line-height:1.4}
 #edit .draftTools{display:flex;margin-left:auto;margin-right:8px}
-#edit .draftTools button{width:44px;display:grid;place-items:center;color:#2455db;padding:0}
+#edit .draftTools button{width:44px;display:grid;place-items:center;color:var(--link);padding:0}
 #edit .draftTools svg{width:21px;height:21px}
-#suggestCut{display:flex;width:100%;gap:12px;align-items:center;text-align:left;padding:10px 0;border-bottom:1px solid #dbe3f0;color:#1740ac;font-size:15px}
+#suggestCut{display:flex;width:100%;gap:12px;align-items:center;text-align:left;padding:10px 0;border-bottom:1px solid var(--line);color:var(--link);font-size:15px}
 #suggestCut small{display:block;font-variant-numeric:tabular-nums;font-size:13px;font-weight:450}
-#suggestCut .sampleCut{width:32px;height:32px;background:#edf3ff;flex:none;border:1.5px solid currentColor;border-radius:8px;overflow:hidden}
-#suggestCut .sampleCut:before{content:'';display:block;width:var(--cut);height:100%;border-right:1.5px dashed currentColor;background:#c7dcff}
+#suggestCut .sampleCut{width:32px;height:32px;background:var(--tint);flex:none;border:1.5px solid currentColor;border-radius:8px;overflow:hidden}
+#suggestCut .sampleCut:before{content:'';display:block;width:var(--cut);height:100%;border-right:1.5px dashed currentColor;background:var(--track)}
 #suggestCut[data-axis=y] .sampleCut{transform:rotate(90deg)}
 #suggestCut:after{content:'›';margin-left:auto;font-size:22px}
 #edit .segments button{padding-inline:3px}
@@ -41,26 +54,26 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #swapNotice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #targetRow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:12px}
 #targetRow input{margin:0;min-width:0;padding:10px 8px;min-height:44px}
-#targetRow button{border-radius:13px;padding-inline:10px;background:#edf3ff;color:#1740ac;font-size:14px}
-#targetResult{display:block;font-size:14px;color:#354666}
+#targetRow button{border-radius:13px;padding-inline:10px;background:var(--tint);color:var(--link);font-size:14px}
+#targetResult{display:block;font-size:14px;color:var(--soft)}
 #targetResult:not(:empty){margin-top:6px}
-#targetRow:has([aria-invalid=true])+output{color:#a62a27}
+#targetRow:has([aria-invalid=true])+output{color:var(--bad)}
 #divideRow{display:flex;align-items:center;gap:12px;margin-top:12px}
 #divideRow label{margin:0;flex:none}
-#partPick{flex:1;min-width:0;min-height:44px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
-#partPick:focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#partPick{flex:1;min-width:0;min-height:44px;font:inherit;font-size:16px;color:inherit;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:0 10px}
+#partPick:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #others label span{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
-#others i{width:16px;height:16px;border-radius:5px;border:1px solid #0002;flex:none}
+#others i{width:16px;height:16px;border-radius:5px;border:1px solid var(--line);flex:none}
 #areaTools{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:10px}
-#mapZones{font-size:13px;line-height:1.35;color:#354666;padding:4px 0 6px}
+#mapZones{font-size:13px;line-height:1.35;color:var(--soft);padding:4px 0 6px}
 #mapZoneList{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:0 0 3px;padding:0}
 #mapZoneList:empty{display:none}
-#mapZoneList li{display:flex;align-items:center;gap:6px;font-weight:600;color:#141f36}
+#mapZoneList li{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
 #mapZoneList svg{width:26px;height:16px;flex:none}
-#mapZones p{font-size:13px;margin:0;color:#354666}
+#mapZones p{font-size:13px;margin:0;color:var(--soft)}
 .stage:has(#plan[style*="display: none"]) #mapZones{display:none}
-#plan:has(#zoneLayer) text:not([style*="fill"]){paint-order:stroke;stroke:#fff;stroke-width:3px}
-@media(max-width:760px){.stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
+#plan:has(#zoneLayer) text:not([style*="fill"]){paint-order:stroke;stroke:var(--casing);stroke-width:3px}
+@media(max-width:760px){.stage:has(#mapZones:not([hidden])){height:calc(50dvh + 98px)}}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
@@ -103,7 +116,8 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 /*MODEL*/
 const DEMO=false
 const $=id=>document.getElementById(id),main=document.querySelector('main')
-const colors=['#b7d2fc','#c7e5ed','#dacff2','#f5d9bb','#c4dfd2','#f5cdcf','#aecaf8']
+// For saved pictures, which stay light. On screen a room uses the variable of the same number.
+const colors=['#b3cffd','#bdebee','#dccbf7','#fbd9a6','#bfe0b0','#f9c3c8','#e6e58f']
 let ticket='',floor=null,selected=null,axis='',zoom=1,historyEdit=null,saving=false,reading=false
 let undoStack=[],redoStack=[],drag=null,balancedAt=null
 function area(points){
@@ -218,10 +232,14 @@ function svg(tag,attrs){
  $('plan').append(el);return el
 }
 function color(i,n=0){return colors[(i+n*4)%colors.length]}
+const roomColor=(i,n=0)=>'var(--room-'+(i+n*4)%colors.length+')'
+// A canvas cannot read variables, so ask the page for the value of the moment.
+const night=matchMedia('(prefers-color-scheme:dark)')
+const themed=name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 let pickRoom=edit,projectPoint=null
 // How each kind of zone looks, on the map and in the legend. They differ in shape and
 // pattern as well as colour: a solid bar with end dots, stripes, and a dashed dotted area.
-const ZONE_RED='#b4232c',ZONE_BLUE='#0a5f80'
+const ZONE_RED='var(--zone-no)',ZONE_BLUE='var(--zone-mop)'
 function drawZones(xy,scale){
  const zones=zoneMarks.list(floor)
  if(!zones.length)return
@@ -242,20 +260,20 @@ function drawZones(xy,scale){
   const item=make(layer,'g',{role:'img','aria-label':name+' '+(count[name]=(count[name]||0)+1),class:zone.line?'noGoLine':zone.key==='go'?'noGoArea':'noMopArea'})
   const path=attrs=>make(item,'path',{d,fill:'none','stroke-linejoin':'round',...attrs})
   if(zone.line){
-   path({stroke:'#fff','stroke-width':8*u,'stroke-linecap':'round'})
+   path({stroke:'var(--casing)','stroke-width':8*u,'stroke-linecap':'round'})
    path({stroke:ZONE_RED,'stroke-width':4*u,'stroke-linecap':'butt'})
-   for(const [cx,cy] of points)make(item,'circle',{cx,cy,r:4.5*u,fill:ZONE_RED,stroke:'#fff','stroke-width':1.5*u,style:'cursor:auto'})
+   for(const [cx,cy] of points)make(item,'circle',{cx,cy,r:4.5*u,fill:ZONE_RED,stroke:'var(--casing)','stroke-width':1.5*u,style:'cursor:auto'})
   }else{
    path({fill:zone.key==='go'?'url(#zoneStripes)':'url(#zoneDots)'})
-   path({stroke:'#fff','stroke-width':4.5*u})
+   path({stroke:'var(--casing)','stroke-width':4.5*u})
    path({stroke:zone.key==='go'?ZONE_RED:ZONE_BLUE,'stroke-width':2.5*u,...(zone.key==='mop'&&{'stroke-dasharray':7*u+' '+4*u})})
   }
  }
 }
 const zoneSwatches={
- 'No-go line':'<path d="M5 8H21" stroke="#b4232c" stroke-width="3.5"/><circle cx="5" cy="8" r="3.5" fill="#b4232c"/><circle cx="21" cy="8" r="3.5" fill="#b4232c"/>',
- 'No-go area':'<path d="M2 9l7-7M2 15L15 2M8 15L21 2M14 15l10-10M20 15l4-4" stroke="#b4232c" stroke-width="2" opacity=".55"/><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="#b4232c" stroke-width="2"/>',
- 'No-mop area':'<g fill="#0a5f80"><circle cx="7" cy="6" r="1.7"/><circle cx="13" cy="10" r="1.7"/><circle cx="19" cy="6" r="1.7"/></g><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="#0a5f80" stroke-width="2" stroke-dasharray="5 3"/>'
+ 'No-go line':'<path d="M5 8H21" stroke="var(--zone-no)" stroke-width="3.5"/><circle cx="5" cy="8" r="3.5" fill="var(--zone-no)"/><circle cx="21" cy="8" r="3.5" fill="var(--zone-no)"/>',
+ 'No-go area':'<path d="M2 9l7-7M2 15L15 2M8 15L21 2M14 15l10-10M20 15l4-4" stroke="var(--zone-no)" stroke-width="2" opacity=".55"/><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="var(--zone-no)" stroke-width="2"/>',
+ 'No-mop area':'<g fill="var(--zone-mop)"><circle cx="7" cy="6" r="1.7"/><circle cx="13" cy="10" r="1.7"/><circle cx="19" cy="6" r="1.7"/></g><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="var(--zone-mop)" stroke-width="2" stroke-dasharray="5 3"/>'
 }
 let zoneKeyShown=''
 // The legend appears only when there are zones, or when they could not be read.
@@ -306,7 +324,7 @@ function draw(){
    $('splitIssue').textContent=shapes?'':balancedAt===null?'Try the other direction. This cut cannot make two connected areas.':'Move the divider or tap Balance areas to keep both sides connected.'
    shapes?.slice(part,part+(axis?2:1)).forEach((points,n)=>{
     const tag=document.createElement('span')
-    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+(axis?area(points).toFixed(2)+' m²':units(area(points)));tag.style.background=color(i,part+n);$('measure').append(tag)
+    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+(axis?area(points).toFixed(2)+' m²':units(area(points)));tag.style.background=roomColor(i,part+n);$('measure').append(tag)
    })
    showAreas(shapes,change,i)
    if(axis&&shapes){
@@ -323,7 +341,7 @@ function draw(){
   shown.forEach((points,n)=>{
    const pts=points.map(xy),label=labels?.[n]?.trim()||roomLabel(r)
    const active=editing&&n>=part&&n<part+(axis&&shapes?2:1)
-   const shape=svg(r.closed?'polygon':'polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:r.closed?color(i,n):'none',stroke:editing?'#2455db':'#52627a','stroke-width':active?3:1.7,'stroke-linejoin':'round',opacity:selected&&!editing ? .48 : 1})
+   const shape=svg(r.closed?'polygon':'polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:r.closed?roomColor(i,n):'none',stroke:editing?'var(--focus)':'var(--muted)','stroke-width':active?3:1.7,'stroke-linejoin':'round',opacity:selected&&!editing ? .48 : 1})
    if(!r.closed)return
    shape.dataset.room=r.room;shape.setAttribute('role','button');shape.setAttribute('aria-label',label);shape.setAttribute('tabindex','0')
    shape.onclick=()=>{if(!selected)pickRoom(r)}
@@ -333,7 +351,7 @@ function draw(){
    texts.push({...pos,heights:pts.map(p=>p[1]),label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shown.length>1?'abcdef'[n]:''})
   })
  })
- for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'#141f36','stroke-width':3,'stroke-linecap':'butt','vector-effect':'non-scaling-stroke',class:'reportedWall'})
+ for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'var(--wall)','stroke-width':3,'stroke-linecap':'butt','vector-effect':'non-scaling-stroke',class:'reportedWall'})
  const placed=handle?[{x:(handle.a[0]+handle.b[0])/2,y:(handle.a[1]+handle.b[1])/2,w:28,h:28}]:[]
  const scale=Math.max(.2,Math.min($('canvas').clientWidth*zoom/560,$('canvas').clientHeight*zoom/386))
  const font=Math.min(16,Math.max(12,12*scale))
@@ -344,6 +362,9 @@ function draw(){
  function fits(x,y,w,h){
   return placed.every(p=>Math.abs(p.x-x)*scale>(p.w+w)/2+3||Math.abs(p.y-y)*scale>(p.h+h)/2+3)
  }
+ // A zone edge through the size makes both unreadable. The room list has the size too.
+ const zoneEdges=zoneMarks.list(floor).flatMap(z=>z.points.map(xy).flatMap((p,i,all)=>i||!z.line?[[all.at(i-1),p]]:[]))
+ const crossed=(x,y,w,h)=>zoneEdges.some(([a,b])=>Array.from({length:41},(_,i)=>i/40).some(t=>Math.abs(a[0]+(b[0]-a[0])*t-x)*scale<w/2&&Math.abs(a[1]+(b[1]-a[1])*t-y)*scale<h/2))
  for(const {x,y,width,label,metric,id,target,part,heights} of texts){
   measure.textContent=label
   const w=measure.getComputedTextLength()*scale
@@ -352,20 +373,20 @@ function draw(){
    const detail=width*scale>94&&clearance>24&&fits(x,y,Math.max(w,64),36)
    const attrs={'text-anchor':'middle',x}
    svg('text',{...attrs,y:y+(detail?-3:font*.34)/scale,style:'font-size:'+font/scale+'px'}).textContent=label
-   if(detail)svg('text',{...attrs,y:y+13/scale,class:'size',style:'font-size:'+(font-1)/scale+'px'}).textContent=metric
+   if(detail&&!crossed(x,y+9/scale,54,18))svg('text',{...attrs,y:y+13/scale,class:'size',style:'font-size:'+(font-1)/scale+'px'}).textContent=metric
    placed.push({x,y,w:detail?Math.max(w,64):w,h:detail?36:font+4})
   }else if(fits(x,y,23,23)){
    placed.push({x,y,w:23,h:23})
-   const pin=svg('circle',{cx:x,cy:y,r:11/scale,fill:target===selected?'#2455db':'#fff',stroke:'#213b3044','stroke-width':1/scale})
+   const pin=svg('circle',{cx:x,cy:y,r:11/scale,fill:target===selected?'var(--brand)':'var(--raised)',stroke:'var(--muted)','stroke-width':1/scale})
    pin.onclick=()=>{if(!selected)pickRoom(target)}
-   svg('text',{x,y:y+4/scale,'text-anchor':'middle',style:'font-size:'+11/scale+'px;fill:'+(target===selected?'white':'#141f36')}).textContent=id+part
+   svg('text',{x,y:y+4/scale,'text-anchor':'middle',style:'font-size:'+11/scale+'px;fill:'+(target===selected?'white':'var(--ink)')}).textContent=id+part
   }
  }
  measure.remove()
  if(handle){
   const {a,b,k}=handle,cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2
-  svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'#fff','stroke-width':1.5/scale,'stroke-dasharray':6/scale+' '+4/scale})
-  svg('circle',{cx,cy,r:13/scale,fill:'#2455db',stroke:'white','stroke-width':2/scale})
+  svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'var(--casing)','stroke-width':1.5/scale,'stroke-dasharray':6/scale+' '+4/scale})
+  svg('circle',{cx,cy,r:13/scale,fill:'var(--brand)',stroke:'white','stroke-width':2/scale})
   svg('text',{x:cx,y:cy+5/scale,'text-anchor':'middle',style:'fill:white;font-size:'+16/scale+'px'}).textContent=k?'↕':'↔'
   const knob=svg('circle',{cx,cy,r:22/scale,fill:'transparent',class:'knob'})
   // Some touch browsers scroll the SVG despite touch-action on its circle.
@@ -472,7 +493,7 @@ function render(){
  $('info').textContent=floor?.rooms.some(r=>r.closed)?'Tap a room on the map or below to rename or split it.':'Complete room boundaries are needed to edit.'
  if(floor)floor.rooms.sort((a,b)=>Number(a.room)-Number(b.room)).forEach((r,i)=>{
   const el=document.createElement('button');el.className='room';el.disabled=!r.closed
-  const sw=document.createElement('span');sw.className='swatch';sw.textContent=roomNo(r.room);sw.style.background=color(i)
+  const sw=document.createElement('span');sw.className='swatch';sw.textContent=roomNo(r.room);sw.style.background=roomColor(i)
   const title=document.createElement('b');title.textContent=floor.edits[r.room]?.names.join(' / ')||roomLabel(r)
   const areas=floor.edits[r.room]?.cuts&&pieces(r,floor.edits[r.room])
   if(areas){
@@ -557,7 +578,7 @@ function showAreas(shapes,change,i){
  ;[...$('others').children].forEach((label,j)=>{
   const n=j<part?j:j+(axis?2:1)
   if(!shapes)return
-  label.querySelector('i').style.background=color(i,n)
+  label.querySelector('i').style.background=roomColor(i,n)
   label.querySelector('b').textContent='Area '+(n+1)+' · '+area(shapes[n]).toFixed(2)+' m²'
  })
 }

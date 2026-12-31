@@ -481,7 +481,7 @@ def check_history(t):
     rows = t.locator('#runHistory li')
     assert rows.count() == 2
     first, second = rows.all_inner_texts()
-    assert '10.5 min' in first and '8.25 m²' in first and '#1' in first and '#17' in first
+    assert '10.5 min' in first and '8.25 m²' in first and 'Den' in first and '#17' in first
     assert rows.first.locator('time').get_attribute('datetime') == '2024-01-03T19:00:00.000Z'
     assert 'Partial' in second and '2 min observed' in second
     assert 'Area unknown' in second and 'Rooms unknown' in second

@@ -9,7 +9,9 @@
  for(const [index,label] of ['English','Français','Español','Deutsch','हिन्दी','ગુજરાતી'].entries()){
   picker.add(new Option(label,codes[index]))
  }
- document.querySelector('.logo').after(picker)
+ const short=document.createElement('span')
+ short.id='languageCode';short.setAttribute('aria-hidden','true')
+ document.querySelector('.logo').after(short,picker)
  let locale='en',column=-1,rules=new Intl.PluralRules('en')
  const originals=new WeakMap()
  const lookup=key=>Object.hasOwn(table,key)&&column>=0?table[key][column]:key
@@ -127,6 +129,7 @@
   column=index-1;locale=code;rules=new Intl.PluralRules(code)
   document.documentElement.lang=code
   picker.value=code
+  short.setAttribute('data-code',['EN','FR','ES','DE','हि','ગુ'][index])
   render(document.documentElement)
   observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:attributes})
   /*LIVE_ONLY*/if(save){

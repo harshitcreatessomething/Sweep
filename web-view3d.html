@@ -3,12 +3,13 @@
 #solidView[hidden]{display:none}
 #solidView:active{cursor:grabbing}
 #solidView:focus{outline:none}
-#solidView:focus-visible{outline:3px solid #2455db;outline-offset:-3px}
+#solidView:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 #canvas.solid{overflow:hidden}
 #canvas.solid #plan{visibility:hidden}
 #canvas.solid #cubePin{display:none}
 #solidToggle{font-size:14px}
-#solidToggle[aria-pressed=true]{background:#2455db;color:#fff;border-radius:14px 0 0 14px}
+#solidToggle[hidden]+button{border-left:0}
+#solidToggle[aria-pressed=true]{background:var(--brand);color:var(--on-brand);border-radius:14px 0 0 14px}
 </style>
 <script>
 ;(()=>{
@@ -53,7 +54,7 @@
   for(const [i,r] of floor.rooms.entries()){
    if(!r.closed||r.points.length<4){outlines.push({points:r.points,open:true});continue}
    const change=r===selected?draft():floor.edits[r.room],split=pieces(r,change),parts=split||[r.points]
-   parts.forEach((points,n)=>shapes.push({room:String(r.room),points,tint:rgb(color(i,n)),active:r===selected,
+   parts.forEach((points,n)=>shapes.push({room:String(r.room),points,tint:rgb(themed('--room-'+(i+n*4)%colors.length)),active:r===selected,
     label:(split&&change?.names?.[n]?.trim())||roomLabel(r),metric:units(area(points)),anchor:labelPoint(points)}))
    outlines.push({points:r.points})
    dividers.push(...dividerLines(split,r.points))
@@ -81,7 +82,7 @@
  // Rebuild geometry only for a new outline, edit or name. The flat map redraws more often.
  function refreshScene(){
   if(!floor||main.hidden){scene=null;sceneKey='';dock=null;return}
-  const key=JSON.stringify([floor.rooms.map(r=>[r.room,r.closed,r.points,roomLabel(r),r===selected?draft():floor.edits[r.room]]),floor.walls.map(w=>w.points),zoneMarks.list(floor)])
+  const key=JSON.stringify([floor.rooms.map(r=>[r.room,r.closed,r.points,roomLabel(r),r===selected?draft():floor.edits[r.room]]),floor.walls.map(w=>w.points),zoneMarks.list(floor),night.matches])
   if(key===sceneKey)return
   sceneKey=key;scene=build();dirty=true
  }
@@ -122,8 +123,8 @@
   return c.createLinearGradient(mx,my,mx+nx*reach,my+ny*reach)
  }
  function tone(shape,ink){
-  let tint=ink.dark?mix(shape.tint,ink.back,.5):shape.tint
-  if(live.route&&live.avoided.includes(shape.room))tint=mix([155,167,187],ink.back,.3)
+  let tint=ink.dark?mix(shape.tint,ink.back,.12):shape.tint
+  if(live.route&&live.avoided.includes(shape.room))tint=mix(ink.dark?[88,101,126]:[155,167,187],ink.back,.3)
   else if(live.route&&live.chosen.length&&!live.chosen.includes(shape.room)||selected&&!shape.active)tint=mix(tint,ink.back,.6)
   return tint
  }
@@ -184,7 +185,7 @@
  }
  // On the floor: stripes for no-go, dots and a dashed edge for no-mop.
  function paintZones(c,ink){
-  const red=ink.dark?[255,128,134]:[180,35,44],blue=ink.dark?[108,200,238]:[10,95,128]
+  const red=ink.dark?[255,179,179]:[180,35,44],blue=ink.dark?[166,226,255]:[10,95,128]
   for(const zone of scene.zones){
    const tone=zone.key==='go'?red:blue
    c.beginPath();trace(c,zone.points,0,!zone.line)
@@ -218,7 +219,7 @@
  function paintDecals(c,ink){
   for(const dot of live.dots){
    disc(c,dot,Math.max(3.1,55*cam.scale))
-   c.globalAlpha=dot.fade;c.fillStyle=ink.dark?'#9dbbff':'#1740ac';c.fill()
+   c.globalAlpha=dot.fade;c.fillStyle=ink.dark?'#e3ecff':'#1740ac';c.fill()
    c.lineWidth=1.25;c.strokeStyle=ink.dark?'#142042':'#fff';c.stroke()
   }
   c.globalAlpha=1
@@ -256,7 +257,7 @@
  }
  // A low see-through barrier with posts. The floor stays visible behind it.
  function paintBarrier(c,ink,{a,b,openA,openB}){
-  const height=BAR*rise,red=ink.dark?[255,128,134]:[180,35,44]
+  const height=BAR*rise,red=ink.dark?[255,179,179]:[180,35,44]
   if(height<4)return
   quad(c,a,b,0,height);c.fillStyle=css(red,.3);c.fill()
   c.lineCap='round';c.strokeStyle=css(red);c.lineWidth=2.5
@@ -324,7 +325,7 @@
   c.textAlign='center';c.textBaseline='middle';c.lineJoin='round'
   // Largest rooms choose first.
   for(const shape of [...scene.shapes].sort((p,q)=>area(q.points)-area(p.points))){
-   const outline=shape.points.map(p=>cam.project(p)),faded=live.route&&live.chosen.length&&!live.chosen.includes(shape.room)||selected&&!shape.active
+   const outline=shape.points.map(p=>cam.project(p))
    const order=live.chosen.indexOf(shape.room),name=(order>=0?order+1+'  ':'')+shape.label
    c.font='650 '+font+'px '+face
    const width=c.measureText(name).width,middle=cam.project([shape.anchor.x,shape.anchor.y])
@@ -343,11 +344,9 @@
     c.lineWidth=3.5;c.strokeStyle=css(ink.halo,ink.dark?.6:.72);c.strokeText(text,spot.x,y)
     c.fillStyle=css(tint);c.fillText(text,spot.x,y)
    }
-   c.globalAlpha=faded?.6:1
    if(lines.length>1)lines.forEach((line,i)=>write(line,spot.y+(i-.5)*font*1.1,ink.ink))
    else write(name,full?spot.y-font*.52:spot.y,ink.ink)
-   if(full){c.font='500 '+(font-1.5)+'px '+face;write(shape.metric,spot.y+font*.66,mix(ink.ink,ink.back,.3))}
-   c.globalAlpha=1
+   if(full){c.font='500 '+(font-1.5)+'px '+face;write(shape.metric,spot.y+font*.66,mix(ink.ink,ink.back,ink.dark?0:.2))}
   }
  }
 
@@ -562,7 +561,7 @@
  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{dirty=true;wake()}).observe(canvas)
  if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{onScreen=e.at(-1).isIntersecting;wake()}).observe(box)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()})
- matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',update)
+ night.addEventListener?.('change',update)
  still.addEventListener?.('change',()=>{dirty=true;wake()})
  setInterval(()=>{if(!document.hidden&&!main.hidden)update()},1000)
  window.sweepSolid={
