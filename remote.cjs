@@ -57,8 +57,8 @@ async function control(r,q,current,now,plan,authorize){
  const client=r.client
  const valid=()=>id===gate.epoch&&current()&&r.client===client
  const send=async action=>{
-  try{await client.remote(action,planned?plan:undefined)}
-  catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
+  try{await client.remote(action,planned?plan:undefined);r.failed=false}
+  catch{r.failed=true;reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
  if(halt)gate.halted=id
  // An interrupt may finish first. Keep the gate closed until all earlier
@@ -142,7 +142,8 @@ async function control(r,q,current,now,plan,authorize){
      await sampleStatus(peer,now,()=>request===peer.sample&&current())
     }
     const watching=peer.startWatch?.epoch===epoch
-    for(const ms of watching?[850,4000,8000,13000,17000,21500]:[850,6500,17000])setTimeout(refresh,ms).unref()
+    // After a stop, a reading later than eight seconds tells whether it had an effect.
+    for(const ms of watching?[850,4000,8000,13000,17000,21500]:halt?[850,4500,8300,13000,17000]:[850,6500,17000])setTimeout(refresh,ms).unref()
    }
   }
  }

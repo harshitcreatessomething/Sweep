@@ -5,19 +5,20 @@ const {visit,shape}=require('./visit.cjs')
 const fs=require('node:fs'),os=require('node:os'),http=require('node:http'),path=require('node:path')
 const {cloud}=require('./map-mock.cjs'),{create}=require('./hosted.cjs')
 test('a shape keeps the form and small states, never names, places or IDs',()=>{
- assert.equal(shape({enable:1,start:'22:00',name:'Kitchen',did:'E0001234567890',x:1234}),'{enable: 1, start: text, name: text, did: text, x: number}')
+ assert.equal(shape({enable:1,start:'22:00',name:'Kitchen',did:'E0001234567890',x:1234}),'{enable: 1, start: text, name: text, x: number, 1 other}')
  assert.equal(shape([['0',1200,300,'Den']]),'[1 × [digits, number, number, text]]')
- assert.equal(shape({'someone@example.com':1,'12345678':{state:'idle'}}),'{key: {state: "idle"}, key: number}')
+ assert.equal(shape({'someone@example.com':1,'12345678':{state:'idle'}}),'{2 other}')
  assert.equal(shape({state:'someone@example.com',type:'E00012',mode:123456}),'{state: text, type: text, mode: number}')
- assert.equal(shape({command:'{"content":{"type":"spotArea","value":"3,4"}}'}),'{command: text of {content: {type: "spotArea", value: text}}}')
+ assert.equal(shape({jsonStr:'{"content":{"type":"spotArea","value":"3,4"}}'}),'{jsonStr: text of {content: {type: "spotArea", value: text}}}')
+ assert.equal(shape({state:'Harshit',type:'Kitchen',Kitchen:1,E000123:{on:1},goCharging:0}),'{state: text, type: text, 3 other}')
  assert.equal(shape(null),'null');assert.equal(shape([]),'[]');assert.equal(shape({}),'{}')
- let deep={};for(let i=0;i<40;i++)deep={deep}
+ let deep={};for(let i=0;i<40;i++)deep={content:deep}
  assert.ok(shape(deep).length<100)
 })
 test('writes always count, an unchanged reading is one line, and the record has an end',()=>{
  let time=0
  const v=visit(()=>time)
- const answer=(name,msg,error)=>{const done=v.wire(name,{act:'stop'});time+=50;done(msg,error)}
+ const answer=(name,msg,error)=>{const done=v.wire(name,{act:'stop'});time+=50;done?.(msg,error)}
  for(let i=0;i<5;i++)answer('getBattery',{ret:'ok',resp:{body:{code:0,data:{value:64}}}})
  answer('clean_V2',{ret:'ok',resp:{body:{code:0,data:{}}}});answer('clean_V2',{ret:'ok',resp:null})
  answer('clean_V2',null,Object.assign(Error(),{name:'TimeoutError'}));answer('clean_V2',null,{userMessage:'Cloud returned HTTP 500. Check'});answer('clean_V2',null,Error('getaddrinfo secret-host'))

@@ -160,6 +160,7 @@ async function visit(t,{lines}={}){
     }
    }else if(frame.at>expect.at&&frame.state?.clean==='error')return words('live','The Cube reported a fault. Open Checks for details.')
    else if(frame.at>expect.at&&(states.includes(frame.state?.clean)||action==='Dock'&&frame.state?.dock==='charging'))return statusLine(frame.state)
+   else if(action!=='Dock'&&['clean','cleaning','working'].includes(frame.state?.clean)&&frame.at-expect.at>=8000)return words('live',stays)
    if(w.time-expect.time>=25000){
     if(!start)return words('live','No matching status in 25 seconds. Check the Cube before trying again.')
     const stale=!(expect.sampleAt-expect.at>=15000)||w.time-expect.received>11000
@@ -216,6 +217,7 @@ function scene(id,area,cube,{act,sent=[],status=200,says,after,also,means,next,s
 // ---- Start, Stop, Pause, Resume, Dock
 const START='Start (Clean all)',STOP='Stop',MOVE='Pause, Resume, Dock',ROOM='One room'
 const again='No confirmation. Check the Cube before trying again. Use its power button if needed.'
+const stays='The Cube still reports cleaning. Press Stop again or use the button on the Cube.'
 const waited='No matching status in 25 seconds. Check the Cube before trying again.'
 const start=w=>w.press('Start'),stop=w=>{w.cleaning();return w.press('Stop')}
 const ignores=()=>{cloud.data.clean_V2=cloud.data.charge=()=>({})}
@@ -291,8 +293,8 @@ scene('start-old-page',START,'The page was open for more than 15 seconds without
  says:'Controls expired. Wait for a fresh status.',after:idle,means:'Sweep does not start from an old view.',next:'Wait for the next status and press again.'})
 
 scene('stop-works',STOP,'It stops.',{act:stop,sent:['Stop'],says:'Idle · 64% battery',after:'idle, not charging, 64',means:'The Cube itself reports that it is idle.',next:'Go on with the plan.'})
-scene('stop-ignored',STOP,'It accepts the stop but still reports cleaning.',{act:w=>{ignores();return stop(w)},sent:['Stop'],says:waited,after:busy,
- means:'An accepted stop is no proof. The status line goes on saying "Cleaning".',next:'Look at the Cube. If it still drives, use its power button at once. The test ends here.'})
+scene('stop-ignored',STOP,'It accepts the stop but still reports cleaning.',{act:w=>{ignores();return stop(w)},sent:['Stop'],says:stays,after:busy,
+ means:'An accepted stop is no proof. Sweep says this after about 8 seconds, as soon as new readings disagree.',next:'Look at the Cube. If it still drives, use its power button at once. The test ends here.'})
 scene('stop-paused',STOP,'It stands still but reports a paused job.',{act:w=>{w.cleaning();cloud.data.clean_V2=()=>{w.cube.clean='pause';return {}};return w.press('Stop')},sent:['Stop'],says:waited,after:'paused, not charging, 64',
  means:'The Cube kept the job. A Resume would go on with it.',next:'Press Stop once more. Note it.'})
 scene('stop-silent',STOP,'It gives no answer.',{act:met('clean_V2','silent',stop),sent:['Stop'],status:400,says:again,after:busy,
@@ -326,7 +328,7 @@ scene('stop-twice',STOP,'Stop is pressed twice.',{act:async w=>{w.cleaning();awa
 
 const paused=w=>{w.cleaning();w.cube.clean='pause'}
 scene('pause-works',MOVE,'Pause: it pauses.',{act:w=>{w.cleaning();return w.press('Pause')},sent:['Pause'],says:'Paused · 64% battery',after:'paused, not charging, 64',means:'The Cube reports the pause.',next:'Wait 5 seconds, then Resume.'})
-scene('pause-ignored',MOVE,'Pause: it accepts it but goes on cleaning.',{act:w=>{ignores();w.cleaning();return w.press('Pause')},sent:['Pause'],says:waited,after:busy,means:'The pause had no effect.',next:'Press Stop.'})
+scene('pause-ignored',MOVE,'Pause: it accepts it but goes on cleaning.',{act:w=>{ignores();w.cleaning();return w.press('Pause')},sent:['Pause'],says:stays,after:busy,means:'The pause had no effect.',next:'Press Stop.'})
 scene('pause-ended',MOVE,'Pause: the job has just ended.',{act:w=>{w.cube.dock=0;return w.press('Pause')},sent:['Pause'],says:waited,after:'idle, not charging, 64',means:'There was nothing to pause. The status line says "Idle".',next:'Nothing to do. Go on.'})
 scene('pause-silent',MOVE,'Pause: no answer.',{act:met('clean_V2','silent',w=>{w.cleaning();return w.press('Pause')}),sent:['Pause'],status:400,says:again,after:busy,means:'Nobody knows whether the pause arrived.',next:'Look at the Cube. Press Stop if it goes on.'})
 scene('resume-works',MOVE,'Resume: it goes on.',{act:w=>{paused(w);return w.press('Resume')},sent:['Resume'],says:'Cleaning started.',after:busy,means:'The Cube reports cleaning again.',next:'Press Stop.'})

@@ -4,7 +4,7 @@ import sys
 from playwright.sync_api import sync_playwright
 from browser_checks import until
 from cube_browser import START
-from schedule_page_browser import fixture, SUMMARY, SITE
+from schedule_page_browser import fixture, SITE, SUMMARY, until
 from stop_browser import tab
 
 # Visibility in Playwright includes elements several screens away. A real tap

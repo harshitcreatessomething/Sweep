@@ -14,6 +14,15 @@ LIST = dict(op='cubeSchedule', do='list', binding='test')
 WARNING = 'The Cube starts by itself at that time, even when nobody is at home.'
 
 
+def until(page, condition):
+    """Playwright's own polling needs eval, which the page forbids. Poll from here."""
+    for _ in range(200):
+        if page.evaluate(condition):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError('Timed out: ' + condition)
+
+
 def fixture(t, role='owner', enabled=True):
     t.set_default_timeout(5000)
     calls, errors, held = [], [], []
