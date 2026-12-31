@@ -90,6 +90,12 @@ def check_theme(b, theme):
     frame['state'].update(clean='error', dock='not charging')
     t.evaluate("sync().then(()=>feedback('The Cube reported a fault.',true))")
     audit('fault')
+    # Someone who may only look gets the same rooms, as text instead of buttons.
+    frame.update(role='viewer', canStop=True, remoteEnabled=False, ticket=None, zoneEnabled=False)
+    session['role'] = 'viewer'
+    t.reload()
+    t.wait_for_selector('#list .room')
+    audit('viewer')
     dark = t.evaluate("getComputedStyle(document.body).backgroundColor") != 'rgb(240, 244, 251)'
     assert dark == (theme == 'dark') and not found and not errors, (theme, found, errors)
     t.close()
