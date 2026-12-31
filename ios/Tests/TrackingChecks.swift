@@ -128,16 +128,16 @@ struct TrackingChecks {
         let empty = try frame("[]")
         precondition(empty.history?.runs?.isEmpty == true)
         let tooManyRooms = (1...81).map { "\"\($0)\"" }.joined(separator: ",")
-        for invalid in [
-            "null", "{}", "[{}]",
-            "[" + Array(repeating: first, count: 31).joined(separator: ",") + "]",
-            "[" + first.replacingOccurrences(of: "120", with: "-1") + "]",
-            "[" + first.replacingOccurrences(of: "4.5", with: "-1") + "]",
-            "[" + timed.replacingOccurrences(of: #""seconds":30"#, with: #""seconds":null"#) + "]",
-            "[" + timed.replacingOccurrences(of: "1700000080000", with: "-1") + "]",
-            "[" + first.replacingOccurrences(of: #""12""#, with: #""bad""#) + "]",
-            "[" + first.replacingOccurrences(of: #""3","12""#, with: tooManyRooms) + "]"
-        ] {
+        var invalidRows: [String] = ["null", "{}", "[{}]"]
+        func appendRow(_ row: String) { invalidRows.append("[\(row)]") }
+        appendRow(Array(repeating: first, count: 31).joined(separator: ","))
+        appendRow(first.replacingOccurrences(of: "120", with: "-1"))
+        appendRow(first.replacingOccurrences(of: "4.5", with: "-1"))
+        appendRow(timed.replacingOccurrences(of: #""seconds":30"#, with: #""seconds":null"#))
+        appendRow(timed.replacingOccurrences(of: "1700000080000", with: "-1"))
+        appendRow(first.replacingOccurrences(of: #""12""#, with: #""bad""#))
+        appendRow(first.replacingOccurrences(of: #""3","12""#, with: tooManyRooms))
+        for invalid in invalidRows {
             let validFrame = try frame(invalid)
             precondition(validFrame.isValid && validFrame.history?.runs == nil)
         }
