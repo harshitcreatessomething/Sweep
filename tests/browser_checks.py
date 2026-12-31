@@ -413,9 +413,28 @@ def check_press(t):
     for _ in range(8):
         t.keyboard.down('Enter')
         t.wait_for_timeout(40)
+    # Also if the button gets its focus back while the key is still down.
+    t.focus('#go')
+    for _ in range(4):
+        t.keyboard.down('Enter')
+        t.wait_for_timeout(40)
     t.keyboard.up('Enter')
     t.wait_for_timeout(150)
     assert actions == ['Pause'], ('Enter', actions)
+    assert 'Nothing was sent' not in t.inner_text('#feedback')
+    settle('cleaning')
+    actions.clear()
+    t.focus('#deck [data-cmd=Stop]')
+    for _ in range(30):
+        t.keyboard.down('Enter')
+        t.wait_for_timeout(35)
+    t.keyboard.up('Enter')
+    t.wait_for_timeout(150)
+    assert actions == ['Stop'], ('held Enter on Stop', actions)
+    # Losing the window during a press does not lose a Pause.
+    settle('cleaning')
+    got = hold('mouse', '#go', lambda: t.evaluate("window.dispatchEvent(new Event('blur'))"))
+    assert got == ['Pause'], ('blur', got)
     # A new, short press is a new decision.
     settle('idle', 'charging')
     actions.clear()
@@ -432,8 +451,13 @@ def check_press(t):
         t.wait_for_timeout(150)
         assert actions == [action], (selector, actions)
     # A start that may have arrived after a stop is reported, never handled silently.
+    note = 'A Start may have reached the Cube after the last stop or pause'
     robot('idle', late='Start')
-    assert 'Start may have reached the Cube after you stopped it' in t.inner_text('#feedback')
+    assert note in t.inner_text('#feedback')
+    robot('idle')
+    assert note not in t.inner_text('#feedback')
+    robot('error', late='Start')
+    assert note not in t.inner_text('#feedback')
     assert not errors, errors
 
 

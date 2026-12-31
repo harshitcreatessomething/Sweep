@@ -95,6 +95,37 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  await a(await cmd('Dock'))
  assert.deepEqual(calls,['stop','resume','pause'])
  assert.equal(cloud.writes().at(-1),'charge')
+ // A Start still on its way when another browser stops is reported to both.
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ const overtaken=async()=>{
+  time+=30000
+  const left=Promise.withResolvers(),arrive=Promise.withResolvers()
+  global.fetch=async(url,options)=>{
+   const q=JSON.parse(options.body)
+   if(q.cmdName==='clean_V2'&&q.payload.body.data.act==='start'){left.resolve();await arrive.promise}
+   return mockFetch(url,options)
+  }
+  const old=a(await cmd('Start'),400)
+  await left.promise
+  await b({op:'control',action:'Stop'})
+  assert.equal((await b(read)).late,undefined)
+  time+=500;arrive.resolve();global.fetch=mockFetch
+  await old
+ }
+ calls.length=0
+ await overtaken()
+ assert.equal((await a(read)).late,'Start')
+ assert.equal((await b(read)).late,'Start')
+ assert.deepEqual(calls,['stop','start']) // No automatic second stop.
+ cloud.silent.add('clean_V2');time+=1000
+ await b({op:'control',action:'Stop'},400)
+ assert.equal((await b(read)).late,'Start') // That stop was not confirmed.
+ cloud.silent.delete('clean_V2');time+=1000
+ await b({op:'control',action:'Stop'})
+ assert.equal((await a(read)).late,undefined)
+ await overtaken()
+ time+=60001
+ assert.equal((await a(read)).late,undefined)
 })
 
 const {control}=require('./remote.cjs')
@@ -281,7 +312,16 @@ test('a start, resume or dock that settles after a stop is reported and never fo
   await assert.rejects(old)
   assert.deepEqual(sent,before)
   assert.deepEqual(r.late,{action,at:clock})
-  await run('Stop') // The owner's own next stop clears the warning.
+  // A failed stop or a refused command keeps the warning. A confirmed stop clears it.
+  clock+=1000
+  const working=r.client.remote
+  r.client.remote=async()=>{throw Error()}
+  await assert.rejects(run('Stop'))
+  r.client.remote=working
+  await assert.rejects(run('Dock'))
+  assert.deepEqual(r.late?.action,action)
+  clock+=1000
+  await run('Stop')
   assert.equal(r.late,null)
  }
 })
@@ -290,10 +330,10 @@ test('the main button cannot start or resume a cleaning just after it said somet
  let clock=1000,later
  const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
  const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
- const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','state',
+ const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','performance',
   "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
   "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
-  $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f})
+  $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f},{now:()=>clock})
  assert.deepEqual(page('idle'),['Start',false])
  assert.deepEqual(page('clean'),['Pause',false]) // Pause is never held back.
  for(const [state,label] of [['idle','Start'],['paused','Resume']]){
@@ -306,12 +346,12 @@ test('the main button cannot start or resume a cleaning just after it said somet
 
 test('a press keeps the action it started with and is cancelled when the robot changes before release',()=>{
  const html=require('./web-page.cjs').page()
- const source=html.slice(html.indexOf('let press=null'),html.indexOf('function buttons('))
+ const source=html.slice(html.indexOf('let press=null,lateNote'),html.indexOf('function buttons('))
  const make=()=>{
   let clock=1000
-  const page=new Function('Date','state','document','window',`let remoteState=state.robot,activeView=0
+  const page=new Function('performance','state','document','window',`let remoteState=state.robot,activeView=0
 ${source}
-return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf,view(v){activeView=v},set(s){remoteState=s;notePress()}}`)({now:()=>clock},{robot:{clean:'cleaning',dock:'not charging'}},{addEventListener(){}},{addEventListener(){}})
+return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:pressedAction,view(v){activeView=v},set(s){remoteState=s;notePress()}}`)({now:()=>clock},{robot:{clean:'cleaning',dock:'not charging'}},{addEventListener(){}},{addEventListener(){}})
   return {...page,wait(ms){clock+=ms}}
  }
  const button=cmd=>{const b={dataset:{cmd},disabled:false};b.closest=()=>b;return b}
@@ -336,7 +376,15 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf,v
  // A held Enter key clicks again and again. Only its first click counts.
  down(p,go,'Enter')
  assert.equal(p.intended({detail:0},go,'Pause'),true)
- for(let i=0;i<20;i++){p.wait(40);p.begin({type:'keydown',key:'Enter',repeat:true,target:go});assert.equal(p.intended({detail:0},go,'Pause'),false)}
+ for(let i=0;i<20;i++){
+  p.wait(i?40:1200)
+  // The repeat never becomes a click, on Stop and Brake too.
+  let clicks=1
+  p.begin({type:'keydown',key:'Enter',repeat:true,target:i%2?go:button('Stop'),preventDefault(){clicks=0}})
+  assert.equal(clicks,0)
+ }
+ assert.equal(p.intended({detail:0},go,'Pause'),false)
+ p.end()
  // A press that began on a disabled button never becomes a start.
  const locked=button('Start');locked.disabled=true
  down(p,locked,'pointer');locked.disabled=false;p.end()
@@ -353,4 +401,9 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf,v
  const stop=button('Stop')
  assert.equal(p.commandOf(stop),'Stop');p.view(4)
  for(const s of [idle,{clean:'cleaning'},null]){p.set(s);assert.equal(p.commandOf(stop),'StopAll')}
+ // It stays that action if the screen changes during the press.
+ down(p,stop,'pointer');p.view(0);p.end()
+ assert.equal(p.commandOf(stop),'StopAll')
+ down(p,stop,'pointer');p.end()
+ assert.equal(p.commandOf(stop),'Stop')
 })

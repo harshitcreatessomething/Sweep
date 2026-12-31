@@ -31,7 +31,6 @@ async function control(r,q,current,now){
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
  if(halt)r.halted=id
- if(r.late)r.late=null
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
  r.pending=(r.pending||0)+1
@@ -74,10 +73,13 @@ async function control(r,q,current,now){
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
-  if(['Start','Resume','Dock'].includes(a)&&r.halted>id)r.late={action:a,at:now()}
+  const late=['Start','Resume','Dock'].includes(a)&&r.halted>id
+  if(late)r.late={action:a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
   if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0
+  // Only a confirmed newer stop, pause or start settles that question.
+  if(!late&&['Pause','Stop','StopAll','Start','Resume'].includes(a)&&r.late?.at<began)r.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
