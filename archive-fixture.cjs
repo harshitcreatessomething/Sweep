@@ -20,11 +20,14 @@ async function d1(t){
  const worker=(await import('./cloud/worker.mjs')).default
  const db=new DatabaseSync(':memory:');t.after(()=>db.close())
  db.exec(fs.readFileSync(path.join(__dirname,'cloud/schema.sql'),'utf8'))
- const DB={prepare:sql=>({bind:(...a)=>({first:async()=>db.prepare(sql).get(...a)||null,all:async()=>({results:db.prepare(sql).all(...a)})})})}
+ const DB={prepare:sql=>({bind:(...a)=>({first:async()=>db.prepare(sql).get(...a)||null,all:async()=>({results:db.prepare(sql).all(...a)}),run:async()=>db.prepare(sql).run(...a)})}),
+  batch:async list=>{db.exec('BEGIN');try{for(const s of list)await s.run();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}
  const net={db,log:[],mode:null}
  net.send=async(url,o)=>{
   const body=JSON.parse(o.body)
   if(net.mode==='down')throw Error('offline')
+  const early=await net.gate?.(body)
+  if(early)return early
   const reply=await worker.fetch(new Request(url,{method:o.method,headers:o.headers,body:o.body}),{ARCHIVE_TOKEN:token,DB})
   net.log.push({op:body.op,status:reply.status,size:body.value?.length,body:o.body})
   // Commit, then lose the reply until the client's own three second abort.
