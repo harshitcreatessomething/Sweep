@@ -264,7 +264,7 @@ header{background:#f0f4fb;border:none}
 <button hidden class="primary" id="retrySession">Try again</button>
 <button hidden id="back">Sign out</button></section>
 <!--client-->
-let tabBinding,cacheKey,backupVersion,recovering=false
+let tabBinding,cacheKey,writer,backupVersion,recovering=false
 const backupKey=id=>id?'sweep.map.v1.'+id:null
 function readBackup(id){
  // Only authorize writes after reading this device's existing copy successfully.
@@ -272,7 +272,13 @@ function readBackup(id){
  if(!id)return
  try{
   const key=backupKey(id),value=localStorage.getItem(key)
-  cacheKey=key
+  // All tabs share a write permit, even before the first map arrives. Erase
+  // removes it. A subsequent sign-in cannot reauthorize an older response.
+  try{
+   writer=localStorage.getItem(key+'.writer')
+   if(!writer)localStorage.setItem(key+'.writer',writer=crypto.randomUUID())
+   cacheKey=key
+  }catch{} // A full disk can still supply the existing map.
   return value||undefined
  }catch{return undefined}
 }
@@ -283,11 +289,17 @@ function saveBackup(packet){
  if(packet.held){$('backupStatus').textContent='Saved map protected · Waiting for a matching floor';return}
  try{
   if(!packet.value)throw Error()
+  if(localStorage.getItem(cacheKey+'.writer')!==writer){cacheKey=undefined;return}
   localStorage.setItem(cacheKey,packet.value)
   $('backupStatus').textContent='Map saved on this device'
  }catch{$('backupStatus').textContent='Could not save a backup. Check browser storage.'}
 }
 const account=$('account'),login=$('signin'),verification=$('verify'),choices=$('choices')
+addEventListener('storage',e=>{
+ if(cacheKey&&e.storageArea===localStorage&&e.key===cacheKey+'.writer'&&e.oldValue===writer&&e.newValue===null){
+  tabBinding=undefined;fileEpoch++;promptUser()
+ }
+})
 const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
 document.querySelector('header').append(out)
 const summary=document.createElement('section');summary.id='summary'
@@ -1017,9 +1029,9 @@ $('eraseNow').onclick=async()=>{
   // A late answer must not write this browser's copy again.
   cacheKey=undefined
   let kept=false
-  for(const id of result.cacheIds)try{
-   localStorage.removeItem(backupKey(id))
-   if(localStorage.getItem(backupKey(id))!==null)kept=true
+  for(const id of result.cacheIds)for(const key of [backupKey(id)+'.writer',backupKey(id)])try{
+   localStorage.removeItem(key)
+   if(localStorage.getItem(key)!==null)kept=true
   }catch{kept=true}
   history.replaceState(null,'',kept?'/#deleted-except-browser':'/#deleted');location.reload()
  }catch(e){
