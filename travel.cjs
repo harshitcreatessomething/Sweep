@@ -117,6 +117,17 @@ function coverage(read,store,clock={}){
  }
  return {
   location,trail,
+  async currentPosition(active){
+   // Share the in-flight poll. On fast connections the first frame can
+   // already show the Cube, while an outage never stalls a frame for >450 ms.
+   const prior=location(active)
+   if(!positionRead||closed||!mid||mid!==active)return prior
+   let timer
+   try{
+    await Promise.race([positionRead,new Promise(resolve=>{timer=setTimeout(resolve,450)})])
+   }catch{}finally{clearTimeout(timer)}
+   return location(active)
+  },
   beginSurvey(at){
    if(closed)throw Error()
    clearTrack();requested=at
@@ -149,6 +160,10 @@ function coverage(read,store,clock={}){
   snapshot(since){
    if(since===revision)return {revision}
    return {revision,graph,floorVersion,learning:projection,survey,surveyAt:grid?.survey?.began,waiting:!!requested,rooms:catalog.map(({id,name})=>({id,name}))}
+  },
+  matches(map,version){
+   return !closed&&version===graph&&catalog.length>0&&map.mid===mid&&
+    JSON.stringify(catalog)===JSON.stringify(map.rooms)
   },
   route(q){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()

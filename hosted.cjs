@@ -6,8 +6,10 @@ const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,enableRemote=false,archive=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,enableRemote=false,archive=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
+ const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
+ if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
  const {control,interrupt}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
@@ -15,7 +17,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
- function start(country,saved){
+ function start(country,saved,guest=null){
   let mapStore
   const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
@@ -24,7 +26,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    mapStore=boxes.cache(alias,source)
    return book(mapStore)
   }}
-  return {client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
+  return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
  // Each browser brings its own authenticated backup, even when another
  // connection already owns the receiver. Only the shared live book may merge it.
@@ -189,7 +191,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    const token=parts?.[1]
    function remember(saved,window){
     if(!saved?.accessToken||!window)return false
-    const ticket=boxes.seal(ticketScope,{saved,...window,token:s.token,family:s.family})
+    const ticket=boxes.seal(ticketScope,{...(s.guest?{guest:s.guest}:{}),saved,...window,token:s.token,family:s.family})
     if(ticket.length>3500)return false
     s.ticketUntil=window.until
     issue(s.token+'.'+ticket,Math.ceil((window.until-now())/1000))
@@ -204,7 +206,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    function ticket(){
     if(!parts?.[2])return null
     const t=boxes.open(ticketScope,parts[2])
-    return t?.token===token&&ticketWindow(now(),t)?t:null
+    return t?.token===token&&(!t.guest||invited.has(t.guest))&&ticketWindow(now(),t)?t:null
    }
    s=sessions.get(token)
    if(s&&s.until<=now()){forget(s);s=null}
@@ -236,7 +238,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
      try{row=await archive.get(revocation(t.family||token))}catch{const tries=attempts.get(hash('resume',token));if(tries)tries.n--;return send(503)}
      if(row){issue('',0);return send(200,{login:true,expired:true})}
     }
-    s=start(t.saved.country.toLowerCase(),t.saved)
+    s=start(t.saved.country.toLowerCase(),t.saved,t.guest)
     try{
      const result=await s.client.handle({op:'restore'})
      if(!s.client.identity()||!result.devices)throw Error()
@@ -263,8 +265,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(s)return send(409)
     if(typeof q.email!=='string'||q.email.length>254||!/^\S+@\S+$/.test(q.email)||typeof q.country!=='string'||!/^[a-z]{2}$/.test(q.country)||typeof q.password!=='string'||!q.password||q.password.length>512)return send(400)
     if(sessions.size>=100||!limit('all',120)||!limit(hash('ip',req.headers['x-real-ip']),20)||!limit(hash('user',q.email.toLowerCase()),5))return send(429)
-    if(testEmail&&q.email.toLowerCase()!==testEmail)return send(400,{error:'Check your test account, region and password.'})
-    s=start(q.country)
+    const guest=invited.has(q.email.toLowerCase())?q.email.toLowerCase():null
+    if(testEmail&&!guest&&q.email.toLowerCase()!==testEmail)return send(400,{error:'Check your test account, region and password.'})
+    s=start(q.country,null,guest)
     const result=await s.client.handle({op:'login',country:q.country,email:q.email,password:q.password})
     if(!result.verify&&!s.client.identity())return send(401)
     s.verify=!!result.verify;s.remember=q.remember===true
@@ -276,14 +279,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    if(!s||q.binding!==s.binding)return send(401)
    if(q.op==='control'){
     const r=s.robot
-    if(!remote||!r||s.verify||!r.users.has(s))return send(403)
+    if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
     if(!interrupt(q.action)){
      const ticket=s.tickets?.get(q.ticket)
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
      if(!limit(hash('controls',r.id),160))return send(429)
     }
-    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed,now)
+    let plan
+    if(q.action==='RoomRun'){
+     plan=s.plan;s.plan=null
+     if(!roomRuns||!plan||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
+        plan.epoch!==r.epoch||plan.graph!==r.client.coverage()?.snapshot().graph||
+        q.confirm!==true||s.pending||s.hold)return send(400,{error:'Compare your route again.'})
+    }
+    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed,now,plan)
     return send(200,{...result,at:now()})
    }
    if(q.op!=='read'){
@@ -338,17 +348,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     const ready=settle(s)
     const cloud=await syncCloud(r)
+    const location=await r.client.coverage()?.currentPosition(r.client.floor()?.active())??null
     // Never leave a renewal header on a read that raced with sign-out.
     if(s.closed||s.until<=now())return send(401)
     renew()
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
-    const location=r.client.coverage()?.location(r.client.floor()?.active())??null
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
-    if(remote)info.remoteEnabled=true
-    if(remote&&r.late&&now()-r.late.at<60000)info.late=r.late.action
-    if(remote&&!r.pending){
+    if(remote&&!s.guest)info.remoteEnabled=true
+    if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
+    if(remote&&!s.guest&&!r.pending){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
@@ -369,7 +379,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    if(q.op==='route'){
     if(!limit(hash('plans',r.id),45))return send(429)
-    try{return send(200,r.client.coverage().route(q))}catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}
+    s.plan=null
+    try{
+     const route=r.client.coverage().route(q)
+     if(roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
+      const token=crypto.randomUUID()
+      s.plan={token,ids:[...route.ids],graph:q.graph,epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+      return send(200,{...route,plan:token})
+     }
+     return send(200,route)
+    }catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
     // This browser's only copy may be of another floor. Leave it alone, and allow

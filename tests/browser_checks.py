@@ -229,6 +229,54 @@ def check_route(t):
     assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
     assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
     assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def check_routine(t):
+    actions = []
+    t.set_default_timeout(6000)
+    state = dict(clean='idle', dock='charging', battery=89)
+    rooms = [dict(id='0',name='Hall'),dict(id='1',name='Den')]
+    frame = dict(at=100, ticket='fake', state=state, coverage=dict(graph=9, revision=1, rooms=rooms),
+                 floor=dict(revision=1, rooms=[], walls=[], edits={}, at=99))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'route':
+            return r.fulfill(json=dict(plan='private-token', ids=['1'], legs=[], before=2, after=2))
+        if q['op'] == 'control':
+            actions.append(q)
+            return r.fulfill(json=dict(ack=True, at=101))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button', has_text='Route').click()
+    t.select_option('#baseRoom', '0')
+    t.locator('#targets button').nth(1).click()
+    t.click('#compare')
+    t.get_by_text('Weekly reminder', exact=True).click()
+    t.fill('#runWhen','2099-11-30T09:30')
+    with t.expect_download() as download:
+        t.click('#addReminder')
+    body = download.value.path().read_text()
+    assert 'FREQ=WEEKLY' in body and '20991130T093000' in body
+    assert 'private-token' not in body and 'Den' not in body and not actions
+    t.click('#reviewRun summary')
+    assert t.is_disabled('#runNow')
+    t.check('#runConsent')
+    t.click('#runNow')
+    t.wait_for_function('!!expect')
+    assert len(actions)==1 and actions[0]['action']=='RoomRun' and actions[0]['plan']=='private-token'
+    assert 'ids' not in actions[0] and actions[0]['confirm'] is True
+    state.update(clean='cleaning',jobIds=['0'])
+    frame.update(at=102)
+    t.evaluate('sync()')
+    assert 'Different room order' in t.inner_text('#feedback')
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+
 def check_controls(t):
     """Only a synthetic response can receive an action. Reject every other URL."""
     errors, actions = [], []
@@ -490,7 +538,7 @@ if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width in (320, 390, 820, 1366):
-            for check in (check_controls, check_press, check_editor, check_route):
+            for check in (check_controls, check_press, check_editor, check_route, check_routine):
                 page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
                 try:
                     check(page)

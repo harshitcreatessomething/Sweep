@@ -160,6 +160,14 @@ header{background:#f0f4fb;border:none}
 #cubePin:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#ffffff}
 #cubePin.stale{box-shadow:0 0 0 4px #363f4240;background:#6f7774}
 #cubePin.stale:after{background:#eee}
+#routine{border-top:1px solid #dae4f4;margin-top:18px;padding-top:4px}
+#routine h3{font-size:18px;letter-spacing:-.35px;margin-bottom:4px}
+#routine summary{min-height:44px;padding:12px 0;color:#2455db;font-weight:600;cursor:pointer}
+#runList{font-weight:600;overflow-wrap:anywhere}
+#routine input[type=datetime-local]{box-sizing:border-box;max-width:100%;font-size:16px}
+#routine label:has(#runConsent){display:flex;align-items:center;gap:10px;min-height:44px}
+#runConsent{width:22px;height:22px;accent-color:#2455db;flex:none}
+#runHint,#calendarNote{display:block;color:#52627a;margin:8px 0}
 #locationLine{font-size:12px;color:#52627a;margin:7px 0 4px;font-variant-numeric:tabular-nums}
 #plan polygon[opacity="1"][stroke="#52627a"]{stroke:transparent}
 #plan polyline:not(.reportedWall){stroke-dasharray:3 5}
@@ -254,7 +262,7 @@ const toolsPanel=document.createElement('section')
 toolsPanel.id='toolsPanel'
 toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
 <section id="routeView" hidden><h2>Plan a route</h2>
-<p>Tap rooms in order. This preview won’t move your Cube.</p>
+<p>Choose your rooms. Comparing routes won’t move your Cube.</p>
 <label>Start and finish<select id="baseRoom"></select></label>
 <div class="between"><span id="routeCount"></span><button class="link" id="routeAll">Select all</button></div>
 <div id="targets"></div>
@@ -272,7 +280,19 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small id="lastHelp" hidden>These choices set cleaning order. The Cube may pass through a room earlier.</small>
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
 <details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
-<button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
+<button class="secondary" id="useOrder" hidden>Preview suggested order</button>
+<section id="routine" hidden>
+<h3>Cleaning plan</h3><p id="runList"></p>
+<details id="reviewRun" hidden><summary>Review room cleaning</summary>
+<p>Starts a real cleaning from the dock. The Cube may choose a different path or order. Split rooms are cleaned as one original room.</p>
+<label><input type="checkbox" id="runConsent"> I’m here to supervise these rooms.</label>
+<button class="primary" id="runNow" data-cmd="RoomRun" disabled>Start room cleaning</button>
+<small id="runHint"></small></details>
+<details><summary>Weekly reminder</summary>
+<p>Choose the first date and local time. Your calendar will remind you to review this plan. No automatic start. Only room numbers go into the calendar.</p>
+<label>First reminder<input type="datetime-local" id="runWhen"></label>
+<button class="secondary" id="addReminder">Save calendar reminder</button>
+<small role="status" id="calendarNote"></small></details></section></section>
 <section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
@@ -286,6 +306,7 @@ const avoided=new Set()
 let comparison=0,activeView=0
 function view(i,fromTab=false){
  if(i!==4)disarm()
+ if(i!==1)$('runConsent').checked=false
  if(fromTab&&(i===0||i===1)&&floor&&showTravel){showTravel=false;render();paint()}
  cleanPane.hidden=i!==3;drivePane.hidden=i!==4
  activeView=i;highlightRoute();suggestRoom();buttons()
@@ -413,8 +434,48 @@ function itinerary(legs){
   list.append(row)
  }
 }
-let suggestedOrder=null,shownRoute=null,shownLabels
+let suggestedOrder=null,shownRoute=null,shownLabels,runExpiry=0
+function hideRun(){
+ $('runWhen').value='';$('addReminder').closest('details').open=false
+ $('routine').hidden=true;$('runConsent').checked=false;$('reviewRun').open=false
+ $('calendarNote').textContent='';runExpiry=0
+}
+function showRun(r){
+ $('routine').hidden=false
+ $('runList').textContent=r.ids.map(id=>names(id)+' (#'+id+')').join(' → ')
+ $('reviewRun').hidden=!r.plan
+ runExpiry=performance.now()+60000
+ runReady()
+}
+function runReady(){
+ const allowed=remoteState?.clean==='idle'&&remoteState.dock==='charging'&&remoteState.battery>=20&&!remoteState.jobIds?.length
+ const expired=performance.now()>=runExpiry
+ $('runHint').textContent=expired?'Compare again to renew this plan.':!allowed?'Needs an idle Cube on its dock with at least 20% battery.':'Confirm within one minute of comparing.'
+ $('runNow').disabled=!allowed||expired||activeView!==1||!shownRoute?.plan||!$('runConsent').checked||
+  busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
+}
+$('runConsent').onchange=runReady
+$('addReminder').onclick=()=>{
+ const when=$('runWhen').value,note=$('calendarNote')
+ if(!shownRoute||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when)||!(Date.parse(when)>Date.now())){
+  note.textContent='Choose a future date and time.';return
+ }
+ const ids=shownRoute.ids
+ if(!ids.every(id=>/^\d{1,8}$/.test(id)))return
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
+ const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Sweep//Weekly reminder//EN','BEGIN:VEVENT',
+  'UID:'+crypto.randomUUID()+'@sweep','DTSTAMP:'+stamp,'DTSTART:'+when.replace(/[-:]/g,'')+'00',
+  'DURATION:PT15M','RRULE:FREQ=WEEKLY','SUMMARY:Review Sweep cleaning plan',
+  'DESCRIPTION:Recheck current room IDs before cleaning. '+ids.join(' > '),
+  'URL:'+location.origin+'/','BEGIN:VALARM','TRIGGER:PT0S','ACTION:DISPLAY','DESCRIPTION:Review Sweep plan',
+  'END:VALARM','END:VEVENT','END:VCALENDAR',''].map(line=>line.replace(/(.{72})(?=.)/g,'$1\r\n ')).join('\r\n')
+ const link=document.createElement('a')
+ link.download='Sweep-weekly.ics';link.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}))
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ note.textContent='Open Sweep-weekly.ics in your calendar to finish.'
+}
 function clearPlan(){
+ hideRun()
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
  $('useOrder').hidden=true;$('result').textContent=''
 }
@@ -537,7 +598,7 @@ $('compare').onclick=async()=>{
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   const detour=request.avoid?'\nAvoiding '+request.avoid.map(names).join(', '):''
   $('result').textContent=summary+'\n'+path+earlier+detour
-  shownRoute=r;itinerary(r.legs)
+  shownRoute=r;itinerary(r.legs);showRun(r)
   if(changed){
    suggestedOrder=[...r.ids]
    $('useOrder').textContent='Preview suggested order'
@@ -1001,9 +1062,10 @@ $('nearby').onchange=()=>{
 }
 function expireControls(){
  if(panel.hidden)return
+ if(!$('routine').hidden)runReady()
  const now=Date.now()
  if(expect&&now-expect.time>=25000){
-  feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
+  feedback(expect.roomIds?'Room cleaning unconfirmed. Check the Cube before trying again.':'No matching status in 25 seconds. Check the Cube before trying again.',true)
   expect=null
   controlTicket=null
   disarm()
@@ -1011,7 +1073,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
-function suspendControls(){controlTicket=null;disarm()}
+function suspendControls(){$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
@@ -1049,12 +1111,18 @@ function updateRemote(result,sent){
  if(expect){
   if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
-  }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){feedback(statusLine(result.state));expect=null}
+  }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
+   const ids=result.state.jobIds
+   if(expect.roomIds&&!ids?.length)feedback('Cleaning started. The Cube has not confirmed the rooms.',true)
+   else if(expect.roomIds&&ids.join()!==expect.roomIds.join())feedback('Different room order reported. Check the Cube and stop if needed.',true)
+   else feedback(statusLine(result.state))
+   if(!expect.roomIds||ids?.length)expect=null
+  }
   else expireControls()
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){
-  feedback('A '+result.late+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
+  feedback('A '+(result.late==='RoomRun'?'room cleaning':result.late)+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
   lateNote=true
  }else if(lateNote&&!result.late){lateNote=false;feedback('')}
  buttons()
@@ -1067,22 +1135,26 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=pressedAction(button)
+ if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
   allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
+ const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
+ if(roomIds){request.plan=shownRoute.plan;request.confirm=true;clearPlan()}
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
  try{
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(states)expect={action,states,at:response.at,time:Date.now()}
+  const states={RoomRun:['clean','cleaning','working'],Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
+  if(states)expect={action,states,roomIds,at:response.at,time:Date.now()}
   feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
+$('runNow').addEventListener('click',operate)
 for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
@@ -1164,7 +1236,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
+ hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
  account.hidden=login.hidden=false

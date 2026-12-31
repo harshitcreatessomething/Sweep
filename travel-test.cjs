@@ -103,3 +103,24 @@ test('room priority breaks ties without increasing the minimum number of crossin
  assert.equal(plan.priorityAfter,1)
  assert.throws(()=>optimize(rooms,['1'],'0',['2']))
 })
+test('first frame shares a fresh position across tabs and discards a floor switch',async()=>{
+ let count=0,gate=Promise.withResolvers()
+ const live=coverage(async name=>{
+  if(name==='getMapInfo_V2')return {mid:'7',using:1}
+  if(name!=='getPos_V2')throw Error()
+  count++
+  return gate.promise
+ },null,{now:()=>100})
+ live.activate('7','idle')
+ const frames=[live.currentPosition('7'),live.currentPosition('7')]
+ gate.resolve({mid:'7',deebotPos:{x:120,y:11}})
+ assert.deepEqual(await Promise.all(frames),Array(2).fill({x:120,y:11,age:0}))
+ assert.equal(count,1)
+ gate=Promise.withResolvers()
+ live.activate('8','idle')
+ const next=live.currentPosition('8')
+ live.activate('9','idle')
+ gate.resolve({mid:'8',deebotPos:{x:10,y:11}})
+ assert.equal(await next,null)
+ live.close()
+})

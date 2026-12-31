@@ -527,14 +527,25 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const floor=await planner.activeMap((name,data)=>request(bot,name,data,limit))
   setFloor(String(floor.mid))
  }
- async function remote(action){
+ async function checkRooms(plan){
+  if(!bot||!verified||!hosted?.remote||!coverage)fail('Select the Cube again.')
+  const selected=bot,signal=AbortSignal.timeout(5500)
+  const map=await planner.rooms((n,d)=>request(selected,n,d,signal))
+  if(signal.aborted||bot!==selected||!coverage.matches(map,plan.graph)||
+    !plan.ids.every(id=>map.rooms.some(room=>room.id===id)))fail('Map changed. Compare rooms again.')
+ }
+ async function remote(action,plan){
   const {wire,interrupt}=require('./remote.cjs')
   // One missed battery reading must never hold back Stop, Pause or a brake.
   if(!hosted?.remote||!bot||!verified&&!interrupt(action))fail('Select your Cube first.')
+  if(action==='RoomRun'){
+   if(!plan||!coverage||coverage.snapshot().graph!==plan.graph)fail('Map changed.')
+   return reply(await transport(bot,'clean_V2',{act:'start',content:{type:'spotArea',value:plan.ids.join(',')}},AbortSignal.timeout(6500)))
+  }
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

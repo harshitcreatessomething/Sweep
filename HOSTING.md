@@ -105,3 +105,15 @@ With Node 24 dependencies, Python Playwright and Chromium available, run `python
 - **Checks** groups the same 23 read operations into reported values, warnings and missing readings. Missing data is inconclusive. The snapshot can contain settings and estimated part life. It cannot establish that a physical sensor works.
 - **Checks → Map backups → Offline floor plan** saves a PNG. It has no credentials, position trail or live controls. The room-name option starts off. Keep the image private because the layout is visible. Use the separate encrypted backup for restoring edits.
 - The browser regression script now also checks mock command timeouts, interruption availability, dock status, alert filters and PNG export. Its control requests are intercepted in the browser and answered by a synthetic fixture.
+
+### Optional pilot features
+
+Both features default to off. The existing owner, encryption key, cookie scope and archive settings stay unchanged.
+
+- Set `SWEEP_GUEST_EMAILS` on the server to a comma-separated list of up to ten additional Yeedi sign-in addresses. Each guest uses their own Yeedi account and can view its robots, edit their Sweep maps and compare routes. Guests cannot send robot commands. A restart with an address removed blocks its remembered login. Avoid reusing a revoked address while a previously issued ticket is valid. Keep addresses in private server settings. This is an invitation pilot. It has no public signup.
+- `SWEEP_ROOM_RUNS=1` requires existing owner controls. Leave it unset until supervised testing. Compare a route with no avoided rooms, review the numbered cleaning stops, confirm supervision and start within one minute. A split in Sweep still addresses one full original robot room. The robot determines transit and cleaning order. Never depend on a preview as a virtual boundary.
+- A room request uses one server-selected list. The server checks the account session, device, current graph, freshly reported room data, idle state, dock, battery and recent controls. The 20% threshold is a Sweep pilot precaution. A map change or interrupted preflight cancels the request. If the robot reports a different order or no room IDs, inspect the job before doing anything else. No automatic retry.
+- A weekly reminder downloads a calendar file with room numbers, the Sweep origin and a local time. The calendar may sync these details. The file includes no sign-in token or robot commands. It opens Sweep for review and never schedules physical movement.
+- Each map read can wait up to 450 ms for a shared location update. Server sleep still interrupts recording. Do not infer cleaned areas from missing samples.
+
+Before testing movement in person, confirm the physical stop button works, the route is clear and the Cube is visible. On a separate supervised run, check a single original room against the reported job and actual room visited. Test two rooms only after the single-room check. Test rectangular zones separately in the desktop controller. Log only outcomes, never real room names or geometry.
