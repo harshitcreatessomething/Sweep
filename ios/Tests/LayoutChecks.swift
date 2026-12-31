@@ -19,7 +19,7 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
         for child in view.subviews { revealControls(in: child) }
     }
 
-    private func paint(in view: UIView, dark: Bool) -> (room: Int, action: Int, canvas: Int) {
+    private func paint(in view: UIView, scene: String, dark: Bool) -> (room: Int, action: Int, canvas: Int) {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -35,12 +35,23 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
             ctx.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         // Pixel references stay independent of the app's colour definitions.
-        let fill = dark ? (36,87,149) : (151,191,255)
+        // Disconnecting clears the current-room highlight but preserves the floor.
+        let fill = scene == "disconnected" ? (dark ? (36,60,97) : (183,210,252)) :
+                                            (dark ? (36,87,149) : (151,191,255))
         let button = dark ? (156,189,255) : (36,85,219)
         let background = dark ? (16,25,41) : (240,244,251)
-        var room = 0, action = 0, canvas = 0
+        var room = 0, action = 0, canvas = 0, span = 0
         for i in stride(from: 0, to: bytes.count, by: 4) {
             let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
+            if scene == "welcome" {
+                // A prominent system button spans the phone. Do not count blue
+                // glyphs or links as evidence that Continue is on screen.
+                if i % (4*w) == 0 { span = 0 }
+                span = b > r + 80 && b > g + 40 ? span + 1 : 0
+                if span > 60 { action += 1 }
+                if dark ? max(r,g,b) < 48 : min(r,g,b) > 230 { canvas += 1 }
+                continue
+            }
             if abs(r-fill.0)<6 && abs(g-fill.1)<6 && abs(b-fill.2)<6 { room += 1 }
             if abs(r-button.0)<6 && abs(g-button.1)<6 && abs(b-button.2)<6 { action += 1 }
             if abs(r-background.0)<6 && abs(g-background.1)<6 && abs(b-background.2)<6 { canvas += 1 }
@@ -61,35 +72,39 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
              {"name":"Reading room","area":4,"anchor":{"x":1000,"y":1000,"width":2000},
               "points":[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]}
             """
-            let sizes = [(320,568),(390,844),(844,390),(820,1180)]
+            let empty = #"{"floorVersion":1,"state":"Idle","battery":87,"walls":[],"rooms":[]}"#
+            let cases = [("map",320,568), ("map",390,844), ("map",844,390), ("map",820,1180),
+                         ("welcome",320,568), ("empty",320,568), ("disconnected",320,568)]
             var results = ""
-            for (w,h) in sizes {
+            for (scene,w,h) in cases {
                 let textSizes: [DynamicTypeSize] = (w == 320 || w == 844) ? [.large, .accessibility1] : [.large]
                 for size in textSizes {
                     for dark in [false, true] {
                         // Start a fresh clock per case so the synthetic fix never ages out.
-                        let frame = try! JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
-                        let dashboard = Dashboard(frame: frame, showing: .constant(false))
+                        let body = scene == "empty" ? empty : json
+                        let frame = try! JSONDecoder().decode(FloorFrame.self, from: Data(body.utf8))
+                        let root = Home(sample: scene == "welcome" ? nil : frame, disconnected: scene == "disconnected")
                             .environment(\.colorScheme, dark ? .dark : .light)
                             .environment(\.dynamicTypeSize, size)
-                        let screen = UIHostingController(rootView: dashboard)
+                        let screen = UIHostingController(rootView: root)
                         screen.overrideUserInterfaceStyle = dark ? .dark : .light
+                        screen.view.backgroundColor = .systemBackground
                         host.addChild(screen)
                         host.view.addSubview(screen.view)
                         screen.view.frame = CGRect(x: 0, y: 0, width: w, height: h)
                         screen.didMove(toParent: host)
                         screen.view.layoutIfNeeded()
                         try? await Task.sleep(nanoseconds: 600_000_000)
-                        let top = paint(in: screen.view, dark: dark)
+                        let top = paint(in: screen.view, scene: scene, dark: dark)
                         var action = top.action
-                        if size.isAccessibilitySize && action < 1800 {
+                        if scene != "welcome" && size.isAccessibilitySize && action < 1800 {
                             revealControls(in: screen.view)
                             try? await Task.sleep(nanoseconds: 250_000_000)
-                            action = paint(in: screen.view, dark: dark).action
+                            action = paint(in: screen.view, scene: scene, dark: dark).action
                         }
                         let style = dark ? "dark" : "light"
                         let text = size.isAccessibilitySize ? "accessibility1" : "large"
-                        results += "\(w)x\(h) room pixels \(top.room) action pixels \(action) canvas pixels \(top.canvas) \(style) \(text)\n"
+                        results += "\(w)x\(h) room pixels \(top.room) action pixels \(action) canvas pixels \(top.canvas) \(style) \(text) \(scene)\n"
                         screen.willMove(toParent: nil)
                         screen.view.removeFromSuperview()
                         screen.removeFromParent()
