@@ -13,6 +13,7 @@ test('privacy and support stay available before sign-in and in Checks without re
    assert.match(link,/target="_blank" rel="noopener noreferrer"/)
   }
  }
+ assert.match(login,/<a href="\/about" target="_blank" rel="noopener noreferrer">About Sweep<\/a>/)
  assert.match(login,/unofficial/i)
  assert.match(login,/not affiliated with Yeedi or Ecovacs/i)
 })

@@ -99,6 +99,24 @@ def check_nogo(t, width):
     t.click('#solidToggle')
     fits()
 
+    # The legend must not push the map tools over the controls while steering or editing.
+    clear = """()=>{const box=s=>document.querySelector(s).getBoundingClientRect()
+      return innerWidth>760||box('.tools').bottom<=box('aside').top&&box('#canvas').height>=150}"""
+    frame['state']['dock'] = 'not charging'
+    refresh()
+    for code in ['en', 'de', 'gu']:
+        t.select_option('#language', code)
+        t.locator('#tabs button').nth(4).click()
+        t.check('#nearby')
+        assert t.evaluate(clear), (width, code, 'steering')
+        t.locator('#tabs button').nth(1).click()
+        t.click('#list .room')
+        assert t.evaluate(clear), (width, code, 'editing')
+        t.click('#cancel')
+    t.select_option('#language', 'en')
+    frame['state']['dock'] = 'charging'
+    refresh()
+
     # A route through a blocked room says so.
     t.locator('#tabs button', has_text='Route').click()
     t.click('#routeAll')

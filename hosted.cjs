@@ -4,7 +4,7 @@ const http=require('node:http'),crypto=require('node:crypto'),path=require('node
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page,demo}=require('./web-page.cjs')
-const {documents,publicPageRequest,publicLanguage,policy}=require('./public-pages.cjs')
+const {documents,publicPageRequest,publicLanguage,policy,aboutPolicy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
@@ -449,7 +449,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(publicPageRequest(req.method,req.url)){
    const language=publicLanguage(req.headers)
    if(!pages.has(language))pages.set(language,documents({language,notices:!!notices,supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')}))
-   res.setHeader('Content-Security-Policy',policy)
+   res.setHeader('Content-Security-Policy',req.url==='/about'?aboutPolicy:policy)
    res.setHeader('Content-Language',language)
    res.setHeader('Vary','Accept-Language, Cookie')
    return deliver(req,res,'text/html',pages.get(language)[req.url])

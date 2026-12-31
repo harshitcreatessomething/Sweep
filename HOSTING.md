@@ -193,9 +193,11 @@ A single-use plan expires in one minute and requires a fresh control ticket. Swe
 
 Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_browser.py` from the root with the normal test dependencies. The browser fixture intercepts every request.
 
-### Public help and privacy
+### Public introduction, demo, help and privacy
 
-The hosted service and Render edge serve `/privacy` and `/support` before sign-in. Both are informational. Visiting either page must not open a session, read a map or send a robot request. Open both signed out on a phone and verify their links and contact details before publishing.
+The hosted service and Render edge serve `/about`, `/privacy` and `/support` before sign-in. These pages use the saved language choice or the browser language. They load no external assets. Privacy and support use no scripts. Verify their links and contact details while signed out.
+
+On `/about`, **Try demo** fetches the plain text at `/demo` once, without credentials, and opens it in the same isolated frame as sign-in. The sample cannot access the network or a saved account. **Exit demo** discards the sample and returns to `/about`. **Sign in** opens the regular app. To test with intercepted browser requests, run `python3 tests/about_browser.py` with Playwright and Chromium installed.
 
 Set `SWEEP_SUPPORT_EMAIL` only to an approved, monitored public mailbox. Never reuse a pilot invitation address as an automatic fallback. An unconfigured contact is acceptable only for the private pilot. Before App Store submission, confirm the actual hosting and archive configuration, recovery and access-log policies and legacy deletion process with the operator. See `ios/APP-STORE.md`.
 

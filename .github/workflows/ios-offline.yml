@@ -1,14 +1,14 @@
 name: Offline iOS checks
 on:
   push:
-    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch, codex/store-readiness, codex/first-use, codex/ios-siri, codex/ios-live, claude/integrate]
-    paths: ['ios/**', '.github/workflows/ios-offline.yml']
+    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch, codex/store-readiness, codex/first-use, codex/ios-siri, codex/ios-live, codex/store-shots, claude/integrate]
+    paths: ['ios/**', 'web-demo*', 'web-login.html', 'web-language.js', 'web-page.cjs', 'web-replay.html', 'studio.html', '.github/workflows/ios-offline.yml']
 permissions:
   contents: read
 jobs:
   simulator:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,3 +16,23 @@ jobs:
       - run: bash ios/check.sh
       - run: bash ios/widget-check.sh
       - run: bash ios/layout-check.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare offline screenshot tools
+        run: |
+          npm ci --ignore-scripts --no-audit
+          python -m pip install playwright==1.56.0 Pillow==12.2.0
+          python -m playwright install webkit
+      - name: Capture the demo and native 3D view in all six languages
+        run: python ios/Tests/store_shots.py "$RUNNER_TEMP/sweep-store"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sweep-store-${{ github.sha }}
+          path: ${{ runner.temp }}/sweep-store/*/*/*.jpg
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

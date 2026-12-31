@@ -318,7 +318,7 @@ body:has(#nearStop:not([hidden])) aside{padding-bottom:110px}
 #overview>#today{margin:18px 0}
 #todayText{font-size:15px}
 #today summary{font-size:14px;color:var(--soft)}
-#household>summary{font-size:20px;letter-spacing:-.5px;line-height:1.25;padding-top:9px}
+#household>summary{font-size:20px;font-weight:700;letter-spacing:-.5px;line-height:1.25;padding-top:9px}
 #preferences summary b{display:block;font-size:20px;font-weight:700;letter-spacing:-.5px;line-height:1.25}
 #currentSettings{display:block;margin-top:4px;font-size:14px;font-weight:400;color:var(--muted)}
 /* Before the first map, setup comes first and the rest waits. */
@@ -390,7 +390,6 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #choices button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 #choices button:after{content:"›";font-size:22px;color:var(--muted)}
 @media(prefers-color-scheme:dark){.cubeArt{filter:drop-shadow(0 0 1.5px #c9daffb0)}}
-@media(max-width:760px) and (max-height:700px){main .stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
 @media(max-width:760px) and (max-height:480px){.stage{min-height:410px}}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:var(--link);text-underline-offset:3px}
@@ -419,7 +418,11 @@ html:not(:lang(en)) #badge{white-space:normal}
 /* Long legends and accessible labels must not collapse the room editing surface. */
 @media(max-width:760px){
  .stage:has(#mapZones:not([hidden])){height:auto;min-height:calc(50dvh + 72px)}
- .stage:has(#mapZones:not([hidden])) #canvas{min-height:160px}
+ .stage:has(#mapZones:not([hidden])) #canvas{flex:1 0 auto;height:clamp(160px,30dvh,300px)}
+ /* Editing and steering use a short drawing. The rest grows with the legend, so that the
+    map tools never lie over the controls. */
+ main>.stage:has(+aside :is(#edit:not([hidden]),#nearby:checked)):has(#mapZones:not([hidden])){height:auto;min-height:0}
+ main>.stage:has(+aside :is(#edit:not([hidden]),#nearby:checked)):has(#mapZones:not([hidden])) #canvas{flex:none;height:clamp(160px,22dvh,220px)}
 }
 html:not(:lang(en)) .tools button{width:auto;min-width:44px;padding-inline:5px}
 @media(max-width:480px){
@@ -467,7 +470,7 @@ aside:has(#edit:not([hidden]))>.doctor{display:none}
 <button hidden class="primary" id="retrySession">Try again</button>
 <button hidden id="back">Sign out</button>
 <small class="independent">Sweep is an unofficial companion. It is not affiliated with Yeedi or Ecovacs.</small>
-<nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>
+<nav class="publicLinks" aria-label="Sweep help"><a href="/about" target="_blank" rel="noopener noreferrer">About Sweep</a><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>
 <!--client-->
 let tabBinding,cacheKey,writer,backupVersion,recovering=false
 /*LIVE_ONLY*/
