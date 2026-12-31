@@ -1,6 +1,6 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {splitRoom}=require('./model.cjs')
+const {splitRoom,splitAreas}=require('./model.cjs')
 const {history,mergeHistory}=require('./cleaning-history.cjs')
 function privateStore(robot,base,externalKey,suffix='.floor'){
  const windows=process.platform==='win32'
@@ -60,6 +60,12 @@ function stitch(previous,current){
  }
  return b.length>=a.length?current:previous
 }
+const named=(names,count)=>Array.isArray(names)&&names.length===count&&names.every(n=>typeof n==='string'&&n.trim()&&n.length<=32&&!/[\x00-\x1f]/.test(n))
+// Two shapes are stored: one cut as {names,axis,percent}, several as {names,cuts}.
+function divides(edit,points){
+ if(edit.cuts===undefined)return !edit.axis||!!splitRoom(points,edit.axis,edit.percent)
+ return !!splitAreas(points,edit.cuts)&&named(edit.names,edit.cuts.length+1)
+}
 // A label belongs to a place, not only to a room ID that the robot may reuse.
 function fits(edit,home,room){
  if(!room?.closed)return false
@@ -68,7 +74,7 @@ function fits(edit,home,room){
   const lo=Math.max(Math.min(...a),Math.min(...b)),hi=Math.min(Math.max(...a),Math.max(...b))
   if(hi-lo<.5*Math.max(Math.max(...a)-Math.min(...a),Math.max(...b)-Math.min(...b)))return false
  }
- return !edit.axis||!!splitRoom(room.points,edit.axis,edit.percent)
+ return divides(edit,room.points)
 }
 // Names and dividers that no longer fit their room are set aside with the outline they
 // belonged to, never dropped. They return when that outline does. A new edit or a reset
@@ -79,8 +85,8 @@ function park(data,id,item){
 }
 // At most 80 rooms. Drop unnamed ones first, then those not seen for longest.
 const trim=(rooms,data)=>{
- const named=r=>!!(data.edits[r.room]||data.parked?.[r.room])
- return rooms.length<=80?rooms:[...rooms].sort((a,b)=>named(b)-named(a)||b.at-a.at).slice(0,80)
+ const kept=r=>!!(data.edits[r.room]||data.parked?.[r.room])
+ return rooms.length<=80?rooms:[...rooms].sort((a,b)=>kept(b)-kept(a)||b.at-a.at).slice(0,80)
 }
 // A copy stamped by a clock that ran ahead must not outrank live readings.
 const when=at=>at<=Date.now()+300000?at:0
@@ -106,6 +112,13 @@ function book(store,clock){
   try{data=store?.read(mid)}catch{warning=true;data=null}
   if(!data)data={rooms:[],walls:[],edits:{},runs:0,at:0}
   if(data.history)data.history=mergeHistory([],data.history)
+  // A saved division that cannot be drawn is set aside like one that no longer fits.
+  for(const room of data.rooms||[]){
+   const id=room.room,edit=data.edits?.[id]
+   if(!room.closed||edit?.cuts===undefined||divides(edit,room.points))continue
+   delete data.edits[id]
+   if(!data.parked?.[id])park(data,id,{edit,points:room.points,stamp:data.editTimes?.[id]??1})
+  }
   if(clock)runs=history(row=>{
    data.history=mergeHistory(data.history,[row]);changed=true
    // History changes the encrypted backup, never the geometry or edit revision.
@@ -219,10 +232,12 @@ function book(store,clock){
    if(!target||q.revision!==rev)throw Error('Refresh this floor first.')
    if(q.reset===true)delete data.edits[target.room]
    else{
-    const names=q.names
-    if(!Array.isArray(names)||names.length!==(q.axis?2:1)||names.some(n=>typeof n!=='string'||!n.trim()||n.length>32||/[\x00-\x1f]/.test(n)))throw Error('Enter a short name for each area.')
+    const names=q.names,several=q.cuts!==undefined
+    // One cut keeps the older shape, which every Sweep version can draw.
+    if(several&&(q.axis||!Array.isArray(q.cuts)||q.cuts.length<2||!splitAreas(target.points,q.cuts)))throw Error('Move the divider to make connected areas.')
+    if(!named(names,several?q.cuts.length+1:q.axis?2:1))throw Error('Enter a short name for each area.')
     if(q.axis&&!splitRoom(target.points,q.axis,q.percent))throw Error('Move the divider to make two connected areas.')
-    data.edits[target.room]={names:names.map(n=>n.trim()),...(q.axis?{axis:q.axis,percent:q.percent}:{})}
+    data.edits[target.room]={names:names.map(n=>n.trim()),...(several?{cuts:q.cuts.map(({part,axis,percent})=>({part,axis,percent}))}:q.axis?{axis:q.axis,percent:q.percent}:{})}
    }
    park(data,q.room)
    data.editTimes??={}

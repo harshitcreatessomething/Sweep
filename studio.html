@@ -45,6 +45,13 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #targetResult{display:block;font-size:14px;color:#354666}
 #targetResult:not(:empty){margin-top:6px}
 #targetRow:has([aria-invalid=true])+output{color:#a62a27}
+#divideRow{display:flex;align-items:center;gap:12px;margin-top:12px}
+#divideRow label{margin:0;flex:none}
+#partPick{flex:1;min-width:0;min-height:44px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
+#partPick:focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#others label span{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+#others i{width:16px;height:16px;border-radius:5px;border:1px solid #0002;flex:none}
+#areaTools{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:10px}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
@@ -57,6 +64,7 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <section id="edit" hidden><div class="between"><h2>Edit room</h2><div class="draftTools">
 <button id="undoCut" aria-label="Undo divider change" disabled><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 10L9 16M3 10H15a6 6 0 0 1 0 12H9"/></svg></button>
 <button id="redoCut" aria-label="Redo divider change" disabled><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L21 10L15 16M21 10H9a6 6 0 0 0 0 12H15"/></svg></button></div><button id="cancel" class="link">Cancel</button></div>
+<div id="divideRow" hidden><label for="partPick">Divide</label><select id="partPick"></select></div>
 <div class="segments"><button id="one">One room</button><button id="x">Left / right</button><button id="y">Top / bottom</button></div>
 <button id="suggestCut" hidden><span aria-hidden="true" class="sampleCut"></span><span>Preview balanced split<small id="suggestMeasure"></small></span></button>
 <div id="slide" hidden>
@@ -75,6 +83,8 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <button id="swapNames" class="link" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Swap names</button>
 <output id="swapNotice" aria-live="polite"></output>
 <label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
+<div id="others"></div>
+<div id="areaTools"><button id="addArea" class="link" type="button">Add another area</button><button id="dropArea" class="link" type="button" hidden>Remove last divider</button></div>
 <p id="hint">Changes stay in Sweep. The Cube still treats this as one cleaning area.</p>
 <div class="actions"><button class="primary" id="save">Save changes</button></div><button class="link" id="reset">Restore original room</button></section>
 <p id="notice" role="status"></p>
@@ -173,8 +183,20 @@ function cutHistory(initial){
  }
 }
 let splitPlan,cutSteps
-function draft(){return {axis,percent:dividerPercent(axis,Number($('ratio').value)),names:axis?[$('first').value,$('second').value]:[$('first').value]}}
+// Older iPads lack toSpliced.
+function spliced(list,...change){const copy=[...list];copy.splice(...change);return copy}
+// Finished dividers, and the area that the divider controls now work on.
+let cuts=[],part=0,work=null
+function draft(){
+ const percent=dividerPercent(axis,Number($('ratio').value)),names=axis?[$('first').value,$('second').value]:[$('first').value]
+ if(!cuts.length)return {axis,percent,names}
+ const all=axis?[...cuts,{part,axis,percent}]:cuts
+ const every=[...$('others').querySelectorAll('input')].map(el=>el.value)
+ every.splice(part,0,...names)
+ return all.length>1?{names:every,cuts:all}:{names:every,axis:all[0].axis,percent:all[0].percent}
+}
 function pieces(r,edit){
+ if(edit?.cuts)return splitAreas(r.points,edit.cuts)
  if(!edit?.axis)return [r.points]
  const parts=splitRoom(r.points,edit.axis,edit.percent)
  if(parts&&edit.axis==='y')parts.reverse()
@@ -211,31 +233,37 @@ function draw(){
    $('ratio').setAttribute('aria-valuetext',position)
    $('backStep').disabled=percent<=10
    $('nextStep').disabled=percent>=90
-   $('balance').disabled=balancedAt===null||balancedAt===change.percent
+   $('balance').disabled=balancedAt===null||balancedAt===dividerPercent(axis,percent)
 
    $('splitIssue').hidden=!!shapes
    $('splitIssue').textContent=shapes?'':balancedAt===null?'Try the other direction. This cut cannot make two connected areas.':'Move the divider or tap Balance areas to keep both sides connected.'
-   shapes?.forEach((points,n)=>{
+   shapes?.slice(part,part+(axis?2:1)).forEach((points,n)=>{
     const tag=document.createElement('span')
-    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+(axis?area(points).toFixed(2)+' m²':units(area(points)));tag.style.background=color(i,n);$('measure').append(tag)
+    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+(axis?area(points).toFixed(2)+' m²':units(area(points)));tag.style.background=color(i,part+n);$('measure').append(tag)
    })
+   showAreas(shapes,change,i)
    if(axis&&shapes){
     const k=axis==='x'?0:1
-    const vs=r.points.map(p=>p[k]),lo=Math.min(...vs),hi=Math.max(...vs),v=lo+(hi-lo)*change.percent/100
-    const hits=shapes[0].filter(p=>Math.abs(p[k]-v)<1e-6).map(xy).sort((a,b)=>a[1-k]-b[1-k])
+    const vs=work.map(p=>p[k]),lo=Math.min(...vs),hi=Math.max(...vs),v=lo+(hi-lo)*dividerPercent(axis,percent)/100
+    const hits=shapes[part].filter(p=>Math.abs(p[k]-v)<1e-6).map(xy).sort((a,b)=>a[1-k]-b[1-k])
     if(hits.length>=2)handle={a:hits[0],b:hits.at(-1),k,from:xy([lo,lo])[k],to:xy([hi,hi])[k]}
    }
   }
   if(editing&&!shapes)valid=false
-  ;(shapes||[r.points]).forEach((points,n)=>{
-   const pts=points.map(xy),label=change?.names[n]?.trim()||roomLabel(r)
-   const shape=svg(r.closed?'polygon':'polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:r.closed?color(i,n):'none',stroke:editing?'#2455db':'#52627a','stroke-width':editing?3:1.7,'stroke-linejoin':'round',opacity:selected&&!editing ? .48 : 1})
+  // While a new cut is not possible, keep showing the areas that are already there.
+  const shown=shapes||editing&&splitAreas(r.points,cuts)||[r.points]
+  const labels=editing&&!shapes?spliced(change.names,part+1,1):change?.names
+  shown.forEach((points,n)=>{
+   const pts=points.map(xy),label=labels?.[n]?.trim()||roomLabel(r)
+   const active=editing&&n>=part&&n<part+(axis&&shapes?2:1)
+   const shape=svg(r.closed?'polygon':'polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:r.closed?color(i,n):'none',stroke:editing?'#2455db':'#52627a','stroke-width':active?3:1.7,'stroke-linejoin':'round',opacity:selected&&!editing ? .48 : 1})
    if(!r.closed)return
    shape.dataset.room=r.room;shape.setAttribute('role','button');shape.setAttribute('aria-label',label);shape.setAttribute('tabindex','0')
    shape.onclick=()=>{if(!selected)pickRoom(r)}
    shape.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();shape.onclick()}}
-   const pos=labelPoint(pts)
-   texts.push({...pos,heights:pts.map(p=>p[1]),label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shapes?.length===2?(n?'b':'a'):''})
+   if(shown.length>1)shape.setAttribute('class','area')
+   const pos=labelPoint(pts,shown.length>1)
+   texts.push({...pos,heights:pts.map(p=>p[1]),label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shown.length>1?'abcdef'[n]:''})
   })
  })
  for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'#141f36','stroke-width':3,'stroke-linecap':'butt','vector-effect':'non-scaling-stroke',class:'reportedWall'})
@@ -336,19 +364,19 @@ function resetTarget(keepSnap=false){
 }
 function previewArea(){
  if(!selected||saving||!axis)return
- const total=area(selected.points),target=areaTarget($('targetArea').value,total)
+ const total=area(work),target=areaTarget($('targetArea').value,total)
  if(target===null){
   $('targetArea').setAttribute('aria-invalid','true')
-  $('targetResult').textContent='Enter a positive area smaller than the room ('+total.toFixed(2)+' m²).'
+  $('targetResult').textContent='Enter a positive area smaller than '+(cuts.length?'this area':'the room')+' ('+total.toFixed(2)+' m²).'
   return
  }
- const percent=balancedSplit(selected.points,axis,target)
+ const percent=balancedSplit(work,axis,target)
  if(percent===null){
   $('targetResult').textContent='No connected split. Try the other direction.'
   return
  }
  applyCut({direction:axis,position:dividerPercent(axis,percent)})
- const actual=area(pieces(selected,draft())[0])
+ const actual=area(pieces(selected,draft())[part])
  $('targetResult').textContent=(Math.abs(actual-target)<1e-8?'Exact match':'Closest connected split to '+target+' m²')+
   ' · '+(axis==='x'?'Left':'Top')+' '+actual.toFixed(2)+' m²'
  $('targetArea').blur()
@@ -377,6 +405,11 @@ function render(){
   const el=document.createElement('button');el.className='room';el.disabled=!r.closed
   const sw=document.createElement('span');sw.className='swatch';sw.textContent=roomNo(r.room);sw.style.background=color(i)
   const title=document.createElement('b');title.textContent=floor.edits[r.room]?.names.join(' / ')||roomLabel(r)
+  const areas=floor.edits[r.room]?.cuts&&pieces(r,floor.edits[r.room])
+  if(areas){
+   title.textContent=roomLabel(r)
+   areas.forEach((points,n)=>{const line=document.createElement('small');line.textContent=roomNo(r.room)+'abcdef'[n]+' '+floor.edits[r.room].names[n]+' · '+units(area(points));title.append(line)})
+  }
   if(!r.closed||r.at<floor.at){const note=document.createElement('small');note.textContent=!r.closed?'Partial outline':'Earlier observation';title.append(note)}
   const arrow=document.createElement('small');arrow.textContent=r.closed?units(area(r.points)):''
   el.append(sw,title,arrow);el.onclick=()=>edit(r);$('list').append(el)
@@ -396,25 +429,94 @@ function mode(value){
  for(const k of ['one','x','y'])$(k).setAttribute('aria-pressed',String(k===(axis||'one')))
  $('slide').hidden=$('secondLabel').hidden=$('swapNames').hidden=!axis
  $('swapNotice').textContent=''
- $('firstLabel').firstElementChild.textContent=axis==='x'?'Left area':axis==='y'?'Top area':'Room name'
+ $('firstLabel').firstElementChild.textContent=axis==='x'?'Left area':axis==='y'?'Top area':cuts.length?'Area name':'Room name'
+ $('one').textContent=cuts.length?'Keep whole':'One room'
  $('secondLabel').firstElementChild.textContent=axis==='x'?'Right area':'Bottom area'
  draw()
 }
 function edit(r){
  if(!r.closed||saving)return
- const cur=floor.edits[r.room]
- selected=r;$('first').value=cur?.names[0]||roomLabel(r);$('second').value=cur?.names[1]||'New area'
+ const cur=floor.edits[r.room],several=cur?.cuts&&pieces(r,cur)
+ selected=r
  $('notice').textContent=''
- $('ratio').value=dividerPercent(cur?.axis,cur?.percent||50);$('reset').hidden=!cur
- splitPlan=splitOptions(r.points)
+ $('reset').hidden=!cur
+ cuts=several?cur.cuts.slice(0,-1):[]
+ divide(several?cur.cuts.at(-1):cur,cur?.names||[]);render();if(innerWidth<=760)document.querySelector('.stage').scrollIntoView({block:'start'})
+}
+// Point the divider controls at one area. The names list every area after this cut.
+function divide(cut,names){
+ part=cut?.part||0
+ work=(splitAreas(selected.points,cuts)||[selected.points])[part]
+ $('first').value=names[part]||roomLabel(selected);$('second').value=cut?.axis&&names[part+1]||nextName()
+ $('others').replaceChildren(...(cuts.length?spliced(names,part,cut?.axis?2:1):[]).map(name=>{
+  const label=document.createElement('label'),tag=document.createElement('span'),input=document.createElement('input')
+  input.maxLength=32;input.autocomplete='off';input.value=name;input.oninput=draw
+  tag.append(document.createElement('i'),document.createElement('b'))
+  label.append(tag,input)
+  return label
+ }))
+ $('ratio').value=dividerPercent(cut?.axis,cut?.percent||50)
+ splitPlan=splitOptions(work)
  const best=splitPlan.best
  if(best){
   $('suggestCut').dataset.axis=best.direction
   $('suggestCut').style.setProperty('--cut',best.position+'%')
   $('suggestMeasure').textContent=(best.direction==='x'?'Left / right':'Top / bottom')+' · '+best.sizes.map(units).join(' + ')
  }
- cutSteps=cutHistory({direction:cur?.axis||'',position:Number($('ratio').value)})
- mode(cur?.axis||'');render();if(innerWidth<=760)document.querySelector('.stage').scrollIntoView({block:'start'})
+ cutSteps=cutHistory({direction:cut?.axis||'',position:Number($('ratio').value)})
+ mode(cut?.axis||'')
+}
+const nextName=()=>cuts.length?'Area '+(cuts.length+2):'New area'
+// The names without the second side of the current divider.
+function finishedNames(){
+ const {names}=draft()
+ return axis?spliced(names,part+1,1):names
+}
+function showAreas(shapes,change,i){
+ $('divideRow').hidden=$('dropArea').hidden=!cuts.length
+ $('addArea').hidden=!axis
+ $('addArea').disabled=!shapes||cuts.length>3
+ $('addArea').textContent=cuts.length>3?'Six areas is the most':'Add another area'
+ const finished=finishedNames(),pick=$('partPick')
+ while(pick.length>finished.length)pick.remove(pick.length-1)
+ finished.forEach((name,n)=>{
+  if(!pick.options[n])pick.add(new Option('',n))
+  const text=name.trim()||'Area '+(n+1)
+  if(pick.options[n].text!==text)pick.options[n].text=text
+ })
+ pick.value=part
+ ;[...$('others').children].forEach((label,j)=>{
+  const n=j<part?j:j+(axis?2:1)
+  if(!shapes)return
+  label.querySelector('i').style.background=color(i,n)
+  label.querySelector('b').textContent='Area '+(n+1)+' · '+area(shapes[n]).toFixed(2)+' m²'
+ })
+}
+// Start the next divider in one area at its most even cut.
+function divideNext(n,names,name){
+ const points=(splitAreas(selected.points,cuts)||[selected.points])[n],best=splitOptions(points).best
+ const next=spliced(names,n+1,0,...(best?[name]:[]))
+ divide(best?{part:n,axis:best.direction,percent:dividerPercent(best.direction,best.position)}:{part:n},next)
+}
+$('addArea').onclick=()=>{
+ if(!selected||saving||drag||!axis||cuts.length>3)return
+ const change=draft(),parts=pieces(selected,change)
+ if(!parts)return
+ cuts=[...cuts,{part,axis,percent:dividerPercent(axis,Number($('ratio').value))}]
+ const sizes=parts.map(area)
+ divideNext(sizes.indexOf(Math.max(...sizes)),change.names,nextName())
+ $('partPick').focus({preventScroll:true})
+}
+$('partPick').onchange=()=>{
+ if(!selected||saving||drag)return
+ divideNext(Number($('partPick').value),finishedNames(),$('second').value)
+}
+$('dropArea').onclick=()=>{
+ if(!selected||saving||drag||!cuts.length)return
+ const names=finishedNames(),last=cuts.at(-1)
+ cuts=cuts.slice(0,-1)
+ divide(last,names)
+ $(cuts.length?'dropArea':'addArea').focus({preventScroll:true})
 }
 function recordCut(fromDrag=false){
  if(!selected||saving)return

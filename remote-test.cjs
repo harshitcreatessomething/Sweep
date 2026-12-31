@@ -751,6 +751,31 @@ test('zone cleaning sends a normalized customArea once, independently of room cl
  assert.deepEqual(sent.map(({act,content})=>({act,content})),[{act:'start',content:{type:'customArea',value:box.join(',')}}])
 })
 
+test('a saved area gives one reviewed rectangle, and changing the areas voids the plan',async t=>{
+ const {splitAreas}=require('./model.cjs')
+ const areaBox=new Function(require('node:fs').readFileSync(require.resolve('./web-zone.js'),'utf8')+';return areaBox')()
+ const wide=[{room:'1',closed:true,points:[[0,0],[8000,0],[8000,5000],[0,5000],[0,0]]}]
+ const {a,read,view,run}=await zonePair(t,{},wide)
+ const cuts=[{part:0,axis:'x',percent:50},{part:1,axis:'y',percent:40}],names=['Sofa corner','Dining','Hall']
+ const {floor}=await a({op:'edit',room:'1',revision:view.floorRevision,names,cuts})
+ assert.deepEqual((await a(read)).floor.edits['1'],{names,cuts})
+ const corners=areaBox(splitAreas(floor.rooms[0].points,cuts)[1],floor)
+ const request={op:'zonePlan',corners,graph:view.graph,floorRevision:floor.revision}
+ await a({...request,floorRevision:view.floorRevision},400)
+ const first=await a(request)
+ const changed=await a({op:'edit',room:'1',revision:floor.revision,names:['Sofa','Dining','Hall'],cuts})
+ await run(first.plan)
+ assert.deepEqual(cloud.writes(),[])
+ const {plan,box}=await a({...request,floorRevision:changed.floor.revision})
+ assert.deepEqual(box,corners)
+ const sent=[]
+ cloud.data.clean_V2=body=>{sent.push(body.content);return {}}
+ assert.equal((await run(plan,200)).ack,true)
+ await run(plan)
+ assert.deepEqual(sent,[{type:'customArea',value:corners.join(',')}])
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
 test('zone cleaning is opt-in separately, requires the remote and excludes guests',async t=>{
  for(const flags of [{zoneRuns:undefined,roomRuns:true},{enableRemote:false}]){
   const {a,frame,request}=await zonePair(t,flags)
