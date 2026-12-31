@@ -76,6 +76,8 @@ class Bar(unittest.TestCase):
         page, pending, seen = self.interrupt(trigger)
         with self.subTest(stage='awaiting first restored status'):
             self.assertTrue(page.evaluate(REACH) or page.evaluate(VISIBLE), seen)
+            said = 'Stop was not sent' if trigger == 'control' else 'Stop is not ready yet'
+            self.assertIn(said, page.inner_text('#noStop'))
         pending.fulfill(status=503, json={})
         until(page, '!reading && !recovering')
         with self.subTest(stage='first restored status failed'):

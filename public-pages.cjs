@@ -115,6 +115,13 @@ const text={
   "हर सफ़ाई फिर से क्यों नहीं देख सकते?",
   "દરેક સફાઈ ફરી કેમ જોઈ શકાતી નથી?"
  ],
+ "It also remembers when your Cube last moved, so that it can tell you how to stop it.":[
+  "Il retient aussi quand votre Cube a bougé pour la dernière fois, afin de pouvoir vous dire comment l’arrêter.",
+  "También recuerda cuándo se movió tu Cube por última vez, para poder decirte cómo detenerlo.",
+  "Er merkt sich auch, wann sich der Cube zuletzt bewegt hat, um sagen zu können, wie er anhält.",
+  "यह भी याद रखता है कि आपका Cube आखिरी बार कब चला था, ताकि बता सके कि उसे कैसे रोकें।",
+  "તે એ પણ યાદ રાખે છે કે તમારો Cube છેલ્લે ક્યારે ચાલ્યો હતો, જેથી તેને કેવી રીતે રોકવો તે કહી શકે."
+ ],
  "Why didn’t I get a browser notice?":[
   "Pourquoi n’ai-je pas reçu de notification du navigateur ?",
   "¿Por qué no recibí una notificación del navegador?",
@@ -312,7 +319,7 @@ ${landing?'':'<br><a href="/">'+t('Open Sweep')+'</a>'}</footer>${launch}</body>
 <p>${t('Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. For up to 6 of the latest runs per floor, Sweep also keeps the positions the Cube reported, with their times, so that you can replay them. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.')} ${t('Sweep also keeps the no-go lines, no-go areas and no-mop areas that the Cube reports.')}</p></section>
 
 <section><h2>${t('Where copies live')}</h2>
-<p><strong>${t('On this device.')}</strong> ${t('The browser or iOS app can keep an encrypted backup of the latest floor for each Cube until you replace it, delete it or clear site data. The iOS app also saves your display and welcome preferences until you change them or remove the app.')} ${t('Your browser also remembers the language you choose, in its site data and in a cookie that holds only the language and lasts one year.')}</p>
+<p><strong>${t('On this device.')}</strong> ${t('The browser or iOS app can keep an encrypted backup of the latest floor for each Cube until you replace it, delete it or clear site data. The iOS app also saves your display and welcome preferences until you change them or remove the app.')} ${t('Your browser also remembers the language you choose, in its site data and in a cookie that holds only the language and lasts one year.')} ${t('It also remembers when your Cube last moved, so that it can tell you how to stop it.')}</p>
 <p><strong>${t('Optional iPhone widgets.')}</strong> ${t('If enabled, the app shares a protected status, battery reading, timestamps and last-run summary with its widgets on this device. These can appear on the Lock Screen. Turn off Widgets and Live Activity in the map menu, sign out or delete your Sweep data to remove the saved summary. The screen can show the previous view until iOS refreshes it.')}</p>
 <p><strong>${t('On the server.')}</strong> ${render?t('Render hosts this pilot. Its temporary disk can be cleared when the service stops.'):t('This Sweep server can retain floor files until deletion.')} ${t('Floor files are encrypted. The operator can decrypt them with the server key.')}</p>
 ${archive?`<p><strong>${t('Cloud backup is on.')}</strong> ${t('Cloudflare D1 stores encrypted floors and their history until deletion. Sweep can keep recovery copies from up to 14 previous days with activity. Those copies can be older than two weeks. Cloudflare’s own database recovery window is 7 days on its free plan or 30 days on its paid plan.')}</p>`:

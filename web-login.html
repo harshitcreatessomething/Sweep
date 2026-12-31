@@ -1477,7 +1477,7 @@ $('eraseNow').onclick=async()=>{
  try{
   leaving=true
   const result=await api({op:'erase',confirm:true})
-  forgetNative()
+  forgetNative();noteMoving(false)
   // A late answer must not write this browser's copy again.
   cacheKey=undefined
   let kept=false
@@ -1772,6 +1772,8 @@ function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;
 // A press belongs to the action and robot state it started with. The label can
 // change under a finger or a held key, so check both again on release.
 let press=null,lateNote=false,shownCube
+// Where the latest finger or mouse press began, on a control or elsewhere.
+let gesture=null
 // Each finger that is down on Stop, also while another one touches the screen.
 const stops=new Map(),changedPress='Nothing was sent. The button or the Cube’s status changed. Check it and press again.'
 const stopping=a=>['Stop','Brake','StopAll'].includes(a)
@@ -1798,6 +1800,7 @@ function beginPress(e){
   if(e.repeat||e.key!=='Enter'&&e.key!==' ')return
  }
  // The right and the middle button never press anything.
+ if(e.type==='pointerdown')gesture={button}
  if(e.pointerType==='mouse'&&e.button){press=null;return}
  press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled,cube:shownCube,pointer:e.pointerId,x:e.clientX,y:e.clientY}:null
  if(e.type==='pointerdown'&&press&&stopping(press.action))stops.set(e.pointerId,press)
@@ -1826,11 +1829,12 @@ function endPress(e){
 }
 // That click must not press what has moved under the finger instead.
 document.addEventListener('click',e=>{
- if(press&&stopping(press.action)&&e.detail&&!press.button.contains(e.target)&&performance.now()-press.released<1000){e.preventDefault();e.stopPropagation()}
+ if(press&&stopping(press.action)&&e.detail&&!press.button.contains(e.target)){e.preventDefault();e.stopPropagation()}
 },true)
 function intended(e,button,action){
  // Nothing may hold back a stop, except that it was meant for another Cube.
- if(stopping(action))return !(e.detail&&press?.button===button&&press.cube!==shownCube)
+ // A finger that was already down when Stop appeared under it did not ask for it.
+ if(stopping(action))return !(e.detail&&(gesture&&gesture.button!==button||press?.button===button&&press.cube!==shownCube))
  const now=performance.now(),p=press?.button===button&&!(now-press.released>1000)?press:null
  if(p?.used){
   // Still the same press. Only a new one is a new decision.
@@ -1845,7 +1849,8 @@ function intended(e,button,action){
 }
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
 for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
-document.addEventListener('pointercancel',e=>{stops.delete(e.pointerId);if(press?.pointer===e.pointerId)press=null},true)
+document.addEventListener('click',()=>setTimeout(()=>{gesture=null}),true)
+document.addEventListener('pointercancel',e=>{gesture=null;stops.delete(e.pointerId);if(press?.pointer===e.pointerId)press=null},true)
 let holdUntil=0,stopShown='Stop'
 function buttons(){
  notePress()
@@ -1956,6 +1961,7 @@ function updateRemote(result,sent){
  todayCard.hidden=!controls&&activeView!==0
  panel.hidden=!controls&&result.canStop!==true
  couldStop=!panel.hidden;awaitingStop=false
+ if(job())noteMoving(!['idle','error','unknown'].includes(job())||remoteState.dock==='not charging'&&job()!=='idle')
  cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
  driveTab.hidden=!controls||!ownsMap()
  spot.hidden=driveTab.hidden||result.zoneEnabled!==true
@@ -1986,13 +1992,14 @@ function updateRemote(result,sent){
    feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null;settled=job()
   }else{
    // An accepted Stop proves nothing. Say so as soon as fresh readings disagree with it.
-   if(expect.action!=='Dock'&&job()==='running'&&result.at-expect.at>=8000&&!expect.still)feedback(expect.still='The Cube still reports cleaning. Press Stop again or use the button on the Cube.',true)
+   const moving=expect.action==='Pause'?job()==='running':expect.action!=='Dock'&&!!job()&&!['idle','paused','error','unknown'].includes(job())
+   if(moving&&result.at-expect.at>=8000&&!expect.still)feedback(expect.still='The Cube has not stopped yet. Press Stop again or use the button on the Cube.',true)
    expireControls()
   }
  }
  if(settled&&job()&&job()!==settled)feedback('')
  if(lostStop&&job()){
-  if(job()==='running'&&!busy&&!expect)feedback('Connection lost. Check the Cube now.',true)
+  if(job()==='running'&&!busy&&!expect)feedback('Connection lost. If the Cube still moves, use the button on it.',true)
   lostStop=false
  }
  // Never cover a fault or a command that is being sent.
@@ -2012,7 +2019,8 @@ async function operate(e){
  const action=pressedAction(button)
  // One press sends one Stop, also when its click arrives late.
  if(stopping(action)&&press?.button===button){
-  if(press.sent&&e.detail&&performance.now()-press.released<1000)return
+  // A busy phone can deliver the click seconds later. It still belongs to this press.
+  if(press.sent&&e.detail)return
   press.sent=true
  }
  if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
@@ -2046,11 +2054,12 @@ async function operate(e){
   if(survey){$('dismiss').click();preferMap=true}
   return true
  }catch(err){
-  if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)
+  const lost=interrupts(action)?'Connection lost. If the Cube still moves, use the button on it.':'Connection lost. Check the Cube now.'
+  if(id===serial)feedback(err.name==='Error'?err.message:lost,true)
   // The page reconnected meanwhile. Nobody knows whether this Stop went out.
   else if(err.name!=='Error'&&interrupts(action)){
    lostStop=true
-   if(main.hidden)$('error').textContent='Connection lost. Check the Cube now.'
+   if(main.hidden)$('error').textContent=lost
   }
  }
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
@@ -2308,6 +2317,7 @@ function promptUser(){
  cacheKey=backupVersion=undefined;$('backupStatus').textContent='';resetErase();$('eraseData').open=false
  floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');showCare(null);$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
+ fallbackBar()
 }
 async function requestFloor(q,binding){
  if($('demoDialog')?.open)throw Error('Exit demo')
@@ -2327,6 +2337,8 @@ async function api(q){
  const binding=tabBinding,epoch=fileEpoch
  const result=await doctor.watch(q.op,requestFloor(q,binding))
  if(result.status===401&&(q.op==='control'||['read','visit'].includes(q.op)&&!recovering&&binding===tabBinding)){
+  // The server refused this Stop. Say so in place of the button until it is back.
+  if(q.op==='control'&&stopping(q.action))noStop.textContent='Stop was not sent. Use the button on the Cube.'
   // A status read may have noticed first. Then wait for its reconnection.
   if(recovering)await recovering
   else if(binding===tabBinding){
@@ -2340,7 +2352,7 @@ async function api(q){
   // controls back and ask for a new press. Never repeat a command by itself.
   if(!main.hidden){
    feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
-   if(stopping(q.action))fallbackBar('Stop was not sent. Use the button on the Cube.')
+   fallbackBar()
   }
   // No session came back, so the sign-in form covers the controls. Say it there.
   else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
@@ -2387,11 +2399,21 @@ const noStop=document.createElement('p')
 noStop.id='noStop';noStop.hidden=true
 noStop.setAttribute('role','status')
 document.body.append(noStop)
-let couldStop=false,awaitingStop=false
-function fallbackBar(text){
- if(text||!panel.hidden)noStop.textContent=text||''
- noStop.textContent||='Reconnecting. To stop the Cube now, use the button on it.'
- noStop.hidden=main.hidden||!panel.hidden||!couldStop&&!awaitingStop
+let couldStop=false,awaitingStop=false,movedAt=0
+/*LIVE_ONLY*/
+// Only a time, so that a reload or the sign-in form still knows that the Cube was moving.
+try{movedAt=Number(localStorage.getItem('sweep.moving'))||0}catch{}
+/*END_LIVE*/
+function noteMoving(on){
+ if(on?Date.now()-movedAt<60000:!movedAt)return
+ movedAt=on?Date.now():0
+ /*LIVE_ONLY*/try{if(on)localStorage.setItem('sweep.moving',movedAt);else localStorage.removeItem('sweep.moving')}catch{}/*END_LIVE*/
+}
+function fallbackBar(){
+ const ready=!main.hidden&&!panel.hidden
+ if(ready)noStop.textContent=''
+ noStop.textContent||='Stop is not ready yet. To stop the Cube now, use the button on it.'
+ noStop.hidden=ready||!couldStop&&!awaitingStop&&Date.now()-movedAt>432e5
 }
 async function sync(followUp){
  if(main.hidden||saving||reading||importing||document.hidden)return
@@ -2459,7 +2481,8 @@ async function boot(q={op:'session'}){
   $('welcome').textContent='Opening Sweep…'
  }
  // The controls are gone for a moment. The Cube may be moving.
- $('error').textContent=recovering?'Reconnecting. To stop the Cube now, use the button on it.':''
+ $('error').textContent=''
+ fallbackBar()
  try{
   const result=await api(q)
   if(!result.reconnected)doctor.session(result)
