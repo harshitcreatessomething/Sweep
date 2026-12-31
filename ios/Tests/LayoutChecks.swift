@@ -19,16 +19,12 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
         for child in view.subviews { revealControls(in: child) }
     }
 
-    private func paint(in view: UIView, scene: String, dark: Bool, preview: Bool = false) -> (room: Int, action: Int, canvas: Int) {
+    private func paint(in view: UIView, scene: String, dark: Bool) -> (room: Int, action: Int, canvas: Int) {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let image = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { _ in
             view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
-        }
-        if preview {
-            let url = URL.documentsDirectory.appending(path: scene + ".jpg")
-            try! image.jpegData(compressionQuality: 0.55)!.write(to: url)
         }
         let w = Int(view.bounds.width), h = Int(view.bounds.height)
         var bytes = [UInt8](repeating: 0, count: w*h*4)
@@ -99,8 +95,7 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
                         screen.didMove(toParent: host)
                         screen.view.layoutIfNeeded()
                         try? await Task.sleep(nanoseconds: 600_000_000)
-                        let top = paint(in: screen.view, scene: scene, dark: dark,
-                                        preview: w == 320 && !dark && size == .large)
+                        let top = paint(in: screen.view, scene: scene, dark: dark)
                         var action = top.action
                         if scene != "welcome" && size.isAccessibilitySize && action < 1800 {
                             revealControls(in: screen.view)

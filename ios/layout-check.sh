@@ -65,11 +65,6 @@ results="$(xcrun simctl get_app_container "$device" "$id" data)/Documents/layout
 for attempt in {1..60}; do [[ -s "$results" ]] && break; sleep 1; done
 [[ -s "$results" ]] || { echo 'Timed out waiting for the dashboard renders.' >&2; exit 1; }
 cat "$results"
-for view in welcome map empty disconnected; do
-  file="$(dirname "$results")/$view.jpg"
-  base64 -i "$file" | fold -w 2000 | sed "s/^/preview-$view /"
-  echo
-done
 # Retain all 12 map cases and add 12 first-use renders on the narrow phone.
 awk '
   NF != 13 || $4 !~ /^[0-9]+$/ || $7 !~ /^[0-9]+$/ || $10 !~ /^[0-9]+$/ { bad=1 }

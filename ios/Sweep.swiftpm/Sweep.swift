@@ -635,14 +635,24 @@ struct Home: View {
                     "The map appears when your Cube shares a floor. Open controls to return to the page.")
                 tip("eye", "Supervise cleaning",
                     "Keep the Cube in sight. If Sweep loses contact, use the button on the Cube to stop it.")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(24).frame(maxWidth: 560)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
                 Button { introSeen = true } label: {
-                    Text("Continue to Sweep").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    Text("Continue to Sweep").font(.headline)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityHint("Opens the sign-in page without starting a cleaning.")
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(24).frame(maxWidth: 560)
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity).background(.regularMaterial)
         }
     }
 

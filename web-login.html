@@ -98,7 +98,10 @@ header{background:#f0f4fb;border:none}
 #charge i{width:24px;height:13px;border:1px solid #52627a;display:block;border-radius:4px;position:relative;padding:2px}
 #charge i:before{content:"";display:block;height:100%;background:#2455db;width:var(--level);border-radius:1px}
 #charge i:after{content:"";position:absolute;right:-3px;top:3px;height:5px;width:2px;border-radius:2px;background:#52627a}
-#deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:17px 0 14px}
+/* Keep the original command buttons in reach as the page or the side panel scrolls. */
+#remote{display:contents}
+#deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:10px 0 7px;padding-block:7px;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;background:white}
+html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden])){scroll-padding-top:calc(80px + env(safe-area-inset-top,0px))}
 #deck button{background:#f0f4fb;border-radius:17px;min-height:59px;letter-spacing:-.15px}
 #deck #go{background:#2455db;border-radius:18px}
 #deck #go svg{width:18px}
@@ -123,15 +126,30 @@ header{background:#f0f4fb;border:none}
 #account label{font-size:14px}
 #account input{border-color:#dbe3f0}
 #account button.primary{margin-top:8px}
-#account details{margin-top:18px}
-#account summary{font-size:14px}
+#account details{margin-top:6px}
+#signin[hidden]~#sessionDetails{display:none}
+#account #error:empty{margin-top:0}
+#account summary{font-size:14px;min-height:44px;padding-block:12px;color:#1740ac;cursor:pointer}
+#choices button{overflow-wrap:anywhere}
+@media(max-width:760px) and (max-height:760px){
+ #account{margin:0 auto;padding:8px 16px}
+ #account .accountTitle{display:flex;align-items:center;justify-content:center;gap:10px}
+ #account .cubeArt{width:40px;margin:0}
+ #account h1{font-size:25px;margin:0}
+ #account #signin>p{margin:6px auto 12px}
+ #account input:not([type=checkbox]){height:46px;padding:10px 12px;margin-top:4px}
+ #account .remember{margin-top:4px}
+}
 @media(min-width:761px){
- aside{border-left:1px solid #dbe3f0;padding-inline:clamp(20px,2vw,32px)}
+ aside{position:relative;border-left:1px solid #dbe3f0;padding-inline:clamp(20px,2vw,32px);padding-top:0}
+ #summary{padding-top:32px}
  header{border-bottom:1px solid #dbe3f0;background:#fff}
  .stage h1{font-size:31px}
 }
 @media(max-width:760px){
  .stage{height:clamp(314px,46dvh,540px);padding:10px 18px 16px}
+ /* Until a floor or a coverage layer arrives, Clean already explains mapping. */
+ main:has(#remote:not([hidden])) .stage:has(#waiting:not([hidden])){display:none}
  aside{box-shadow:0 -5px 22px #14352709;padding:18px 20px max(44px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0}
  #canvas{margin:2px -8px 6px}
  #title{font-size:12px}
@@ -241,14 +259,15 @@ header{background:#f0f4fb;border:none}
 .tools button,#arm{min-height:44px}
 #targets button:disabled{color:#52627a;opacity:1}
 </style>
-<section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
+<section id="account"><div class="accountTitle">
+<svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
 <circle cx="50" cy="50" r="46" fill="#13181a"/><circle cx="50" cy="50" r="43" fill="url(#shell)" stroke="#727779"/>
 <path d="M9 51Q50 43 91 51" stroke="#090b0e" fill="none" stroke-width="2"/>
 <rect x="22" y="22" width="56" height="20" rx="10" fill="#101519" stroke="#889297"/>
 <circle cx="50" cy="32" r="7.5" fill="#323b40" stroke="#69747b"/><path d="M50 27v5m-3-3a4.4 4.4 0 1 0 6 0" stroke="#95f0ff" stroke-width="1.5" fill="none"/>
 <text x="50" y="69" text-anchor="middle" fill="#fff" font-size="10" letter-spacing="1">yeedi</text></svg>
-<h1 id="welcome">Opening Sweep…</h1>
+<h1 id="welcome">Opening Sweep…</h1></div>
 <p id="erasedNote" role="status" hidden></p>
 <form hidden id="signin">
 <p>Use the same account and region you use in Yeedi.</p>
@@ -257,10 +276,10 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
+<details id="sessionDetails"><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 <button hidden class="primary" id="retrySession">Try again</button>
 <button hidden id="back">Sign out</button></section>
 <!--client-->
@@ -374,7 +393,7 @@ function view(i,fromTab=false){
  if(!$('routine').hidden)runReady()
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
- for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
+ for(const el of $('overview').children)if(el!==toolsPanel)el.hidden=i!==0
 }
 // The name that the Cube reports. Outlines carry none, so match by room ID.
 function reportedName(id){
@@ -860,7 +879,6 @@ panel.innerHTML=`<div id="deck">
 <button id="go"></button>
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
 </div><p id="controlNote"></p><p id="feedback" role="status"></p><p id="settingsNote" role="status"></p>`
-summary.append(panel)
 const backups=document.createElement('section')
 backups.id='mapBackups'
 backups.innerHTML=`<h3>Map backups</h3>
@@ -1358,7 +1376,7 @@ async function operate(e){
 $('runNow').addEventListener('click',operate)
 for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
-$('overview').prepend(summary)
+$('overview').before(summary,panel)
 $('badge').textContent='Cube'
 // The marker is separate from the SVG so it stays the same size when zoomed.
 const marker=document.createElement('div'),locationLine=document.createElement('div')
