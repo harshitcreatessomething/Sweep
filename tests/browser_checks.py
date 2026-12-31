@@ -313,7 +313,7 @@ def check_erase(t):
     t.reload()
     t.wait_for_selector('#go')
     t.wait_for_function('key=>localStorage.getItem(key)', arg=mine)
-    t.evaluate("Storage.prototype.removeItem=()=>{throw Error('blocked')}")
+    t.evaluate("Storage.prototype.removeItem=()=>{throw Error('blocked')};void 0")
     t.locator('#tabs button', has_text='Checks').click()
     t.click('#eraseData summary')
     t.check('#eraseConfirm')
