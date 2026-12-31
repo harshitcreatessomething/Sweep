@@ -21,7 +21,7 @@ with sync_playwright() as p:
                 actions = []
                 frame.update(at=frame['at'] + 1, state=dict(clean='cleaning', dock='not charging', battery=80))
                 t = browser.new_page(viewport=dict(width=390, height=844), has_touch=True)
-                def stub(r, html=html, actions=actions):
+                def stub(r):
                     if r.request.url == 'https://test.invalid/': return r.fulfill(content_type='text/html', body=html)
                     if r.request.url != 'https://test.invalid/floor': return r.abort()
                     q = r.request.post_data_json
