@@ -5,13 +5,14 @@ const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,enableRemote=false}){
+const {ticketWindow}=require('./sleep.cjs')
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,enableRemote=false,archive=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const remote=enableRemote===true&&!!testEmail
  const {control,interrupt}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
- const sessions=new Map(),active=new Map(),attempts=new Map()
+ const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  function start(country,saved){
@@ -42,6 +43,60 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   s.pending=null
   return true
  }
+ // Never read a cloud map until Yeedi has confirmed the active floor. One
+ // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
+ async function syncCloud(r,urgent=false){
+  if(!archive)return 'off'
+  const client=r.client,mid=client.floor()?.active()
+  if(!mid||mid==='0')return 'waiting'
+  const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r
+  if(r.syncing){
+   if(!urgent)return 'pending'
+   await r.syncing
+   if(!current()||r.syncing)return 'pending'
+  }
+  const task=async()=>{
+   const alias=hash('map',r.country,client.identity(),client.device())
+   const id=hash('archive-v1',alias,mid)
+   if(r.cloud?.id!==id)r.cloud={id}
+   const c=r.cloud
+   if(c.retry>now())return c.status
+   if(c.expected===undefined){
+    const row=await archive.get(id)
+    if(!current())return 'waiting'
+    if(row!==null){
+     const old=boxes.unpack(alias,row.value),empty=!r.archive()
+     if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
+      c.retry=now()+60000
+      return c.status='conflict'
+     }
+     c.expected=row.version
+     if(empty)c.saved=r.archive()?.version
+    }else c.expected=null
+   }
+   const packet=r.archive()
+   if(!packet)return 'waiting'
+   if(packet.failed||client.floor().snapshot()?.saved===false)return 'unavailable'
+   if(packet.version===c.saved)return 'saved'
+   // Coalesce position samples. A room edit bypasses this delay.
+   if(!urgent&&c.next>now())return 'pending'
+   if(!await archive.put(id,packet.value,c.expected,packet.version)){
+    c.expected=undefined
+    return 'conflict'
+   }
+   c.saved=c.expected=packet.version
+   c.next=now()+60000
+   if(!current())return 'waiting'
+   return r.archive()?.version===packet.version?'saved':'pending'
+  }
+  r.syncing=task().catch(()=>{
+   // A timeout may have occurred after a successful commit. Re-read before
+   // attempting another conditional write. Never replace unknown ciphertext.
+   r.cloud={id:r.cloud?.id,retry:now()+30000,status:'unavailable'}
+   return 'unavailable'
+  }).finally(()=>{r.syncing=null})
+  return r.syncing
+ }
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
@@ -62,13 +117,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   return ++item.n<=max
  }
  function tick(){
+  for(const [k,v] of signedOut)if(v<=now())signedOut.delete(k)
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
    if(r.busy)continue
    r.busy=true
    r.client.handle({op:'mapFeed',since:-1}).then(result=>{r.receiver=result.status})
-    .then(()=>r.client.handle({op:'read'})).then(state=>{r.state=state;r.at=now()})
+    .then(()=>r.client.handle({op:'read'})).then(state=>{r.state=state;r.at=now();void syncCloud(r)})
     .catch(()=>{r.state=null}).finally(()=>{r.busy=false})
   }
  }
@@ -93,33 +149,64 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    if(!q||typeof q.op!=='string')return send(400)
    const parts=req.headers.cookie?.match(/(?:^|; *)__Host-sweep=([a-f0-9]{64})(?:[.]([A-Za-z0-9_-]{1,3500}))?(?:;|$)/)
    const token=parts?.[1]
-   function establish(){
+   function remember(saved,window){
+    if(!saved?.accessToken||!window)return false
+    const ticket=boxes.seal(ticketScope,{saved,...window,token:s.token,family:s.family})
+    if(ticket.length>3500)return false
+    s.ticketUntil=window.until
+    issue(s.token+'.'+ticket,Math.ceil((window.until-now())/1000))
+    return true
+   }
+   function establish(previous){
     sessions.set(s.token,s)
-    let value=s.token
-    if(s.remember&&!s.verify){
-     const saved=s.client.session()
-     if(saved?.accessToken){
-      const ticket=boxes.seal(ticketScope,{saved,until:s.until,token:s.token})
-      if(ticket.length<=3500)value+='.'+ticket
-     }
-    }
-    s.resumable=value!==s.token
-    issue(value,Math.ceil((s.until-now())/1000))
+    s.family=previous?.family||previous?.token||s.token
+    s.resumable=!!(s.remember&&!s.verify&&remember(s.client.session(),ticketWindow(now(),previous)))
+    if(!s.resumable)issue(s.token,Math.ceil((s.until-now())/1000))
+   }
+   function ticket(){
+    if(!parts?.[2])return null
+    const t=boxes.open(ticketScope,parts[2])
+    return t?.token===token&&ticketWindow(now(),t)?t:null
    }
    s=sessions.get(token)
    if(s&&s.until<=now()){forget(s);s=null}
-   if(q.op==='logout'){if(s&&s.binding!==q.binding)return send(401);if(s)forget(s);issue('',0);return send(200)}
-   if(q.op==='session'&&!s&&parts?.[2]){
-    const t=boxes.open(ticketScope,parts[2])
-    if(t?.token===token&&t.until>now()&&sessions.size<100&&limit(hash('resume',token),6)){
-     s=start(t.saved.country.toLowerCase(),t.saved)
-     try{
-      const result=await s.client.handle({op:'restore'})
-      if(!s.client.identity()||!result.devices)throw Error()
-      s.devices=deviceList(s,result.devices);s.until=t.until;s.remember=true
-      establish()
-     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
+   if(q.op==='logout'){
+    if(s&&s.binding!==q.binding)return send(401)
+    const t=ticket()
+    // Also reject a racing session restore in this process. The browser
+    // cookie is deleted even when Render just lost all in-memory sessions.
+    if(t||s?.resumable){
+     const family=s?.family||t.family||t.token
+     let until=Math.max(signedOut.get(family)||0,s?.ticketUntil||0,t?.until||0)
+     for(const peer of sessions.values())if(peer!==s&&peer.family===family){
+      until=Math.max(until,peer.ticketUntil||0)
+      forget(peer)
+     }
+     signedOut.set(family,until)
     }
+    if(s)forget(s)
+    issue('',0);return send(200)
+   }
+   if(q.op==='session'&&!s&&parts?.[2]){
+    const t=ticket()
+    if(!t||signedOut.has(t.family||token)){issue('',0);return send(200,{login:true,expired:true})}
+    if(sessions.size>=100||!limit(hash('resume',token),6))return send(429)
+    s=start(t.saved.country.toLowerCase(),t.saved)
+    try{
+     const result=await s.client.handle({op:'restore'})
+     if(!s.client.identity()||!result.devices)throw Error()
+     const window=ticketWindow(now(),t)
+     if(!window||signedOut.has(t.family||token)||res.destroyed)throw Error()
+     s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
+     establish(t)
+    }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
+   }
+   // Reissue at most daily on active browser reads. Use this browser's own
+   // account session, never the shared receiver belonging to another sign-in.
+   if(s?.resumable&&(q.op==='session'||(q.op==='read'&&q.binding===s.binding&&s.robot))&&
+      s.ticketUntil-now()<=6*86400000){
+    const t=ticket(),window=t&&ticketWindow(now(),t)
+    if(window&&t.until===s.ticketUntil&&window.until>t.until&&!signedOut.has(s.family))remember(t.saved,window)
    }
    if(q.op==='session')return send(200,s?{binding:s.binding,devices:s.devices,selected:!!s.robot,cacheId:s.cacheId,verify:s.verify,resumable:s.resumable}:{login:true})
    if(q.op==='login'){
@@ -170,12 +257,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
      if(!robot.state&&!robot.busy&&!robot.pending){
-      robot.client.disconnect();robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
+      robot.client.disconnect();robot.cloud=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
-     robot={id,archive:s.archive,users:new Set(),client:s.client,state,at:now()}
+     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now()}
      active.set(id,robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
@@ -186,16 +273,26 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    if(!r)return send(409)
    if(q.op==='restoreMap'){
     if(!limit(hash('restoreMap',s.token),40))return send(429)
+    if(q.file===true){
+     const alias=hash('map',s.country,r.client.identity(),r.client.device())
+     const old=boxes.unpack(alias,q.backup)
+     if(!old||s.pending||old.mid!==r.client.floor()?.active()||!settle({robot:r,pending:old}))return send(200,{accepted:false})
+     s.hold=false
+     const cloud=await syncCloud(r,true)
+     return send(200,{accepted:true,cloud})
+    }
     offer(s,q.backup)
     return send(200,{accepted:!!s.pending})
    }
    if(q.op==='read'){
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     const ready=settle(s)
+    const cloud=await syncCloud(r)
+    if(s.closed)return send(401)
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
     const location=r.client.coverage()?.location(r.client.floor()?.active())??null
-    const info={location,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const info={cloud,location,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
@@ -221,7 +318,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    if(q.op==='edit'){
     if(!settle(s))return send(400,{error:'Saved map differs. This browser copy is protected.'})
-    try{return send(200,{floor:r.client.floor().edit(q),backup:r.archive()})}catch{return send(409)}
+    try{
+     const floor=r.client.floor().edit(q),backup=r.archive()
+     const cloud=await syncCloud(r,true)
+     if(s.closed)return send(401)
+     return send(200,{floor,backup,cloud})
+    }catch{return send(409)}
    }
    return send(400)
   }catch(e){return send(400,{error:e.userMessage||'Could not complete the request. Check your Yeedi account and region.'})}
@@ -235,5 +337,5 @@ if(require.main===module){
  trustedCA(process.env.SWEEP_MQTT_CA)
  const {SWEEP_HOST:host,SWEEP_KEY:secret}=process.env
  if(!/^[0-9a-f]{64}$/.test(secret||'')||!host)throw Error('Missing host or key')
- create({origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
+ create({archive:require('./cloud-store.cjs').storage(process.env),origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
 }

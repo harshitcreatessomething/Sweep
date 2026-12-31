@@ -67,4 +67,13 @@ function envelopes(key,origin){
  }
  return {seal,open,cache,unpack}
 }
-module.exports={envelopes}
+// The in-memory controller still expires after seven days. Renew only the
+// encrypted browser ticket so a fresh controller can revalidate with Yeedi.
+const day=86400000
+function ticketWindow(now,previous){
+ const absolute=previous?(previous.absolute??previous.until):now+30*day
+ if(!Number.isSafeInteger(absolute)||absolute<=now)return null
+ if(previous&&(!Number.isSafeInteger(previous.until)||previous.until<=now||previous.until>absolute))return null
+ return {absolute,until:Math.min(now+7*day,absolute)}
+}
+module.exports={envelopes,ticketWindow}
