@@ -26,8 +26,14 @@ function envelopes(key,origin){
   }catch{}
   return null
  }
+ function pack(alias,mid,floor,grid){
+  const raw=Buffer.from(JSON.stringify({mid,floor,grid}))
+  if(raw.length>5000000)throw Error()
+  const value=seal('map-v1/'+alias,zlib.deflateSync(raw,{level:3}).toString('base64'))
+  if(value.length>1900000)throw Error()
+  return value
+ }
  function cache(alias,source,backup){
-  const scope='map-v1/'+alias
   const broken=new Set() // Never present an older stored part as the latest map.
   let saved,mid,version=crypto.randomUUID(),packet
   saved=unpack(alias,backup)
@@ -59,16 +65,12 @@ function envelopes(key,origin){
     try{
      const floor=source.read(mid),grid=source.read('track:'+mid)
      if(!floor?.at&&!floor?.history?.length&&!grid?.last)return
-     const raw=Buffer.from(JSON.stringify({mid,floor,grid}))
-     if(raw.length>5000000)throw Error()
-     const value=seal(scope,zlib.deflateSync(raw,{level:3}).toString('base64'))
-     if(value.length>1900000)throw Error()
-     return packet={version,value}
+     return packet={version,value:pack(alias,mid,floor,grid)}
     }catch{return {failed:true}}
    }
   }
  }
- return {seal,open,cache,unpack}
+ return {seal,open,cache,pack,unpack}
 }
 // The in-memory controller still expires after seven days. Renew only the
 // encrypted browser ticket so a fresh controller can revalidate with Yeedi.

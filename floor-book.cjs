@@ -85,7 +85,10 @@ const trim=(rooms,data)=>{
 const when=at=>at<=Date.now()+300000?at:0
 function book(store,clock){
  let floor,data,rev=0,warning=false,run=false
- let runs,sample=0
+ let runs,sample=0,changed=false
+ // Hand off only bounded summaries. A different floor's geometry and track
+ // must never be borrowed from the active cache during an archive flush.
+ const departedHistory=new Map()
  function finishHistory(){
   sample++
   runs?.close()
@@ -93,12 +96,17 @@ function book(store,clock){
  function load(mid){
   if(mid===floor)return
   finishHistory()
+  if(changed&&floor&&floor!=='0'){
+   departedHistory.set(floor,{rows:data.history})
+   if(departedHistory.size>8)departedHistory.delete(departedHistory.keys().next().value)
+  }
+  changed=false
   floor=mid;rev++;warning=false;run=false
   try{data=store?.read(mid)}catch{warning=true;data=null}
   if(!data)data={rooms:[],walls:[],edits:{},runs:0,at:0}
   if(data.history)data.history=mergeHistory([],data.history)
   if(clock)runs=history(row=>{
-   data.history=mergeHistory(data.history,[row])
+   data.history=mergeHistory(data.history,[row]);changed=true
    // History changes the encrypted backup, never the geometry or edit revision.
    save(false)
   },clock)
@@ -114,7 +122,7 @@ function book(store,clock){
   return {...drawing,revision:rev,saved:!!store&&!warning}
  }
  return {
-  load,snapshot,finishHistory,
+  load,snapshot,finishHistory,departedHistory,
   history:()=>floor&&floor!=='0'?data?.history||[]:null,
   captureJob(){
    if(!runs)return

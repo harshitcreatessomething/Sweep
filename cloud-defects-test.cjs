@@ -367,3 +367,67 @@ test('recorder job checks finish a run between hosted minute polls without extra
  assert.equal(cloud.sent.includes('getStats'),false)
  assert.deepEqual(cloud.writes(),[])
 })
+
+test('a missed cleaning diagnostic breaks observation before the next moving status',async t=>{
+ const {proc,b}=await home(t)
+ const check=()=>b.call(proc,{op:'diagnostics',batch:1})
+ await check()
+ cloud.data.getCleanInfo_V2={state:'clean'}
+ await check()
+ cloud.silent.add('getCleanInfo_V2')
+ assert.equal((await check()).rows[1].status,'unavailable')
+ cloud.silent.delete('getCleanInfo_V2')
+ await check()
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ await check()
+ const result=await b.read(proc)
+ assert.deepEqual(result.history.map(r=>[r.partial,r.seconds]),[[true,null],[true,null]])
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('changing floor saves the interrupted run on its own floor and preserves a newer cloud edit',async t=>{
+ const {proc,b,net,start}=await home(t)
+ const newer=await start(),peer=browser()
+ await peer.open(newer);await peer.read(newer)
+ assert.equal((await peer.name(newer,'1',['Library'])).cloud,'saved')
+ cloud.data.getCleanInfo_V2={state:'clean',cleanState:{content:{type:'spotArea',value:'1,2'}}}
+ await b.call(proc,{op:'diagnostics',batch:1})
+ const before=cloud.sent.filter(n=>n==='getCleanInfo_V2').length
+ const writes=()=>net.log.filter(x=>x.op==='save'&&JSON.parse(x.body).id===id('1')).length
+ const count=writes()
+ await proc.floor('2')
+ await proc.server.sync()
+ await proc.server.sync()
+ assert.equal(cloud.sent.filter(n=>n==='getCleanInfo_V2').length,before)
+ assert.equal(writes()-count,1)
+ assert.deepEqual(row(net).floor.edits['1'].names,['Library'])
+ assert.deepEqual((await b.read(proc)).history,[])
+ await proc.stop()
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ const next=await start(),fresh=browser()
+ await fresh.open(next);await next.floor('1')
+ const {history}=await fresh.read(next)
+ assert.equal(history.length,1)
+ assert.equal(history[0].partial,true)
+ assert.deepEqual(history[0].rooms,['1','2'])
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('a completed run without geometry survives a floor change and a temporary archive outage',async t=>{
+ cloud.reset()
+ const net=await d1(t),proc=await boot(t,net.archive()),b=browser()
+ await b.open(proc);await proc.floor('1')
+ for(const state of ['idle','clean','idle']){
+  cloud.data.getCleanInfo_V2={state}
+  await b.call(proc,{op:'diagnostics',batch:1})
+ }
+ net.mode='down'
+ await proc.floor('2');await b.read(proc)
+ net.mode=null
+ await proc.server.sync()
+ assert.equal(row(net)?.floor.history.length,1)
+ assert.equal(row(net).floor.history[0].partial,false)
+ assert.equal(row(net).floor.at,0)
+ assert.deepEqual((await b.read(proc)).history,[])
+ assert.deepEqual(cloud.writes(),[])
+})

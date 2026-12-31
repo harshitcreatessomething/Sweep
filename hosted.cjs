@@ -6,6 +6,7 @@ const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
+const {mergeHistory}=require('./cleaning-history.cjs')
 function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,enableRemote=false,archive=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
@@ -49,12 +50,40 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   s.pending=null
   return true
  }
+ // A floor switch may finish a run after the last save. Merge summaries into
+ // that floor's own latest encrypted row, never the new floor's live packet.
+ async function flushHistory(r,client,last){
+  const queue=client.floor()?.departedHistory
+  if(!queue?.size)return true
+  const alias=hash('map',r.country,client.identity(),client.device())
+  const ready=[...queue].filter(([mid,item])=>mid!==client.floor().active()&&(last||!(item.retry>now())))
+  await Promise.all(ready.slice(0,last?8:1).map(async([mid,item])=>{
+   const id=hash('archive-v1',alias,mid)
+   const current=()=>active.get(r.id)===r&&r.client===client&&client.floor()?.active()!==mid&&queue.get(mid)===item
+   item.retry=now()+60000
+   try{
+    for(let attempt=0;attempt<2&&current();attempt++){
+     const row=await archive.get(id),old=row&&boxes.unpack(alias,row.value)
+     if(!current()||row&&old?.mid!==mid)return
+     const floor=old?.floor||{at:0,edits:{},runs:0,walls:[],rooms:[]}
+     const history=mergeHistory(floor.history,item.rows)
+     if(JSON.stringify(history)!==JSON.stringify(floor.history)){
+      const value=boxes.pack(alias,mid,{...floor,history},old?.grid??null)
+      if(!await archive.put(id,value,row?.version??null,crypto.randomUUID()))continue
+     }
+     if(current())queue.delete(mid)
+     return
+    }
+   }catch{} // Retry at the next minute or shutdown, without changing the active floor.
+  }))
+  return ![...queue.keys()].some(mid=>mid!==client.floor()?.active())
+ }
  // Never read a cloud map until Yeedi has confirmed the active floor. One
  // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
  async function syncCloud(r,urgent=false,last=false){
   if(!archive)return 'off'
   const client=r.client,mid=client.floor()?.active()
-  if(!mid||mid==='0')return 'waiting'
+  if((!mid||mid==='0')&&!client.floor()?.departedHistory?.size)return 'waiting'
   const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r
   if(r.syncing){
    if(!urgent)return 'pending'
@@ -63,6 +92,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(!current()||r.syncing)return 'pending'
   }
   const task=async again=>{
+   if(!mid||mid==='0')return 'waiting'
    const alias=hash('map',r.country,client.identity(),client.device())
    const id=hash('archive-v1',alias,mid)
    if(r.cloud?.id!==id)r.cloud={id,mid}
@@ -107,7 +137,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(!current())return 'waiting'
    return r.archive()?.version===packet.version?'saved':'pending'
   }
-  r.syncing=task().catch(()=>{
+  r.syncing=task().then(async status=>{
+   if(status==='saved'&&current())client.floor().departedHistory?.delete(mid)
+   const done=await flushHistory(r,client,last)
+   return !done&&status==='saved'?'pending':status
+  }).catch(()=>{
    // A timeout may have occurred after a successful commit. Re-read before
    // attempting another conditional write. Never replace unknown ciphertext.
    r.cloud={id:r.cloud?.id,mid:r.cloud?.mid,retry:now()+30000,status:'unavailable'}

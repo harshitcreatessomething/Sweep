@@ -458,16 +458,16 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')
    const slice=Object.keys(checks).slice(q.batch*2,q.batch*2+2)
    const rows=await Promise.all(slice.map(async key=>{
+    const report=key==='Cleaning'?book?.captureJob?.():null
     try{
      const [name,,args]=checks[key]
      const accept=key==='Coverage'?book?.captureStats?.():null
-     const report=key==='Cleaning'?book?.captureJob?.():null
      const data=await request(bot,name,args)
      const values=project(key,data)
      report?.(job(data))
      accept?.(values)
      return {key,values,status:Object.keys(values).length?'reported':'no recognized fields'}
-    }catch{return {key,status:'unavailable',values:{}}}
+    }catch{report?.(null);return {key,status:'unavailable',values:{}}}
    }))
    return {rows,total:Object.keys(checks).length,more:(q.batch+1)*2<Object.keys(checks).length}
   }else if(q.op==='settings'){
