@@ -313,3 +313,57 @@ test('the documented recovery statement brings back a damaged cloud map',async t
  assert.deepEqual(row(net).floor.edits['1'].names,['Office'])
  assert.deepEqual(row(net).floor.edits['2'].names,['L','R'])
 })
+
+test('history follows existing job and diagnostic replies into encrypted backups without an outline',async t=>{
+ cloud.reset()
+ const net=await d1(t),proc=await boot(t,net.archive()),b=browser()
+ await b.open(proc)
+ await proc.floor('1')
+ const original=await b.read(proc)
+ assert.deepEqual(original.history,[])
+ assert.equal(original.floor,null)
+ const stats=()=>cloud.sent.filter(n=>n==='getStats').length
+ const set=async state=>{
+  const before=cloud.sent.filter(n=>n==='getCleanInfo_V2').length
+  cloud.data.getCleanInfo_V2={state,cleanState:{content:{type:'spotArea',value:'12345678,2'}}}
+  proc.tick()
+  for(let i=0;i<100&&cloud.sent.filter(n=>n==='getCleanInfo_V2').length===before;i++)await wait(10)
+  await wait(45)
+ }
+ await set('clean')
+ assert.equal(stats(),0)
+ cloud.data.getStats={area:13.25,time:128}
+ await b.call(proc,{op:'diagnostics',batch:5})
+ await set('paused')
+ await set('clean')
+ await set('idle')
+ const result=await b.read(proc)
+ assert.equal(result.history.length,1)
+ assert.deepEqual(result.history[0].rooms,['12345678','2'])
+ assert.equal(result.history[0].area,13.25)
+ assert.equal(result.history[0].seconds,128)
+ assert.equal(stats(),1)
+ assert.ok(b.backup)
+ assert.doesNotMatch(b.backup,/12345678/)
+ assert.deepEqual(unpack(b.backup).floor.history,result.history)
+ await proc.server.sync()
+ assert.deepEqual(row(net).floor.history,result.history)
+ const other=await boot(t,net.archive()),fresh=browser()
+ await fresh.open(other);await other.floor('1')
+ assert.deepEqual((await fresh.read(other)).history,result.history)
+ await other.floor('2')
+ assert.deepEqual((await fresh.read(other)).history,[])
+ await other.floor('1')
+ assert.deepEqual((await fresh.read(other)).history,result.history)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('recorder job checks finish a run between hosted minute polls without extra stats reads',async t=>{
+ const {proc,b}=await home(t)
+ await drive(proc,Array.from({length:15},(_,i)=>[i*100,0]))
+ const {history}=await b.read(proc)
+ assert.equal(history.length,1)
+ assert.equal(history[0].area,null)
+ assert.equal(cloud.sent.includes('getStats'),false)
+ assert.deepEqual(cloud.writes(),[])
+})

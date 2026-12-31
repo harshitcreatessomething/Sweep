@@ -13,6 +13,7 @@ struct FloorFrame: Decodable {
         let points: [[Double]]
     }
     let trail: [Fix]?
+    let history: CleaningHistory?
     let floorVersion: Int?
     // Older hosts omit this field. Unknown values must not discard the whole frame.
     let mapState: String?
@@ -22,7 +23,7 @@ struct FloorFrame: Decodable {
     let walls: [[[Double]]]
     let rooms: [Room]
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, floorVersion, mapState, state, battery, location, walls, rooms }
+    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, battery, location, walls, rooms }
     func age(_ now: Date) -> Int {
         guard let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
@@ -118,6 +119,47 @@ struct FloorFrame: Decodable {
             }
         }
         return match
+    }
+}
+
+// A history update is independent of the map. An older or malformed history
+// should leave the live frame usable without showing an invented empty list.
+struct CleaningHistory: Decodable {
+    struct Run: Decodable {
+        let at: Int64
+        let seconds, area: Double?
+        let rooms: [String]
+        let partial, observed: Bool
+        var date: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
+        var minutes: Double? { seconds.map { $0 / 60 } }
+
+        var isValid: Bool {
+            // Bound the calendar to years through 9999. Match the host's metric limits.
+            guard (1...253_402_300_799_999).contains(at), rooms.count <= 80,
+                  !observed || (seconds ?? 0) > 0,
+                  seconds.map({ $0 >= 0 && $0 < 1e12 }) ?? true,
+                  area.map({ $0 >= 0 && $0 < 1e12 }) ?? true else { return false }
+            return rooms.allSatisfy { id in
+                (1...8).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) }
+            }
+        }
+    }
+
+    let runs: [Run]?
+    init(from decoder: Decoder) throws {
+        guard var rows = try? decoder.unkeyedContainer(), let count = rows.count, count <= 30 else {
+            runs = nil
+            return
+        }
+        var valid: [Run] = []
+        while !rows.isAtEnd {
+            guard let row = try? rows.decode(Run.self), row.isValid else {
+                runs = nil
+                return
+            }
+            valid.append(row)
+        }
+        runs = valid.sorted { $0.at > $1.at }
     }
 }
 

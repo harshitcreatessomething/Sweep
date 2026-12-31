@@ -50,3 +50,9 @@ Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or ne
 ## Recent rooms
 
 When the five-minute trail is visible, tap the blue history button beside **Rooms**. Each row shows the latest sampled position inside a distinct room outline. Tap to focus that room. Shared edges, overlapping rooms and missing positions are omitted. No movement is inferred between samples. The list follows the current map, expires on screen and stays in memory. It sends no extra requests and saves no coordinates.
+
+## Cleaning history
+
+On **My home**, open the layers menu and choose **Cleaning history**. The list works without room outlines. It shows up to 30 runs for the current floor, newest first, with the local date and time Sweep first saw each run. Runs during server sleep are missing. **Partial record** means Sweep missed part of the run.
+
+Reported minutes and area come from the last available Cube readings. Observed minutes include only intervals when Sweep saw the Cube cleaning. The room numbers are the original IDs reported for the job. Unknown values stay unknown. Signing out clears the native display. History comes from the existing encrypted floor data, with no extra robot requests or native file storage.
