@@ -15,10 +15,15 @@ One setup. After that the Cube talks to Sweep's own server on the internet and r
 ## What nobody has shown
 
 - That the Cube Pro S1 (`delg6a`, 6.2.7) takes a server name of our choice, or trusts a certificate for it. Newer firmware of another model (T10 Plus 1.7.5) is listed as pinning certificates.
-- How the Cube is set up: its own Wi-Fi, Bluetooth or a QR code. Which fields it needs. Whether it keeps its ID and password through a new setup, and whether the map survives.
+- Which fields the Cube needs in its setup message. Whether it keeps its ID and password through a new setup, and whether the map survives.
 - Whether other addresses besides `lb` are built in.
 
 If the Cube only accepts the vendor's certificate, this ends. No changed firmware, no bypass.
+
+## How a Cube is set up (manual of the plain yeedi Cube, not confirmed for the Pro S1)
+
+- Network setup mode: **SPOT and HOME together for 2 seconds**, until the tone. **The same buttons for 5 seconds restore the default settings.** Every instruction for the owner has to say this. [Manual](https://manuals.plus/yeedi/cube-robot-vacuum-and-mop-manual)
+- The phone needs Bluetooth and Wi-Fi, and the app scans the QR code on the robot. The app offers other ways if that fails. So the setup message may travel over Bluetooth. Safari on an iPhone cannot do that from a web page. The Sweep iPhone app or a computer could.
 
 ## Gates, in order
 
@@ -43,7 +48,9 @@ Gate 3 is not tried before the way back to the Yeedi app is written down and reh
 **Claude, branch `claude/sweep-cloud`**
 
 - The server on the internet: raw TLS for the Cube on 443 and 8883, one known Cube only, no open broker, one writer, Stop first, everything else refused. Built from `local-server.cjs`, `local-broker.cjs` and `local-link.cjs`.
-- Where it can run for free with raw TCP. Render's web service may not offer that.
+- First part is written: `cube-server.cjs`, tests in `cube-server-test.cjs`. An ordinary certificate for our own name, never one for a name of the vendor. The owner opens the door for ten minutes, the first Cube is written down with a keyed print of its password, and nobody else gets in. It reconnects after a restart. The page can share port 443 under its own name.
+- Open: Sweep's own sign-in without a Yeedi account, and keeping a renewed certificate up to date.
+- Where it runs: Render's web service forwards web requests only. Oracle Cloud and Google Cloud offer a small free server, and both ask for a payment card. The owner decides after gate 1.
 - The page keeps working as it is. Yeedi stays the fallback until gate 4 is passed.
 - Fixing the hotspot test (your findings in `WINDOWS-REVIEW-3e45ae4.md`), then gate 1 with the owner.
 

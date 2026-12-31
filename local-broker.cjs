@@ -84,16 +84,16 @@ function broker({allowed,say=()=>{},silent=10000}){
   const from=robot
   doubt=setTimeout(()=>{if(from===robot&&robot){say('silent');robot.close()}},silent);doubt.unref()
  }
- function robotSide(stream,cut){
+ function robotSide(stream,cut,from){
   let me=null
   const line=session(stream,{cut,
    alive(){if(robot===line)clearTimeout(doubt)},
    admit(p){
     const found=identity.exec(p.clientId||'')
-    // The robot's own password cannot be checked here, because only the vendor knows it.
-    // It is dropped at once: never stored, logged or passed on.
+    // On the PC the robot's own password cannot be checked, because only the vendor knows it.
+    // Only `allowed` sees it, during this call. It is never stored, logged or passed on here.
     const id=found&&{did:found[1],class:found[2],resource:found[3]}
-    if(!id||!allowed(id)){counts.refused++;say('stranger');return 2}
+    if(!id||!allowed(id,{username:p.username,password:p.password,from})){counts.refused++;say('stranger');return 2}
     // The first robot of this run is the only one.
     if(known&&['did','class','resource'].some(k=>known[k]!==id[k])){counts.refused++;say('stranger');return 5}
     me=known=id
