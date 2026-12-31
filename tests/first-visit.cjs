@@ -119,10 +119,11 @@ async function visit(t,{lines}={}){
   for(let i=0;i<4;i++)await turn()
  }
  // Wait for an answer. Time passes only while the Cube takes its own time.
- w.during=async promise=>{
+ w.during=async(promise,limit=Infinity)=>{
   let open=true
+  const began=w.time
   const done=promise.finally(()=>{open=false}).catch(()=>{})
-  while(open){for(let i=0;i<6;i++)await turn();if(open&&w.pending&&!w.held)await w.advance(250)}
+  while(open){for(let i=0;i<6;i++)await turn();if(open&&w.pending&&!w.held)await w.advance(250);if(w.time-began>=limit)return null}
   await done;return promise
  }
  w.read=()=>w.during(w.ask({op:'read'}))
@@ -228,7 +229,6 @@ const once=(name,how)=>async(w,run)=>{
  return r
 }
 const met=(name,how,run)=>w=>once(name,how)(w,run)
-const waitThenStop='Wait. If it still moves or stays silent, press Stop.'
 const idle='idle, charging, 64',busy='clean, not charging, 64'
 
 scene('start-works',START,'It leaves the dock and cleans.',{act:start,sent:['Start'],says:'Cleaning started.',after:busy,
@@ -277,12 +277,12 @@ scene('start-fault-stays',START,'It leaves the dock and gets stuck.',{act:w=>{
   const go=cloud.data.clean_V2
   cloud.data.clean_V2=d=>{go(d);if(d.act==='start'){w.cube.clean='error';cloud.data.getError={code:[105]}}return {}}
   return start(w)
- },sent:['Start'],says:'The Cube did not start. The Cube reported a fault — Cube stuck (105). Open Checks to review the fault.',after:'error, not charging, 64',
- means:'The Cube reports a fault that is still there.',next:'Press Stop, free the Cube, put it on the dock.'})
+ },sent:['Start'],says:'Start unconfirmed after 25 seconds. The Cube reported a fault — Cube stuck (105). Open Checks to review the fault.',after:'error, not charging, 64',
+ means:'It did leave the dock, but Sweep never saw it cleaning. The fault is still there.',next:'Press Stop, free the Cube, put it on the dock.'})
 scene('start-no-battery',START,'It does not report its battery.',{act:w=>{w.cube.battery=null;return start(w)},status:400,says:'Command cancelled. Check robot status.',after:null,
- means:'Without a battery reading Sweep treats the whole status as unknown. Stop still works.',next:'Press Refresh. If it stays like this, end the test and note it.'})
+ means:'Without a battery reading Sweep treats the whole status as unknown. Stop still works.',next:'Wait a minute for the next status. If it stays like this, end the test and note it.'})
 scene('start-no-dock',START,'It does not say whether it is on the dock.',{act:w=>{w.cube.dock=null;return start(w)},status:400,says:'Dock status unavailable. Refresh before starting.',after:'idle, unknown, 64',
- means:'Usually the button is grey already, with "Dock status unknown. Start and steering are unavailable."',next:'Put it on the dock again and refresh.'})
+ means:'Usually the button is grey already, with "Dock status unknown. Start and steering are unavailable."',next:'Put it on the dock again and wait a minute for the next status.'})
 scene('start-busy',START,'It is already doing something else, for example washing the mop.',{act:w=>{w.cube.clean='washing';return start(w)},status:400,says:'Robot status changed. Check the current job.',after:'washing, charging, 64',
  means:'Sweep starts only an idle Cube.',next:'Wait until the status line says that it is charging or idle.'})
 scene('start-twice',START,'Start is pressed again within 25 seconds.',{act:async w=>{ignores();await w.control('Start');await w.advance(5000);return w.press('Start')},sent:['Start'],status:400,
@@ -345,10 +345,186 @@ scene('room-other',ROOM,'It starts, but names another room.',{act:w=>{const go=c
  says:'Cleaning started. Different room order reported (room mismatch). Check the Cube now.',after:busy,means:'The room numbers of Sweep and the Cube do not fit.',next:'Press Stop. Write down which room it cleaned. Room cleaning stays off.'})
 scene('room-unnamed',ROOM,'It starts, but does not name a room.',{act:w=>{const go=cloud.data.clean_V2;cloud.data.clean_V2=d=>go(d.content?{...d,content:null}:d);return room(w)},sent:['Room 1'],
  says:'Cleaning started. The Cube has not confirmed the rooms. Check the Cube now.',after:busy,means:'It may be cleaning the whole home.',next:'Watch where it goes. Press Stop if it leaves the room.'})
-scene('room-refused',ROOM,'It refuses the room.',{act:met('clean_V2','code',room),sent:['Room 1'],status:400,says:again,after:idle,means:'The reviewed plan is used up. Nothing is sent again.',next:'Wait 25 seconds, compare the route again and try once more.'})
-scene('room-map-changed',ROOM,'Its room list changed after the review.',{act:async w=>{const plan=await w.route();w.cube.rooms[1][5]=555;return w.room(plan)},status:400,says:'Map changed. Compare rooms again.',after:idle,means:'Nothing was sent.',next:'Press Compare again and check the rooms.'})
+scene('room-refused',ROOM,'It refuses the room.',{act:met('clean_V2','code',room),sent:['Room 1'],status:400,says:again,after:idle,means:'The reviewed plan is used up. Nothing is sent again.',next:'Wait 25 seconds, press Compare routes again and try once more.'})
+scene('room-map-changed',ROOM,'Its room list changed after the review.',{act:async w=>{const plan=await w.route();w.cube.rooms[1][5]=555;return w.room(plan)},status:400,says:'Map changed. Compare rooms again.',after:idle,means:'Nothing was sent.',next:'Press Compare routes again and check the rooms.'})
 scene('room-other-floor',ROOM,'It is on another map than during the review.',{act:async w=>{const plan=await w.route();w.cube.mid='8';return w.room(plan)},status:400,says:'Map changed. Compare rooms again.',after:idle,means:'Nothing was sent.',next:'Check in the Yeedi app which map is in use.'})
 scene('room-battery',ROOM,'Its battery is at 19 percent.',{act:async w=>{const plan=await w.route();w.cube.battery=19;return w.room(plan)},status:400,says:'Room cleaning requires an idle docked Cube with at least 20% battery and no pending room or zone job.',after:'idle, charging, 19',means:'Nothing was sent.',next:'Let it charge.'})
+
+
+// ---- Settings on the Cube. The words as run() and set() in web-cube.js choose them.
+const SET='Settings on the Cube'
+const saved='Saved. Confirmed by your Cube',open='The Cube did not confirm the change. Read again before you try again.',elsewhere='This was changed somewhere else. Here is what the Cube reports now.'
+const later='No confirmation. Read the settings again before you try again.',quiet='No answer from your Cube. Check that it is online.'
+// What a panel says when the request itself fails, taken from the page.
+const caught=(from,e)=>vm.runInNewContext(/catch\(e\)\{[^\n]*?tell\((.+?),true\)/.exec(sources[from])[1],{e})
+const readSettings=w=>w.during(w.ask({op:'cube'}))
+function listed(r){
+ if(r.status!==200)return r.error
+ const missing=Object.values(r.values).filter(v=>v===null).length
+ return missing===9?words('cube','Your Cube did not report any of these settings.'):missing?words('cube','Your Cube does not report every setting. Only the ones it reported are shown.'):''
+}
+const kinds={
+ lock:{label:'Child lock',get:'getChildLock',set:'setChildLock',box:'ChildLock',value:true,was:false,q:{op:'cubeSet',key:'childLock'},key:'childLock',text:{on:'1'},from:{on:'0'},other:{on:1},seen:true},
+ volume:{label:'Voice volume',get:'getVolume',set:'setVolume',box:'Volume',value:5,was:4,q:{op:'cubeSet',key:'volume'},key:'volume',from:{volume:'4'},other:{volume:9},seen:9},
+ quiet:{label:'Do Not Disturb',get:'getBlock',set:'setBlock',box:'Block',value:{on:true,from:'22:00',to:'08:00'},was:{on:false,from:'22:00',to:'08:00'},q:{op:'cubeSet',key:'quiet'},key:'quiet',from:{enable:'0'},other:{end:'7:0'},seen:{on:false,from:'22:00',to:'07:00'}}
+}
+async function change(w,k){
+ const {pass}=await readSettings(w)
+ await k.before?.(w)
+ const r=await w.during(w.ask({...k.q,value:k.value,was:k.was,confirm:true,pass}))
+ r.says=r.status!==200?r.error:r.changed?words('cube',elsewhere):r.value===null||JSON.stringify(r.value)!==JSON.stringify(k.value)?words('cube',open):words('cube',saved)
+ return r
+}
+// Without a new reading there is no second attempt.
+const spent=k=>async w=>{
+ const count=w.wire.length,r=await w.ask({...k.q,value:k.value,was:k.was,confirm:true})
+ assert.deepEqual([r.status,r.error,w.wire.length],[400,'Read the settings again first. Nothing was sent.',count])
+}
+const now=(k,value)=>async w=>assert.deepEqual((await readSettings(w)).values[k.key],value)
+const texts=k=>{const get=cloud.data[k.get];cloud.data[k.get]=()=>Object.fromEntries(Object.entries(get()).map(([n,v])=>[n,String(v)]))}
+for(const [id,k] of Object.entries(kinds)){
+ const add=(name,does,rest)=>scene('set-'+id+'-'+name,SET,k.label+': '+does,rest)
+ add('saved','it saves it.',{act:w=>change(w,k),sent:[k.label],says:saved,after:idle,also:now(k,k.value),means:'Sweep read the value again after the change.',next:'Compare it in the Yeedi app, then set it back.'})
+ add('text','it reports values as text ("1" and not 1).',{act:w=>{texts(k);return change(w,k)},sent:[k.label],says:saved,also:now(k,k.value),means:'Sweep understands both forms.',next:'Compare it in the Yeedi app, then set it back.'})
+ add('unknown','it does not know this setting.',{act:async w=>{cloud.silent.add(k.get);const r=await readSettings(w);assert.equal(r.values[k.key],null);return {...r,says:listed(r)}},says:'Your Cube does not report every setting. Only the ones it reported are shown.',
+  also:async w=>assert.equal((await change(w,k)).error,'Your Cube does not report this setting. Nothing was sent.'),means:'The setting is not on the page. Nothing can be sent for it.',next:'Note it and use the Yeedi app for it.'})
+ add('unchanged','it accepts the change, but the value stays.',{act:w=>{cloud.data[k.set]=()=>({});return change(w,k)},sent:[k.label],says:open,also:now(k,k.was),means:'Accepted is not saved. The page shows the old value.',next:'Stop with settings here and note it.'})
+ add('refused','it refuses the change.',{act:w=>{cloud.codes[k.set]=500;return change(w,k)},sent:[k.label],status:400,says:later,also:async w=>{await spent(k)(w);await now(k,k.was)(w)},means:'Sweep does not know what the Cube holds and wants a new reading first.',next:'Press Read again. Note the setting.'})
+ add('lost','it saves it, but the answer is lost.',{act:w=>{const go=cloud.data[k.set];cloud.data[k.set]=d=>{go(d);cloud.down.add(k.set);return {}};return change(w,k)},sent:[k.label],status:400,says:later,also:async w=>{await spent(k)(w);await now(k,k.value)(w)},means:'The change may be there. The next reading shows it.',next:'Press Read again before anything else.'})
+ add('elsewhere','it was changed in the Yeedi app in the meantime.',{act:w=>change(w,{...k,before:w=>Object.assign(w.cube.kept[k.box],k.other)}),says:elsewhere,also:now(k,k.seen),means:'Nothing was sent. The page shows the new value.',next:'Close the Yeedi app, then set it again if you still want to.'})
+}
+scene('set-quiet-seconds',SET,'Do Not Disturb: it reports the times with seconds (22:00:00).',{act:w=>{
+ cloud.data.getBlock=()=>{const {enable,...b}=w.cube.kept.Block;return {enable,start:b.start+':00',end:b.end+':00'}}
+ return change(w,{...kinds.quiet,was:{on:false,from:null,to:null}})
+},sent:['Do Not Disturb'],says:open,also:now(kinds.quiet,{on:true,from:null,to:null}),means:'Sweep cannot read this form of time. The times on the page are then only a suggestion.',next:'Check the times in the Yeedi app and note their form.'})
+scene('set-none',SET,'It reports none of the settings.',{act:async w=>{for(const key of Object.keys(w.cube.kept))cloud.silent.add('get'+key);const r=await readSettings(w);return {...r,says:listed(r)}},says:'Your Cube did not report any of these settings.',means:'The Cube is online but knows none of these requests.',next:'Skip the settings today.'})
+
+const accepted='The Cube accepted it. The station should wash the mop.'
+const job=async w=>{const {pass}=await readSettings(w),r=await w.during(w.ask({op:'cubeDo',action:'Wash',confirm:true,pass}));return {...r,says:r.status===200?words('cube','The Cube accepted it. ')+words('cube','The station should wash the mop.'):r.error}}
+const unsure='No confirmation. Check the Cube before trying again.'
+scene('job-works',SET,'Wash the mop: it washes.',{act:job,sent:['Wash the mop'],says:accepted,means:'Accepted, not proven. Sweep does not check whether water runs.',next:'Listen to the station.'})
+scene('job-ignored',SET,'Wash the mop: it accepts it and does nothing.',{act:w=>{cloud.data.setWashMop=()=>({});return job(w)},sent:['Wash the mop'],says:accepted,means:'Sweep cannot see the difference. That is why it says "should".',next:'If the station stays silent for a minute, note it.'})
+scene('job-unknown',SET,'Wash the mop: it does not know this command, or gives no answer.',{act:w=>{cloud.silent.add('setWashMop');return job(w)},sent:['Wash the mop'],status:400,says:unsure,means:'It may still start.',next:'Listen for a minute. Then press Read again before the next step.'})
+scene('job-refused',SET,'Wash the mop: it refuses.',{act:w=>{cloud.codes.setWashMop=500;return job(w)},sent:['Wash the mop'],status:400,says:unsure,means:'The answer does not say why. A water tank may be empty, full or missing.',next:'Check both tanks. Then press Read again and try once more.'})
+scene('job-busy',SET,'Wash the mop: it is not idle on its dock.',{act:w=>{w.cube.dock=0;return job(w)},status:400,says:'The Cube has to be idle on its dock for this. Nothing was sent.',means:'Nothing was sent.',next:'Dock it first.'})
+
+const renew=async(w,before)=>{
+ const {pass,parts}=await readSettings(w),part=parts.find(p=>p.type==='brush')
+ await before?.()
+ const r=await w.during(w.ask({op:'cubeRenew',part:'brush',was:part?.left??50,confirm:true,pass}))
+ return {...r,says:r.status!==200?r.error:r.changed?elsewhere:r.done?saved:open}
+}
+const left=n=>async w=>assert.equal((await readSettings(w)).parts.find(p=>p.type==='brush').left,n)
+scene('part-saved',SET,'Part reset: the counter starts again.',{act:w=>renew(w),sent:['Reset part'],says:saved,also:left(100),means:'The Cube reports 100% again.',next:'Only do this after a new part. It cannot be undone.'})
+scene('part-text',SET,'Part reset: it reports the counter as text.',{act:w=>{const get=cloud.data.getLifeSpan;cloud.data.getLifeSpan=()=>get().map(p=>({...p,left:String(p.left),total:String(p.total)}));return renew(w)},sent:['Reset part'],says:saved,also:left(100),means:'Sweep understands both forms.',next:'Only do this after a new part. It cannot be undone.'})
+scene('part-unknown',SET,'Part reset: it does not report this part.',{act:w=>{w.cube.parts.shift();return renew(w)},status:400,says:'Your Cube does not report this part. Nothing was sent.',means:'Usually the part is not on the page at all.',next:'Use the Yeedi app for it.'})
+scene('part-unchanged',SET,'Part reset: it accepts it, but the counter stays.',{act:w=>{cloud.data.resetLifeSpan=()=>({});return renew(w)},sent:['Reset part'],says:open,also:left(50),means:'The counter was not reset.',next:'Reset it in the Yeedi app.'})
+scene('part-refused',SET,'Part reset: it refuses.',{act:w=>{cloud.codes.resetLifeSpan=500;return renew(w)},sent:['Reset part'],status:400,says:later,also:left(50),means:'The counter is most likely unchanged.',next:'Press Read again and look at the percentage.'})
+scene('part-lost',SET,'Part reset: the counter starts again, but the answer is lost.',{act:w=>{const go=cloud.data.resetLifeSpan;cloud.data.resetLifeSpan=d=>{go(d);cloud.down.add('resetLifeSpan');return {}};return renew(w)},sent:['Reset part'],status:400,says:later,also:left(100),means:'The reset may have worked.',next:'Press Read again and look at the percentage.'})
+scene('part-elsewhere',SET,'Part reset: it was reset in the Yeedi app in the meantime.',{act:w=>renew(w,()=>{w.cube.parts[0].left=1800}),says:elsewhere,also:left(100),means:'Nothing was sent.',next:'Nothing to do.'})
+
+// ---- Schedules. The words as send() in web-schedule.js chooses them.
+const PLAN='Schedules on the Cube'
+const changed='The Cube reports the change.',different='The Cube reports something different. Check the schedules below.',unknown='Change unconfirmed. The Cube may still start. Check the Cube before making another change.'
+const plans=async(w,q={do:'list'})=>{
+ const r=await w.during(w.ask({op:'cubeSchedule',...q}))
+ if(r.status!==200)return {...r,says:words('schedule',r.error)}
+ if(q.do==='list')return {...r,says:words('schedule',r.unsupported?'Sweep can’t show every schedule. Check the Yeedi app for the others.':r.items.length?'Repeat on':r.silent?'The Cube did not say whether it has schedules. Add the first one in the Yeedi app, then read again.':'The Cube reports no schedules.')}
+ return {...r,says:words('schedule',r.outcome==='stale'?'The schedule or map changed. Nothing was sent. Check the Cube again.':r.outcome==='confirmed'?changed:r.outcome==='different'?different:unknown)}
+}
+const addPlan={do:'add',time:'09:30',days:[1],rooms:['1'],confirm:true}
+const plan=async(w,q=addPlan,before)=>{const {version}=await plans(w);await before?.();return plans(w,{...q,version})}
+const erase={do:'delete',sid:'18000000000001',confirm:true}
+const answers=value=>{cloud.data.getSched_V2=()=>value}
+// A Cube without schedules answers with an empty object, as the real one did.
+const bare=w=>{w.cube.plans.length=0;cloud.data.getSched_V2=()=>w.cube.plans.length?copy(w.cube.plans):{}}
+const none='The Cube reports no schedules.'
+scene('plan-empty-object',PLAN,'It answers without a list ({}). The real Cube did this before.',{act:w=>{answers({});return plans(w)},says:none,also:(w,r)=>assert.equal(r.canAdd,true),means:'Sweep takes it as no schedules.',next:'Check that the Yeedi app shows none either.'})
+scene('plan-empty-list',PLAN,'It answers with an empty list.',{act:w=>{answers([]);return plans(w)},says:none,also:(w,r)=>assert.equal(r.canAdd,true),means:'No schedules.',next:'Go on.'})
+scene('plan-null',PLAN,'It answers without any data (null).',{act:w=>{answers(null);return plans(w)},says:'The Cube did not say whether it has schedules. Add the first one in the Yeedi app, then read again.',also:(w,r)=>assert.equal(r.canAdd,false),means:'Sweep offers no new schedule, because it could not check the result.',next:'Do what the page says, or skip schedules today.'})
+scene('plan-wrapped',PLAN,'It packs the list into something else, such as {schedules:[…]}.',{act:w=>{answers({schedules:w.cube.plans});return plans(w)},status:400,says:'Sweep can’t read the schedules on this Cube. Nothing was changed.',means:'This model uses another form. Sweep has to learn it first.',next:'Skip schedules today and note the words.'})
+scene('plan-strange-row',PLAN,'One schedule has an unknown form.',{act:w=>{w.cube.plans[0].repeat='daily';return plans(w)},says:'Sweep can’t show every schedule. Check the Yeedi app for the others.',also:(w,r)=>assert.equal(r.canAdd,false),means:'Sweep hides what it does not understand and does not add anything next to it.',next:'Use the Yeedi app for schedules.'})
+scene('plan-no-answer',PLAN,'It gives no answer to the question.',{act:w=>{cloud.silent.add('getSched_V2');return plans(w)},status:400,says:quiet,means:'Offline, or it does not know the question.',next:'If everything else works, skip schedules today.'})
+scene('plan-added',PLAN,'Add: it saves the schedule.',{act:w=>plan(w),sent:['Add schedule'],says:changed,also:(w,r)=>assert.deepEqual(r.items.map(i=>i.time),['08:25','09:30']),means:'Sweep found it in a new reading.',next:'Compare it in the Yeedi app. Stay beside the Cube at that time.'})
+scene('plan-first',PLAN,'Add: it saves its first schedule.',{act:w=>{bare(w);return plan(w)},sent:['Add schedule'],says:changed,means:'Sweep found it in a new reading.',next:'Compare it in the Yeedi app. Stay beside the Cube at that time.'})
+scene('plan-number-map',PLAN,'Add: it saves it and reports the map as a number and not as text.',{act:w=>{const get=cloud.data.getSched_V2;cloud.data.getSched_V2=()=>get().map(p=>({...p,mid:Number(p.mid)}));return plan(w)},sent:['Add schedule'],says:changed,means:'The same map in another form.',next:'Compare it in the Yeedi app. Stay beside the Cube at that time.'})
+scene('plan-dropped-field',PLAN,'Add: it saves it, but leaves out a technical field.',{act:w=>{const go=cloud.data.setSched_V2;cloud.data.setSched_V2=({trigger,...d})=>go(d);return plan(w)},sent:['Add schedule'],says:different,means:'Sweep confirms only what matches in full. The schedule can still be right, and the Cube will start.',next:'Compare time, days and rooms with the Yeedi app. Do not add it again.'})
+scene('plan-other-time',PLAN,'Add: it saves another time, for example in another time zone.',{act:w=>{const go=cloud.data.setSched_V2;cloud.data.setSched_V2=d=>go({...d,hour:14});return plan(w)},sent:['Add schedule'],says:different,also:(w,r)=>assert.equal(r.items[1].time,'14:30'),means:'The list shows the time that the Cube holds.',next:'Delete it and use the Yeedi app for schedules.'})
+scene('plan-other-id',PLAN,'Add: it saves it under another number.',{act:w=>{const go=cloud.data.setSched_V2;cloud.data.setSched_V2=d=>go({...d,sid:'19000000000009'});return plan(w)},sent:['Add schedule'],says:different,also:(w,r)=>assert.equal(r.items.length,2),means:'The schedule is there and the Cube will start. Sweep does not recognise it as its own.',next:'Look at the list below the words. Do not add it again.'})
+scene('plan-refused',PLAN,'Add: it refuses.',{act:w=>{cloud.codes.setSched_V2=500;return plan(w)},sent:['Add schedule'],says:different,also:(w,r)=>assert.equal(r.items.length,1),means:'The new schedule is not in the list.',next:'Note it and use the Yeedi app.'})
+scene('plan-missing',PLAN,'Add: it accepts it, but does not list it.',{act:w=>{cloud.data.setSched_V2=()=>({});return plan(w)},sent:['Add schedule'],says:different,also:(w,r)=>assert.equal(r.items.length,1),means:'Accepted is not saved.',next:'Press Check Cube once. Then look in the Yeedi app.'})
+scene('plan-first-refused',PLAN,'Add: it refuses its first schedule and still answers without a list.',{act:w=>{bare(w);cloud.codes.setSched_V2=500;return plan(w)},sent:['Add schedule'],says:unknown,means:'Without a list nobody can tell.',next:'Press Check Cube and look in the Yeedi app.'})
+scene('plan-lost',PLAN,'Add: it saves it, but the answer is lost.',{act:w=>{const go=cloud.data.setSched_V2;cloud.data.setSched_V2=d=>{go(d);cloud.down.add('setSched_V2');return {}};return plan(w)},sent:['Add schedule'],says:changed,means:'The new reading shows it, so the lost answer does not matter.',next:'Compare it in the Yeedi app. Stay beside the Cube at that time.'})
+scene('plan-blind',PLAN,'Add: afterwards it does not answer.',{act:w=>{cloud.data.setSched_V2=()=>{cloud.silent.add('getSched_V2');return {}};return plan(w)},sent:['Add schedule'],says:unknown,means:'The schedule may exist.',next:'Press Check Cube. Do not add it again before that.'})
+scene('plan-elsewhere',PLAN,'It was changed in the Yeedi app in the meantime.',{act:w=>plan(w,addPlan,()=>{w.cube.plans[0].minute=45}),says:'The schedule or map changed. Nothing was sent. Check the Cube again.',means:'Nothing was sent.',next:'Press Check Cube and start over.'})
+scene('plan-deleted',PLAN,'Delete: it removes it, others remain.',{act:w=>{w.cube.plans.push({...copy(w.cube.plans[0]),sid:'18000000000002',hour:10});return plan(w,erase)},sent:['Delete schedule'],says:changed,means:'It is gone from the new reading.',next:'Check in the Yeedi app too.'})
+scene('plan-deleted-last',PLAN,'Delete: it removes the last one and then answers without a list.',{act:w=>{const at=w.cube.plans;cloud.data.getSched_V2=()=>at.length?copy(at):{};return plan(w,erase)},sent:['Delete schedule'],says:unknown,
+ also:async w=>assert.equal((await plans(w)).says,none),means:'This is likely on this Cube. The next reading says "The Cube reports no schedules."',next:'Press Check Cube. Then check in the Yeedi app that it is gone.'})
+scene('plan-delete-refused',PLAN,'Delete: it refuses, or accepts it and keeps it.',{act:w=>{cloud.codes.setSched_V2=500;return plan(w,erase)},sent:['Delete schedule'],says:different,also:(w,r)=>assert.equal(r.items.length,1),means:'The schedule is still there and will start the Cube.',next:'Delete it in the Yeedi app now.'})
+
+// ---- Zones. The words as load() and send() in web-zone-edit.js choose them.
+const ZONE='No-go and no-mop zones'
+const zones=async w=>{const r=await w.during(w.ask({op:'cubeZones'}));return {...r,says:r.status!==200?r.error:words('zone',!r.go||!r.mop?'Some zones could not be read. Only the kinds that were read can be changed.':r.go.length+r.mop.length?'Choose a zone to move or delete it, or add one.':'Your Cube reports no zones on this map.')}}
+const mop={act:'add',kind:'mop',corners:[2000,1500,2600,2100]},gone={act:'remove',kind:'mop',id:'5'}
+const zone=async(w,q=mop,before)=>{
+ const seen=await zones(w)
+ await before?.()
+ const r=await w.during(w.ask({op:'cubeZone',view:seen.view,was:seen[q.kind],confirm:true,...q}),35000)
+ if(!r)return {status:0,says:caught('zone',{name:'TimeoutError'})}
+ return {...r,says:r.status!==200?r.error:words('zone',{saved:q.act==='remove'?'Deleted. Confirmed by your Cube':saved,changed:elsewhere,both:'The new zone is on the Cube, but the old one is still there too. Choose the old one to delete it.',
+  near:'The Cube saved this zone closer to the dock than planned. Delete it, or make sure that the Cube can still leave its dock.',unsure:open}[r.result])}
+}
+const some='Some zones could not be read. Only the kinds that were read can be changed.'
+scene('zone-list',ZONE,'It lists its zones.',{act:zones,says:'Choose a zone to move or delete it, or add one.',means:'Sweep understands the form.',next:'Compare every zone with the Yeedi app before you change one.'})
+scene('zone-list-silent',ZONE,'It does not answer the question for zones.',{act:w=>{const get=cloud.data.getMapSet_V2;cloud.data.getMapSet_V2=d=>d.type==='ar'?get(d):{};return zones(w)},says:some,also:(w,r)=>assert.deepEqual([r.go,r.mop],[null,null]),means:'None could be read, so the page offers nothing to change.',next:'Edit zones only in the Yeedi app.'})
+scene('zone-other-form',ZONE,'It writes the points in another form ("3000,2000;4000,3000").',{act:w=>{w.cube.zones.vw=[['1','3000,2000;4000,3000']];return zones(w)},says:some,
+ also:async w=>{const r=await zone(w,{act:'remove',kind:'go',id:'1',was:[]});assert.equal(r.error,'Zones could not be read. Nothing was sent.')},means:'Sweep does not guess. It changes no zone of this kind.',next:'Edit these zones only in the Yeedi app. No spot or area cleaning today.'})
+scene('zone-added',ZONE,'Add: it saves the zone.',{act:w=>zone(w),sent:['Add zone'],says:saved,means:'Sweep found it in a new reading.',next:'Compare it in the Yeedi app.'})
+scene('zone-rounded',ZONE,'Add: it moves the corners by 3 cm.',{act:w=>{w.cube.round=30;return zone(w)},sent:['Add zone'],says:saved,also:(w,r)=>assert.deepEqual(r.list.at(-1).points[0],[2030,1530]),means:'Up to 5 cm count as the same zone. The map shows what the Cube holds.',next:'Go on.'})
+scene('zone-moved-far',ZONE,'Add: it saves the zone 40 cm away.',{act:w=>{w.cube.round=400;return zone(w)},sent:['Add zone'],says:open,also:(w,r)=>assert.equal(r.list.length,2),means:'There is a new zone, but not where you drew it.',next:'Delete it. Edit zones only in the Yeedi app.'})
+scene('zone-near',ZONE,'Add a no-go zone just outside 50 cm: it rounds it closer to the dock.',{act:w=>{w.cube.round=-30;return zone(w,{act:'add',kind:'go',corners:[1010,300,1700,900]})},sent:['Add zone'],says:'The Cube saved this zone closer to the dock than planned. Delete it, or make sure that the Cube can still leave its dock.',means:'The zone is there.',next:'Delete it and draw it further away.'})
+scene('zone-missing',ZONE,'Add: it accepts it, but does not list it.',{act:w=>{cloud.data.setMapSubSet=()=>({});return zone(w)},sent:['Add zone'],says:open,also:(w,r)=>assert.equal(r.list.length,1),means:'This can happen. This Cube never answered the older command.',next:'Press Read again once. Then edit zones only in the Yeedi app.'})
+scene('zone-refused',ZONE,'Add: it refuses or gives no answer.',{act:w=>{cloud.codes.setMapSubSet=500;return zone(w)},sent:['Add zone'],says:open,means:'The zone is not in the new reading.',next:'Press Read again once. Then edit zones only in the Yeedi app.'})
+scene('zone-lost',ZONE,'Add: it saves it, but the answer is lost.',{act:w=>{const go=cloud.data.setMapSubSet;cloud.data.setMapSubSet=d=>{go(d);cloud.down.add('setMapSubSet');return {}};return zone(w)},sent:['Add zone'],says:saved,means:'The new reading shows it.',next:'Compare it in the Yeedi app.'})
+scene('zone-deleted',ZONE,'Delete: it removes the zone.',{act:w=>zone(w,gone),sent:['Delete zone'],says:'Deleted. Confirmed by your Cube',means:'It is gone from the new reading.',next:'Check that all other zones are unchanged.'})
+scene('zone-delete-refused',ZONE,'Delete: it refuses.',{act:w=>{cloud.codes.setMapSubSet=500;return zone(w,gone)},sent:['Delete zone'],says:open,also:(w,r)=>assert.equal(r.list.length,1),means:'The zone is still there.',next:'Delete it in the Yeedi app.'})
+scene('zone-move-half',ZONE,'Move: it adds the new zone but keeps the old one.',{act:w=>{const go=cloud.data.setMapSubSet;cloud.data.setMapSubSet=d=>d.act==='add'?go(d):{};return zone(w,{act:'move',kind:'mop',id:'5',corners:[3000,300,4500,1300]})},sent:['Add zone','Delete zone'],says:'The new zone is on the Cube, but the old one is still there too. Choose the old one to delete it.',means:'A move is two commands. The second had no effect.',next:'Delete the old one in the Yeedi app.'})
+scene('zone-elsewhere',ZONE,'A zone was changed in the Yeedi app in the meantime.',{act:w=>zone(w,mop,()=>{w.cube.zones.mw[0]=['5',...rect(3000,200,4500,1000)]}),says:elsewhere,means:'Nothing was sent.',next:'Close the Yeedi app and draw it again.'})
+scene('zone-other-map',ZONE,'It switched to another map in the meantime.',{act:w=>zone(w,mop,()=>{w.cube.mid='8'}),status:400,says:'The map changed. Read the zones again. Nothing was sent.',means:'Nothing was sent.',next:'Check in the Yeedi app which map is in use.'})
+scene('zone-no-dock',ZONE,'Add a no-go zone: it does not say where its dock is.',{act:w=>{w.cube.spot={invalid:1,x:0,y:0};return zone(w,{...mop,kind:'go'})},status:400,says:'The position of the dock could not be read. Read the zones again. Nothing was sent.',means:'Sweep cannot tell whether the zone would trap the Cube. No-mop areas still work.',next:'Put it on the dock, wait a minute, press Read again.'})
+scene('zone-close',ZONE,'Add a no-go zone right next to the dock.',{act:w=>zone(w,{act:'add',kind:'go',corners:[900,300,1700,900]}),status:400,says:'This is too close to the dock or the Cube and could trap it. Keep at least 50 cm away. Nothing was sent.',means:'Nothing was sent.',next:'Draw it further away.'})
+scene('zone-no-outline',ZONE,'It has not sent an outline of the rooms yet.',{options:{lines:[]},act:w=>zone(w),status:400,says:'Wait for a confirmed room outline.',means:'Nothing was sent.',next:'Wait until the map shows the rooms. Then read the zones again.'})
+
+// ---- Connection
+const NET='Connection'
+const offline={ret:'fail',errno:500,error:'wait for response timed out'},expired={ret:'fail',errno:3,error:'auth error'}
+const power='Use the power button if it drives.'
+scene('net-start',NET,'It is offline. Start is pressed.',{act:w=>{w.answer=offline;return start(w)},status:400,says:'Command cancelled. Check robot status.',after:null,stop:400,means:'Nothing was sent. The status line says "Cube unavailable".',next:'Check the Wi-Fi of the Cube.'})
+scene('net-stop',NET,'It goes offline while it cleans. Stop is pressed.',{act:w=>{w.cleaning();w.answer=offline;return w.press('Stop')},sent:['Stop'],status:400,says:again,after:null,stop:400,means:'The stop left Sweep but did not reach the Cube.',next:power+' The test ends here.'})
+scene('net-settings',NET,'It is offline. The settings are opened.',{act:async w=>{w.answer=offline;const r=await readSettings(w);return {...r,says:listed(r)}},status:400,says:quiet,stop:400,means:'Nothing could be read.',next:'Check the Wi-Fi of the Cube.'})
+scene('net-change',NET,'It goes offline before a setting is changed.',{act:w=>change(w,{...kinds.volume,before:w=>{w.answer=offline}}),status:400,says:quiet,stop:400,means:'Nothing was sent.',next:'Check the Wi-Fi, then press Read again.'})
+scene('net-part',NET,'It goes offline before a part is reset.',{act:w=>renew(w,()=>{w.answer=offline}),status:400,says:quiet,stop:400,means:'Nothing was sent.',next:'Check the Wi-Fi, then press Read again.'})
+scene('net-plans',NET,'It is offline. The schedules are opened.',{act:w=>{w.answer=offline;return plans(w)},status:400,says:quiet,stop:400,means:'Nothing could be read.',next:'Check the Wi-Fi of the Cube.'})
+scene('net-zones',NET,'It is offline. The zones are opened.',{act:w=>{w.answer=offline;return zones(w)},status:400,says:'Yeedi did not return one active map ID. Try again while docked. Your saved map is unchanged.',stop:400,means:'Without an answer Sweep does not know which map is in use.',next:'Check the Wi-Fi of the Cube.'})
+scene('login-start',NET,'The Yeedi sign-in expires while a start is sent.',{act:w=>{return w.meanwhile('clean_V2',()=>w.control('Start'),async()=>{w.answer=expired}).then(async r=>({status:r.status,says:await w.follow(r,'Start')}))},sent:['Start'],status:400,says:again,after:null,stop:400,
+ means:'Sweep does not say that the sign-in is the reason. Stop does not work either.',next:power+' Sign out of Sweep, sign in again and check the status.'})
+scene('login-setting',NET,'The Yeedi sign-in expires while a setting is changed.',{act:w=>w.meanwhile('setVolume',()=>change(w,kinds.volume),async()=>{w.answer=expired}),sent:['Voice volume'],status:400,says:later,stop:400,means:'The change most likely did not arrive.',next:'Sign out, sign in again, then read the settings.'})
+scene('login-sweep',NET,'The sign-in to Sweep itself has ended. Stop is pressed.',{act:async w=>{w.cleaning();w.time+=605000000;const r=await w.control('Stop');return {...r,says:words('live','Stop was not sent. Use the button on the Cube. ').trim()}},status:401,says:'Stop was not sent. Use the button on the Cube.',stop:401,means:'The sign-in form covers the controls. Nothing left Sweep.',next:'Use the power button, then sign in again.'})
+scene('phone-stop',NET,'The phone itself loses its connection. Stop is pressed.',{act:async()=>({status:0,says:words('live','Connection lost. Check the Cube now.')}),status:0,says:'Connection lost. Check the Cube now.',means:'Nobody knows whether the stop left the phone.',next:power})
+scene('phone-setting',NET,'The phone loses its connection while a setting is changed.',{act:async w=>{const r=await change(w,kinds.volume);assert.equal(r.status,200);return {status:0,says:caught('cube',{name:'TypeError',message:'Failed to fetch'})}},sent:['Voice volume'],status:0,says:later,means:'The Cube may have saved it.',next:'Get the phone online and press Read again.'})
+scene('phone-zone',NET,'The phone loses its connection while a zone is changed.',{act:async w=>{const r=await zone(w);assert.equal(r.status,200);return {status:0,says:caught('zone',{name:'TypeError'})}},sent:['Add zone'],status:0,says:'Connection lost. Read the zones again before you try again.',means:'The Cube may have saved it.',next:'Get the phone online and press Read again.'})
+const slow=(...names)=>{for(const name of names)cloud.slow[name]=6000}
+const status=['getBattery','getCleanInfo_V2','getChargeState']
+scene('slow-start',NET,'Every status answer takes 6 seconds. Start is pressed.',{act:async w=>{const {ticket}=await w.fresh();slow(...status);return w.press('Start',{ticket})},status:400,says:'Command cancelled. Check robot status.',means:'Nothing was sent. Sweep starts only if the status check takes at most 4 seconds.',next:'Go closer to the router or wait. Starting is not possible until answers are faster.'})
+scene('slow-start-answer',NET,'Only the answer to the start takes 6 seconds.',{act:w=>{slow('clean_V2');return start(w)},sent:['Start'],says:'Cleaning started.',after:busy,means:'The page says "Sending…" until then.',next:'Wait. Do not press again. Stop works during this time.'})
+scene('slow-stop',NET,'Every answer takes 6 seconds. Stop is pressed.',{act:w=>{slow('clean_V2',...status);return stop(w)},sent:['Stop'],says:'Idle · 64% battery',means:'Stop goes out at once. Only its confirmation is late.',next:'Look at the Cube, not at the page.'})
+scene('slow-setting',NET,'Every answer takes 6 seconds. A setting is changed.',{act:w=>{slow('getVolume','setVolume');return change(w,kinds.volume)},sent:['Voice volume'],says:saved,means:'The change takes about 20 seconds.',next:'Wait. Do not reload the page.'})
+scene('slow-zone',NET,'Every answer takes 6 seconds. A zone is added.',{act:w=>{slow('getMapInfo_V2','getMapSet_V2','setMapSubSet',...status);return zone(w)},sent:['Add zone'],status:0,says:'Connection lost. Read the zones again before you try again.',means:'The page gives up after 35 seconds. The zone may still arrive.',next:'Press Read again before you draw it a second time.'})
+scene('stop-in-setting',STOP,'Stop is pressed while a setting is being changed.',{act:async w=>{
+  const {pass}=await readSettings(w)
+  const r=await w.meanwhile('getVolume',()=>w.ask({...kinds.volume.q,value:5,was:4,confirm:true,pass}),async()=>assert.equal((await w.ask({op:'control',action:'Stop'})).status,200))
+  return {...r,says:r.error}
+ },sent:['Stop'],status:400,says:'Cancelled. Nothing was sent.',means:'Stop goes first. The setting was dropped.',next:'Read the settings again and repeat the change if you still want it.'})
 
 // ---- The document
 const intro=`# What the Cube may do, and what Sweep then says
@@ -361,7 +537,7 @@ Everything here was run against a simulated Cube only. The real Cube can answer 
 - If the Cube drives and Stop does not work, use its power button.
 - This page is written by \`tests/first-visit.cjs\`. Change the rows there.
 `
-const order=[START,STOP,MOVE,ROOM]
+const order=[START,STOP,MOVE,ROOM,SET,PLAN,ZONE,NET]
 test('the document holds exactly these rows',()=>{
  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length)
  const cell=text=>text.replaceAll('|','\\|'),text=intro+order.map(area=>'\n## '+area+'\n\n| The Cube does | Sweep says | Sent | What it means | Do next |\n|---|---|---|---|---|\n'+
