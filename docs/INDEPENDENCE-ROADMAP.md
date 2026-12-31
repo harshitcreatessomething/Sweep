@@ -17,6 +17,10 @@ Sweep replaces the app for daily use. It does not replace the cloud: **every liv
 
 **Unverified for this Cube.** Two newer Bumper repositories list the black Cube in their catalogs. The MQTT attribute format matches. A working local connection and raw sensor access remain unconfirmed. See the [Sweep Local lab](SWEEP-LOCAL.md) for pinned source versions, an offline Windows test and the separate passive receiver.
 
+The only documented route is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. The official app loses its normal connection while redirected. No report of any Yeedi model working with it was found in its compatibility table.
+
+It should stay a separate, reversible experiment on a spare network, and only if the owner asks for it.
+
 ## Steps
 
 1. **Done in code, waiting for a supervised cleaning:** learned floor from positions.

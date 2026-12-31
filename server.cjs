@@ -29,6 +29,10 @@ async function transport(bot,name,data,signal){
 async function request(bot,name,data={},signal){
  return reply(await exchange(bot,name,data,signal))
 }
+// Only a version label may leave the controller. Never forward OTA payloads or URLs.
+function versionLabel(value){
+ return typeof value==='string'&&/^v?\d{1,4}(?:[.]\d{1,5}){1,4}$/.test(value)?value:null
+}
 function reply(msg){
  const body=msg.resp?.body
  // The cloud says "ok" with no response when the robot does not know a request.
@@ -168,14 +172,20 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
  const status=async()=>{
-  const [b,c,d]=await Promise.allSettled(['getBattery','getCleanInfo_V2','getChargeState'].map(n=>request(bot,n)))
+  let installed
+  const [b,c,d]=await Promise.allSettled(['getBattery','getCleanInfo_V2','getChargeState'].map(async n=>{
+   const msg=await exchange(bot,n)
+   const data=reply(msg)
+   if(n==='getBattery')installed=versionLabel(msg.resp?.header?.fwVer)
+   return data
+  }))
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
   lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
   book?.state(lastState);coverage?.state(lastState)
   if(driving(lastState))follow()
-  return {battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
+  return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()
@@ -310,7 +320,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }
   if(q.op==='mapFeed'&&readOnly&&bot)return feed?.snapshot(q.since)??{status:'Receiver off',revision:0}
   if(['select','login','logout','verify'].includes(q.op))disconnect()
-  if(readOnly&&!['restore','login','logout','verify','select','read','rooms','mapProbe','sensors','settings','position','audit','optimize','replay','job','floor','savedFloor','study'].includes(q.op))fail('Read-only session. Robot commands are disabled.')
+  if(readOnly&&!['restore','login','logout','verify','select','read','rooms','mapProbe','sensors','firmware','settings','position','audit','optimize','replay','job','floor','savedFloor','study'].includes(q.op))fail('Read-only session. Robot commands are disabled.')
   if(interrupt(q)){
    if(!bot)fail('Select your robot first.')
    epoch++
@@ -425,6 +435,13 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    stillCurrent()
    await send('clean_V2',{act:'start',content:{type:'spotArea',value:q.ids.join(',')}})
    return {ack:true}
+  }else if(q.op==='firmware'){
+   if(!bot||!verified)fail('Select your robot and verify battery first.')
+   const msg=await exchange(bot,'getOta',{},AbortSignal.timeout(7000))
+   const data=reply(msg)
+   return {installed:versionLabel(msg.resp?.header?.fwVer),reported:versionLabel(data.ver),
+    automatic:data.supportAuto===true||data.supportAuto===1?
+     ([true,1].includes(data.autoSwitch)?true:[false,0].includes(data.autoSwitch)?false:null):null}
   }else if(q.op==='sensors'){
    if(!bot||!verified)fail('Select your robot and verify battery first.')
    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')

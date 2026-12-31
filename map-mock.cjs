@@ -13,6 +13,7 @@ EcovacsAPI.prototype.devices=async()=>[{class:'delg6a',did:'fake',resource:'r',n
 // silent: commands that the robot ignores. The cloud still says ok, with no response.
 const cloud={data:{},down:new Set(),silent:new Set(),slow:{},sent:[]}
 cloud.reset=()=>{
+ cloud.headers={}
  cloud.data={getBattery:{value:64},getCleanInfo_V2:{state:'idle'},getChargeState:{isCharging:1}}
  cloud.down.clear();cloud.silent.clear();cloud.slow={};cloud.sent.length=0
 }
@@ -29,7 +30,7 @@ global.fetch=async(url,options)=>{
  if(cloud.slow[name])await new Promise(resolve=>setTimeout(resolve,cloud.slow[name]))
  if(cloud.silent.has(name))return {ok:true,json:async()=>({ret:'ok',resp:null})}
  const value=cloud.data[name],data=typeof value==='function'?value(packet.payload.body.data):value??{}
- return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{body:{code:0,data}}})}
+ return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{header:cloud.headers[name],body:{code:0,data}}})}
 }
 
 // Room rows use the wire order: id, name, type, links, index, x, y.

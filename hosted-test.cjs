@@ -38,7 +38,22 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  }
  cloud.data.getMapInfo_V2={mid:'1',using:1}
  cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ await A({op:'firmware'},401)
+ cloud.headers.getBattery={fwVer:'3.1.4',serial:'private'}
  await login(A,'one@example.com')
+ assert.equal((await A(read)).state.installed,'3.1.4')
+ cloud.data.getOta={ver:'4.5.6',supportAuto:1,autoSwitch:0,url:'https://private.invalid'}
+ cloud.headers.getOta={fwVer:'3.1.4',serial:'private'}
+ const beforeFirmware=cloud.sent.length
+ assert.deepEqual(await A({op:'firmware',action:'Start',name:'setOta'}),{installed:'3.1.4',reported:'4.5.6',automatic:false})
+ assert.deepEqual(cloud.sent.slice(beforeFirmware).filter(n=>/ota/i.test(n)),['getOta'])
+ cloud.data.getOta={ver:'https://private.invalid',autoSwitch:1}
+ cloud.headers.getOta={fwVer:'<script>'}
+ assert.deepEqual(await A({op:'firmware'}),{installed:null,reported:null,automatic:null})
+ cloud.silent.add('getOta')
+ await A({op:'firmware'},503)
+ cloud.silent.delete('getOta')
+ cloud.headers={}
  const current=(await A(read)).coverage
  assert.equal(current.rooms.length,2)
  assert.equal((await A({op:'route',ids:['1'],base:'0',revision:current.revision})).after,2)
@@ -81,4 +96,52 @@ test('hosted UI includes sign-in and editor without desktop pairing',()=>{
  assert.match(html,/paint\(\);view\(activeView\)/)
  const demo=require('./studio.cjs').page(true)
  assert.doesNotMatch(demo,/fetch\(|password|Sign in to Yeedi/)
+})
+
+test('map taps plan routes only on Route and disarm Drive before editing',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('pickRoom=function(room)'),html.indexOf('new MutationObserver(highlightRoute)'))
+ const events=[],result={}
+ const $=id=>id==='targets'?{children:[{click:()=>events.push('pick')}]}:result
+ const pick=(activeView,previous=false)=>new Function('activeView','floor','cover','$','edit','disarm',
+  'let pickRoom;'+source+';return pickRoom')(activeView,{previous},{rooms:[{id:'0'}]},$,()=>events.push('edit'),()=>events.push('disarm'))
+ pick(1)({room:'0'})
+ pick(1,true)({room:'0'})
+ pick(1)({room:'99'})
+ assert.deepEqual(events,['pick'])
+ assert.match(result.textContent,/no confirmed connection/)
+ pick(4)({room:'0'})
+ pick(0)({room:'0'})
+ assert.deepEqual(events,['pick','disarm','edit','edit'])
+})
+
+test('position is scoped to the selected floor and does not require a changed map revision',async t=>{
+ const origin='https://test.example',dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-track-'))
+ const server=create({origin,dir,key:Buffer.alloc(32,2),listen(session,active,options){
+  options.onDrawing({mid:'7',at:500,lines:[{room:null,closed:false,points:[[10,20],[10,90]]}]})
+  return {snapshot:()=>({status:'mock'}),close(){}}
+ }})
+ await new Promise(done=>server.listen(0,'127.0.0.1',done))
+ t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
+ cloud.reset()
+ cloud.data.getMapInfo_V2={mid:'7',using:1}
+ cloud.data.getPos_V2={mid:'7',deebotPos:[{x:12,y:30,invalid:0,serial:'removed'}]}
+ let cookie='',binding
+ const post=q=>new Promise((resolve,reject)=>{
+  const req=require('http').request({hostname:'127.0.0.1',port:server.address().port,path:'/floor',method:'POST',
+   headers:{'x-forwarded-proto':'https',origin,cookie,host:'test.example','content-type':'application/json'}},r=>{
+   cookie=r.headers['set-cookie']?.[0].split(';')[0]||cookie
+   let data='';r.on('data',b=>data+=b);r.on('end',()=>resolve(JSON.parse(data)))
+  })
+  req.on('error',reject);req.end(JSON.stringify({...q,binding}))
+ })
+ binding=(await post({op:'login',country:'ca',email:'scope@example.com',password:'fake'})).binding
+ await post({op:'select',index:0})
+ const first=await post({op:'read'})
+ assert.deepEqual(first.floor.walls[0].points,[[10,20],[10,90]])
+ const next=await post({op:'read',revision:first.floor.revision,since:first.coverage.revision})
+ assert.equal(next.same,true)
+ assert.deepEqual(next.location,{x:12,y:30,age:next.location.age})
+ assert.ok(next.location.age>=0)
+ assert.deepEqual(cloud.writes(),[])
 })
