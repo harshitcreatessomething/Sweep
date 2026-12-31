@@ -102,6 +102,22 @@ header{background:#f0f4fb;border:none}
 #remote{display:contents}
 #deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:10px 0 7px;padding-block:7px;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;background:white}
 html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden])){scroll-padding-top:calc(80px + env(safe-area-inset-top,0px))}
+#householdRole{font-size:13px;font-weight:600;color:#1740ac;overflow-wrap:anywhere}
+#household{border-bottom:1px solid #dbe3f0;margin-bottom:16px;overflow-wrap:anywhere}
+#household summary{font-weight:650;cursor:pointer;padding:13px 0}
+#household select{width:100%;min-height:46px;font:inherit;font-size:16px;font-weight:450;background:white;color:inherit;border:1px solid #ccc;border-radius:13px;padding:8px;margin-top:6px}
+#household ul{padding:0;margin:0;list-style:none}
+#household li{font-size:14px;border-top:1px solid #dbe3f0;padding:12px 0}
+#household small{display:block;font-size:14px;margin-top:4px}
+#household .actions{margin:5px 0 0}
+#household button{min-height:44px}
+#household .remove{color:#a62a27}
+#household button.primary{width:100%;margin-top:14px}
+#household :focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#deck:has(#go[hidden]){grid-template-columns:1fr}
+#deck:has(#go[hidden]) button{flex-direction:row;font-size:17px;gap:8px}
+#list .room:disabled{opacity:1}
+#plan polygon[aria-disabled=true]{cursor:default}
 #deck button{background:#f0f4fb;border-radius:17px;min-height:59px;letter-spacing:-.15px}
 #deck #go{background:#2455db;border-radius:18px}
 #deck #go svg{width:18px}
@@ -403,7 +419,7 @@ addEventListener('storage',e=>{
 const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
 document.querySelector('header').append(out)
 const summary=document.createElement('section');summary.id='summary'
-summary.innerHTML='<div id="device"><span id="portrait"></span><div><strong>Yeedi Cube</strong><b id="status">Checking Cube…</b></div><span id="charge" hidden><i></i><span></span></span></div><p id="connection"></p><small id="backupStatus"></small>'
+summary.innerHTML='<div id="device"><span id="portrait"></span><div><strong>Yeedi Cube</strong><b id="status">Checking Cube…</b><small id="householdRole" hidden></small></div><span id="charge" hidden><i></i><span></span></span></div><p id="connection"></p><small id="backupStatus"></small>'
 const portrait=account.querySelector('.cubeArt').cloneNode(true)
 portrait.querySelector('linearGradient').id='deviceShell'
 portrait.querySelector('[fill="url(#shell)"]').setAttribute('fill','url(#deviceShell)')
@@ -468,6 +484,16 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <details id="cleaningHistory" hidden><summary>Cleaning history</summary>
 <small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw. Runs with a Replay button keep the reported positions, for up to 6 of the latest runs.</small>
 <p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
+<details id="household" hidden><summary>Household access</summary>
+<p>Invite up to 10 people. They sign in with their own Yeedi account and see only Cubes they already have access to. Everyone can use Stop when controls are enabled.</p>
+<form id="inviteForm" hidden autocomplete="off">
+<label>Yeedi email<input id="inviteEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="254"></label>
+<label>Access<select id="inviteRole"><option value="viewer">View only</option><option value="controller">Can control</option></select></label>
+<label>Access ends in<select id="inviteHours"><option value="1">1 hour</option><option value="24">1 day</option><option value="168">7 days</option></select></label>
+<small>Access starts now. Let them know they can sign in. Sweep won’t send an email.</small>
+<button class="primary" type="submit">Invite</button></form>
+<p id="familyNote" role="status"></p><ul id="familyList" aria-label="Household members"></ul>
+</details>
 <div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
@@ -480,7 +506,98 @@ const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0
 const avoided=new Set()
 let comparison=0,activeView=0
+// A host predating family roles sends no role. Preserve its existing editor
+// while letting only the host decide which controls are available.
+let accessRole=''
+const ownsMap=()=>!accessRole||accessRole==='owner'
+const family=$('household'),inviteForm=$('inviteForm'),familyList=$('familyList'),familyNote=$('familyNote')
+let familyEpoch=0,familyFloor,familyBusy=false
+function clearFamily(hide=false){
+ familyEpoch++;familyBusy=false
+ family.open=false
+ if(hide)family.hidden=true
+ familyList.replaceChildren();familyNote.textContent=''
+ inviteForm.reset();inviteForm.hidden=true
+}
+function showFamily(members){
+ familyList.replaceChildren()
+ for(const member of members){
+  const row=document.createElement('li'),name=document.createElement('strong'),info=document.createElement('small')
+  name.textContent=member.email;name.translate=false
+  const role=member.role==='controller'?'Can control':'View only'
+  info.textContent=role+' · '+(member.until===null?'No expiry':'Ends '+new Date(member.until).toLocaleString())
+  const actions=document.createElement('div'),remove=document.createElement('button'),cancel=document.createElement('button')
+  actions.className='actions'
+  remove.className='link remove';cancel.className='link';cancel.textContent='Cancel'
+  const question=document.createElement('small')
+  question.textContent='Removing access signs this person out of Sweep on every device.'
+  function confirmRemoval(yes){
+   question.hidden=cancel.hidden=!yes
+   remove.textContent=yes?'Remove now':'Remove'
+   remove.setAttribute('aria-label',remove.textContent+' · '+member.email)
+  }
+  confirmRemoval(false)
+  cancel.onclick=()=>{confirmRemoval(false);remove.focus()}
+  remove.onclick=()=>{
+   if(question.hidden)return confirmRemoval(true)
+   if(row.isConnected)requestFamily({op:'removeInvite',id:member.id})
+  }
+  actions.append(remove,cancel);row.append(name,info,question,actions);familyList.append(row)
+ }
+ inviteForm.hidden=members.length>=10
+}
+async function requestFamily(q){
+ if(familyBusy||family.hidden||!family.open||accessRole!=='owner'||main.hidden||!tabBinding)return
+ const epoch=familyEpoch,binding=tabBinding
+ const current=()=>epoch===familyEpoch&&binding===tabBinding&&family.open&&!family.hidden&&
+  accessRole==='owner'&&!main.hidden&&familyFloor===cover.floorVersion
+ familyBusy=true
+ for(const el of family.querySelectorAll('button,input,select'))el.disabled=true
+ familyNote.textContent=q.op==='household'?'Loading household…':'Updating access…'
+ try{
+  const {members}=await api(q)
+  if(!current())return
+  showFamily(members)
+  if(q.op==='invite')inviteForm.reset()
+  const result=q.op==='removeInvite'?'Access removed. ':q.op==='invite'?'Access granted. ':''
+  familyNote.textContent=result+(members.length===10?'All 10 places are in use. Remove someone before inviting another person.':members.length+' of 10 places in use.')
+ }catch(e){
+  if(!current())return
+  if(e.inviteError){
+   familyNote.textContent=e.message
+   return
+  }
+  familyList.replaceChildren();inviteForm.hidden=true
+  familyNote.textContent='Couldn’t confirm household access. Close and reopen this section to check before trying again.'
+ }finally{
+  if(current()){
+   familyBusy=false
+   for(const el of family.querySelectorAll('button,input,select'))el.disabled=false
+  }
+ }
+}
+family.ontoggle=()=>family.open?requestFamily({op:'household'}):clearFamily()
+inviteForm.onsubmit=e=>{
+ e.preventDefault()
+ if(!inviteForm.hidden)requestFamily({op:'invite',email:$('inviteEmail').value.trim(),role:$('inviteRole').value,hours:Number($('inviteHours').value)})
+}
+window.addEventListener('pagehide',()=>clearFamily(true))
+function setAccess(role){
+ if(role===accessRole)return
+ clearFamily(true)
+ accessRole=role
+ const label=$('householdRole')
+ label.textContent=!role?'':role==='owner'?'Owner':role==='controller'?'Can control':'View only'
+ label.hidden=!role
+ $('pickMapFile').hidden=$('mapping').hidden=!ownsMap()
+ $('plan').setAttribute('aria-label',ownsMap()?'Editable room outlines':'Rooms')
+ if(!ownsMap()){
+  selected=null;undoStack=[];redoStack=[];clearFile();clearPlan();clearZone()
+  $('dismiss').click();disarm()
+ }
+}
 function view(i,fromTab=false){
+ if(i!==2&&family.open)clearFamily()
  if(i!==3&&zoneReview)clearZone()
  if(i!==4)disarm()
  if(i!==1){
@@ -510,6 +627,9 @@ function names(id){
 function highlightRoute(){
  for(const shape of $('plan').querySelectorAll('polygon[data-room]')){
   const planning=activeView===1&&!selected&&!floor?.previous
+  const disabled=!ownsMap()&&!planning
+  shape.setAttribute('aria-disabled',String(disabled))
+  shape.setAttribute('tabindex',disabled?'-1':'0')
   const index=chosen.indexOf(shape.dataset.room)
   shape.classList.toggle('avoided',planning&&avoided.has(shape.dataset.room))
   shape.classList.toggle('included',planning&&index>=0)
@@ -667,7 +787,7 @@ function showRun(r){
  readyLanes(r.ids)
  $('routine').hidden=false
  $('runList').textContent=r.ids.map(id=>names(id)+' (#'+id+')').join(' → ')
- $('reviewRun').hidden=!r.plan||!!cover.waiting||!!floor?.previous
+ $('reviewRun').hidden=!ownsMap()||!r.plan||!!cover.waiting||!!floor?.previous
  showProfiles($('reviewRun').hidden?null:r)
  runExpiry=performance.now()+60000
  runReady()
@@ -677,7 +797,7 @@ function runReady(){
  const expired=performance.now()>=runExpiry
  if(expired&&!$('roomProfiles').hidden){showProfiles(null);$('runConsent').checked=false}
  $('runHint').textContent=expired?'Compare again to renew this plan.':remoteState?.pendingArea||remoteState?.jobIds?.length?'Finish the pending room or zone job first.':!allowed?'Needs an idle Cube on its dock with at least 20% battery.':'Confirm within one minute of comparing.'
- $('runNow').disabled=!allowed||expired||!!cover.waiting||!!floor?.previous||activeView!==1||!shownRoute?.plan||!$('runConsent').checked||
+ $('runNow').disabled=!ownsMap()||!allowed||expired||!!cover.waiting||!!floor?.previous||activeView!==1||!shownRoute?.plan||!$('runConsent').checked||
   busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
 }
 $('runConsent').onchange=runReady
@@ -1015,7 +1135,9 @@ let stopSeen=true
 function placeStop(){
  const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
- nearStop.hidden=main.hidden||panel.hidden||stopSeen||!!quiet||activeView===4&&!selected
+ // Viewers have no Drive tab or ticket. Keep their only action in reach.
+ const stopOnly=$('go').hidden
+ nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&(!!quiet||activeView===4&&!selected)
 }
 if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
@@ -1166,6 +1288,7 @@ $('eraseConfirm').onchange=()=>{eraseFor=$('eraseConfirm').checked?tabBinding:nu
 $('eraseData').ontoggle=resetErase
 $('eraseNow').onclick=async()=>{
  if(!eraseFor||eraseFor!==tabBinding||!$('eraseConfirm').checked)return resetErase()
+ clearFamily(true)
  eraseFor=null
  $('eraseNow').disabled=$('eraseConfirm').disabled=true
  $('eraseNote').textContent='Deleting…'
@@ -1190,7 +1313,7 @@ $('eraseNow').onclick=async()=>{
 $('pickMapFile').onclick=()=>{clearFile();$('mapFile').click()}
 $('mapFile').onchange=async()=>{
  const file=$('mapFile').files[0],session=fwSession
- if(!file||importing)return
+ if(!ownsMap()||!file||importing)return
  clearFile('Checking file…')
  $('pickMapFile').disabled=true
  const value=await parseMapFile(file,fileScope)
@@ -1202,7 +1325,7 @@ $('mapFile').onchange=async()=>{
  $('fileChoice').hidden=false
 }
 $('mergeFile').onclick=async()=>{
- if(!candidate||importing||main.hidden)return
+ if(!ownsMap()||!candidate||importing||main.hidden)return
  if(saving||selected){clearFile('Finish editing before restoring a map.');return}
  const backup=candidate,session=fwSession
  importing=true;fileEpoch++;$('pickMapFile').disabled=true
@@ -1242,12 +1365,12 @@ tabs.forEach((b,i)=>{
 const cleanPane=document.createElement('section'),drivePane=document.createElement('section')
 cleanPane.hidden=drivePane.hidden=true
 cleanPane.id='cleanPane'
-cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2><button class="link" id="saveDrawing" hidden>Save SVG</button></div>
+cleanPane.innerHTML=`<section id="mapping"><div class="between"><h2 id="surveyTitle">Map your home</h2><button class="link" id="saveDrawing" hidden>Save SVG</button></div>
 <p id="surveyText"></p><button id="surveyButton" class="secondary">Set up mapping</button>
 <section id="guide" hidden>
 <p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
-<div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
+<div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section></section>
 <details id="preferences"><summary>Cleaning settings<span id="currentSettings">Settings unknown</span></summary>
 <button class="secondary" type="button" id="readSettings">Check settings on Cube</button>
 <p>Tap a setting to change it while idle. Water controls mop flow.</p></details>`
@@ -1426,7 +1549,7 @@ function resetSettings(){
  settingsNote('')
 }
 async function readSettings(title,requested){
- if(panel.hidden||document.hidden||main.hidden)return
+ if(cleanTab.hidden||document.hidden||main.hidden)return
  resetSettings()
  const epoch=settingsEpoch
  $('readSettings').disabled=true
@@ -1534,12 +1657,12 @@ function buttons(){
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
  const reviewing=activeView===1||!!selected
- $('controlNote').textContent=note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
+ $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
+ go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
  const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
  if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
- panel.querySelector('[data-cmd="Dock"]').disabled=reviewing||locked||!offDock||!idle&&!paused&&!running
+ panel.querySelector('[data-cmd="Dock"]').disabled=go.hidden||reviewing||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
  placeStop()
@@ -1595,15 +1718,28 @@ function feedback(text,alert=false){
 }
 function updateRemote(result,sent){
  rememberShortcutSample(result,sent)
+ const manage=result.manageHousehold===true&&accessRole==='owner'
+ if(familyFloor!==cover.floorVersion||(!manage&&!family.hidden))clearFamily(true)
+ familyFloor=cover.floorVersion;family.hidden=!manage
  const first=panel.hidden
  ticketUntil=sent+15000
- controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
- panel.hidden=cleanTab.hidden=driveTab.hidden=!(result.remoteEnabled||result.ticket)
- spot.hidden=panel.hidden||result.zoneEnabled!==true
+ const controls=(ownsMap()||accessRole==='controller')&&!!(result.remoteEnabled||result.ticket)
+ controlTicket=controls&&!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
+ // Keep Today available when there is no Clean tab. Its room choices
+ // only open a route comparison and cannot authorize a room run.
+ const home=controls?cleanPane:$('overview')
+ if(todayCard.parentNode!==home)home.prepend(todayCard)
+ todayCard.hidden=!controls&&activeView!==0
+ panel.hidden=!controls&&result.canStop!==true
+ cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
+ driveTab.hidden=!controls||!ownsMap()
+ spot.hidden=driveTab.hidden||result.zoneEnabled!==true
  zoneReady()
  if(zoneReview)drawing.refresh()
- if(panel.hidden){resetSettings();disarm();if(activeView>=3)view(0);return}
- if(first)view(3)
+ if(!controls){resetSettings();disarm()}
+ if(activeView===4&&driveTab.hidden||activeView===3&&cleanTab.hidden)view(0)
+ if(panel.hidden){placeStop();return}
+ if(first&&controls)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
  $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':floor?'Map a new run':'Map your home'
@@ -1634,7 +1770,7 @@ function updateRemote(result,sent){
 }
 async function operate(e){
  const button=e.target.closest('[data-cmd]')
- if(!button||button.disabled||panel.hidden)return
+ if(!button||button.disabled||button.closest('[hidden]')||panel.hidden)return
  const initial=button.dataset.cmd
  expireControls();buttons()
  if(button.disabled||initial!==button.dataset.cmd)return
@@ -1643,7 +1779,7 @@ async function operate(e){
  if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
- const survey=button.id==='begin',id=++serial
+ const survey=ownsMap()&&button.id==='begin',id=++serial
  const setting=button.dataset.setting
  if(setting||$('readSettings').disabled)resetSettings()
  const epoch=settingsEpoch
@@ -1825,6 +1961,7 @@ $('fwCheck').onclick=async()=>{
 }
 function promptUser(){
  shortcutSample=null
+ clearFamily(true)
  spot.hidden=true;clearZone()
  resetSettings()
  resetFiles()
@@ -1833,7 +1970,7 @@ function promptUser(){
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
- panel.hidden=cleanTab.hidden=driveTab.hidden=true
+ nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
  account.hidden=login.hidden=false
  $('welcome').textContent='Connect your Cube'
@@ -1880,6 +2017,11 @@ async function api(q){
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
+ if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){
+  const {error}=await result.json()
+  if(error&&binding===tabBinding)throw Object.assign(Error(error),{inviteError:true})
+  throw Error()
+ }
  if(result.status===409&&!['erase','control'].includes(q.op))throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
@@ -1900,6 +2042,7 @@ async function sync(){
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   doctor.read(result)
+  if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
   if(selected&&!result.same)clearPlan()
@@ -1915,7 +2058,7 @@ async function sync(){
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
-  $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket)?'Cube':'Read only'
+  $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
   updateRemote(result,sent)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
@@ -1941,6 +2084,7 @@ if(['#deleted','#deleted-except-browser'].includes(location.hash)){
  $('erasedNote').hidden=false
 }
 async function boot(q={op:'session'}){
+ clearFamily(true)
  if(q.op==='session'){
   $('retrySession').hidden=login.hidden=true
   $('welcome').textContent='Opening Sweep…'
@@ -1958,23 +2102,25 @@ async function boot(q={op:'session'}){
   if(!result.selected)publishFrame(null)
   if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
   verification.hidden=true
+  setAccess(result.role||'')
   if(result.selected){
-   const prior=q.op==='session'?readBackup(result.cacheId):q.backup
+   const prior=!ownsMap()?undefined:q.op==='session'?readBackup(result.cacheId):q.backup
    if(cacheKey!==backupKey(result.cacheId))cacheKey=undefined
    setFileSource(result.cacheId,prior)
    if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
-   $('backupStatus').textContent=!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
+   $('backupStatus').textContent=!ownsMap()?'':!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''
    account.hidden=true;main.hidden=out.hidden=false;render();await sync();return}
   choices.hidden=false;choices.replaceChildren()
   $('welcome').textContent='Choose your Cube'
   const allowed=result.devices.filter(d=>d.allowed)
   if(!allowed.length)choices.textContent='No supported Cube was found for this account.'
+  const choose=d=>boot({op:'select',index:d.index,backup:ownsMap()?readBackup(d.cacheId):undefined})
   for(const d of allowed){
    const button=document.createElement('button');button.textContent=d.name+'  ›'
-   button.onclick=()=>boot({op:'select',index:d.index,backup:readBackup(d.cacheId)});choices.append(button)
+   button.onclick=()=>choose(d);choices.append(button)
   }
-  if(allowed.length===1)await boot({op:'select',index:allowed[0].index,backup:readBackup(allowed[0].cacheId)})
+  if(allowed.length===1)await choose(allowed[0])
  }catch(e){
   if(q.op!=='session'){$('error').textContent=e.message;return}
   promptUser()
@@ -1992,6 +2138,7 @@ for(const form of [login,verification])form.onsubmit=async e=>{
  try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
 }
 out.onclick=$('back').onclick=async()=>{
+ clearFamily(true)
  leaving=true
  try{await api({op:'logout'});promptUser();forgetNative();location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }

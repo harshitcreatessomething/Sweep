@@ -19,9 +19,9 @@ function page(){
  return template.slice(0,template.indexOf('<section id="pair"'))+markup+
  template.slice(template.indexOf('<main hidden>'),template.indexOf('async function api('))
  .replace('\n draw()\n}\nfunction mode','\n draw();routes(false);paint();view(activeView)\n}\nfunction mode')
- .replace('if(!r.closed||saving)return','if(floor?.previous||!r.closed||saving)return')
- .replace('el.disabled=!r.closed','el.disabled=floor.previous||!r.closed')
- .replace("$('info').textContent=floor?.rooms", "$('info').textContent=floor?.previous?'Saved view. Editing resumes when the Cube confirms this floor.':floor?.rooms")
+ .replace('if(!r.closed||saving)return','if(!ownsMap()||floor?.previous||!r.closed||saving)return')
+ .replace('el.disabled=!r.closed','el.disabled=!ownsMap()||floor.previous||!r.closed')
+ .replace("$('info').textContent=floor?.rooms", "$('info').textContent=!ownsMap()?'Only the owner can edit rooms.':floor?.previous?'Saved view. Editing resumes when the Cube confirms this floor.':floor?.rooms")
  .replace("'Private map'", "panel.hidden?'Read only':'Cube'")
  .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')

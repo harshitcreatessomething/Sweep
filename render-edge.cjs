@@ -1,5 +1,5 @@
 'use strict'
-// Read-only by default. The single tester can opt into a separate remote. The controller stays on loopback.
+// Read-only by default. The owner can enable the household remote. The controller stays on loopback.
 const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
@@ -60,6 +60,7 @@ if(require.main===module){
  const notices=switched(process.env),alias=customHost(process.env.SWEEP_CUSTOM_HOST)
  const app=create({archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
+  controllers:(process.env.SWEEP_CONTROLLER_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
   enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{

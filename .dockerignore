@@ -20,6 +20,8 @@
 !view3d.cjs
 !web-view3d.html
 !hosted.cjs
+!household.cjs
+!connection-doctor.js
 !vault.cjs
 !render-edge.cjs
 !map-engine.cjs
