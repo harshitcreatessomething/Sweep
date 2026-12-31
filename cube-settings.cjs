@@ -42,11 +42,13 @@ const PARTS={brush:'Main brush',sideBrush:'Side brush',heap:'Filter',roundMop:'M
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 const say=(userMessage,sent=false)=>{throw Object.assign(Error(),{userMessage,sent})}
 const LATER='No confirmation. Read the settings again before you try again.'
+// Only an answer without content means that the Cube does not know a request.
+const lost=(e,sent)=>e?.absent?null:say('No answer from your Cube. Check that it is online.',sent)
 
 // `read(name,args)` gives the data of one answer. `send(name,data)` writes once. `current()`
 // turns false after a Stop, a sign-out or a newer command. `resting()` is a fresh check.
 async function verified({look,write,was,value,send,current,resting}){
- const before=await look().catch(()=>null)
+ const before=await look().catch(e=>lost(e))
  if(before===null)say('Your Cube does not report this setting. Nothing was sent.')
  if(!same(before,was))return {value:before,sent:false,changed:true}
  if(same(before,value))return {value:before,sent:false}
@@ -60,11 +62,13 @@ function cube({read,send}){
  return {
   async settings(){
    const values={}
+   let error
    // A few at a time. A setting that this Cube does not know takes seconds to stay silent.
    const keys=Object.keys(settings)
    await Promise.all([0,1,2].map(async lane=>{
-    for(let i=lane;i<keys.length;i+=3)values[keys[i]]=await look(keys[i])().catch(()=>null)
+    for(let i=lane;i<keys.length;i+=3)values[keys[i]]=await look(keys[i])().catch(e=>{if(!e?.absent)error=e;return null})
    }))
+   if(error&&keys.every(key=>values[key]===null))lost(error,null)
    return Object.fromEntries(keys.map(key=>[key,values[key]??null]))
   },
   change({key,value,was},{current,resting}){
@@ -92,7 +96,7 @@ function cube({read,send}){
    // Percentages are rounded. Only the Cube's own number tells whether the counter went up.
    const shown=part=>{if(!part)return null;const {raw,...rest}=part;return rest}
    if(!Object.hasOwn(PARTS,type))say('Unknown part.')
-   const before=await find().catch(()=>null)
+   const before=await find().catch(e=>lost(e))
    if(!before)say('Your Cube does not report this part. Nothing was sent.')
    if(before.left!==was)return {part:shown(before),sent:false,changed:true}
    if(!current())say('Cancelled. Nothing was sent.')

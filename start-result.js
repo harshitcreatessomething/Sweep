@@ -45,7 +45,8 @@ function startResult(watch,state,deadline=false){
   return {text:'Cleaning started.'+status+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||confirmed)}
  }
  if(!deadline)return {text:'Checking for cleaning…'+warning,alert:!!fault,done:false}
- const known=paused||last.clean==='idle'||last.clean==='error'||last.clean==='washing'
+ // A Cube that washes its mop first may still leave the dock. One with a fault off the dock has.
+ const known=paused||last.clean==='idle'||last.clean==='error'&&last.dock!=='not charging'
  const detail=paused?(docked?' An earlier job is still paused on the dock.':' The job is still paused.'):
   last.clean==='idle'?(docked?' It stayed idle on the dock.':' It stayed idle.'):
   last.clean==='washing'?' It is washing the mop.':''

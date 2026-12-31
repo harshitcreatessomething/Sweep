@@ -50,7 +50,7 @@ const cubePanel=(()=>{
   pass=null
   lock(true);tell(working)
   try{const data=await(q.op==='cube'?api(q):whileChanging(()=>api(q)));if(mine===turn){pass=data.pass;done(data)}}
-  catch(e){if(mine===turn){pass=e.pass??null;tell(e.message,true)}}
+  catch(e){if(mine===turn){pass=e.pass??null;tell(e.name==='Error'?e.message:'No confirmation. Read the settings again before you try again.',true)}}
   finally{if(mine===turn){lock(false);draw()}}
  }
  function set(key,value){
