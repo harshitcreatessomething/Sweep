@@ -10,6 +10,6 @@ arch="$(uname -m)"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 \
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
   -target "$arch-apple-ios17.0-simulator" \
-  Sweep.swiftpm/FloorFrame.swift Sweep.swiftpm/Sweep.swift -o "$work/Sweep"
+  Sweep.swiftpm/FloorFrame.swift Sweep.swiftpm/RoomDirectory.swift Sweep.swiftpm/Sweep.swift -o "$work/Sweep"
 test -x "$work/Sweep"
 echo 'Linked Sweep for iOS Simulator. App launch skipped.'

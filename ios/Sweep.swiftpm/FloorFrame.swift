@@ -108,3 +108,43 @@ struct FloorProjection {
                 y: centre.y - (p.y - origin.y) / unit)
     }
 }
+
+extension FloorFrame.Room {
+    // A label anchor alone is not a room. Require an outline enclosing some area.
+    var bounds: CGRect? {
+        guard points.count >= 3, var last = points.last, last.count == 2 else { return nil }
+        var left = last[0], right = last[0], bottom = last[1], top = last[1]
+        var twiceArea = 0.0
+        for p in points {
+            guard p.count == 2 else { return nil }
+            left = min(left, p[0])
+            right = max(right, p[0])
+            bottom = min(bottom, p[1])
+            top = max(top, p[1])
+            twiceArea += last[0] * p[1] - p[0] * last[1]
+            last = p
+        }
+        guard twiceArea.isFinite, abs(twiceArea) > 0 else { return nil }
+        return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
+    }
+}
+
+extension FloorFrame {
+    func directory(_ query: String) -> [Int] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rooms.indices.filter { index in
+            let room = rooms[index]
+            return (text.isEmpty || room.name.localizedStandardContains(text)) && room.bounds != nil
+        }
+    }
+
+    func camera(for room: Room, size: CGSize) -> (centre: CGPoint, zoom: CGFloat)? {
+        guard rooms.contains(room), let bounds = room.bounds,
+              let floor = FloorProjection(frame: self, size: size, zoom: 1, focus: nil,
+                                          offset: .zero, drag: .zero) else { return nil }
+        let horizontal = (size.width - 48) / bounds.width
+        let vertical = (size.height - 152) / bounds.height
+        let zoom = min(5, max(1, min(horizontal, vertical) / floor.unit))
+        return (CGPoint(x: bounds.midX, y: bounds.midY), zoom)
+    }
+}

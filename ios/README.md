@@ -36,3 +36,7 @@ swiftc ios/Sweep.swiftpm/FloorFrame.swift ios/Tests/TrackingChecks.swift -o /tmp
 ## Inspect a room
 
 Tap the coloured area, including a small room with no visible label, to see its name and approximate floor area when available. Zoom in first for a more precise tap. Shared edges and overlapping shapes are deliberately left unselected. Tap again, tap outside or use Fit floor to dismiss. Changing floors or hiding room colours clears the selection. Inspecting a room only changes the view on this device.
+
+Tap **Rooms** to search by name with the keyboard or VoiceOver. Selecting a result turns on room colours, stops following and fits that outline within the zoom limits. The list excludes rooms with missing or flat outlines. A floor change closes the directory. Use **Fit floor** to see the whole map again, or the location arrow to resume following a fresh robot position.
+
+On a Mac with Xcode, run `bash ios/check.sh` from the repository root to run the map checks and link the iOS Simulator executable. This command leaves the app closed.

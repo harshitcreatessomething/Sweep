@@ -108,7 +108,8 @@ struct Plan: View {
         offset = .zero
         focus = nil
     }
-    let rooms: Bool
+    @Binding var rooms: Bool
+    @State private var browsing = false
     let finish: Finish
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -229,7 +230,20 @@ struct Plan: View {
 
     var body: some View {
         ZStack {
-            GeometryReader { proxy in map(size: proxy.size) }
+            GeometryReader { proxy in
+                map(size: proxy.size)
+                    .sheet(isPresented: $browsing) {
+                        RoomDirectory(frame: frame, finish: finish, selected: inspected) { room in
+                            guard let camera = frame.camera(for: room, size: proxy.size) else { return }
+                            following = false
+                            rooms = true
+                            inspected = room
+                            offset = .zero
+                            focus = camera.centre
+                            scale = camera.zoom
+                        }
+                    }
+            }
             if frame.walls.isEmpty && (!rooms || frame.rooms.isEmpty) {
                 VStack(spacing:12) {
                     Image(systemName:"square.dashed").font(.system(size:36, weight:.medium))
@@ -247,10 +261,27 @@ struct Plan: View {
         }
         .onChange(of: frame.rooms) { _, updated in
             if let inspected, !updated.contains(inspected) { self.inspected = nil }
+            if updated.isEmpty { browsing = false }
         }
         .onChange(of: target) { _, next in
             guard following else { return }
             if let next { focus = next } else { following = false }
+        }
+        .overlay(alignment: .topLeading) {
+            if !frame.directory("").isEmpty {
+                Button {
+                    browsing = true
+                } label: {
+                    Label("Rooms", systemImage: "list.bullet")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.white, in: Capsule())
+                }
+                .foregroundStyle(finish.accent)
+                .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3)
+                .accessibilityHint("Search for a room and locate it on the floor plan.")
+                .padding(16)
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             HStack(spacing: 8) {
@@ -320,7 +351,7 @@ struct Dashboard: View {
                             .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
                     }.accessibilityLabel("Map layers and appearance")
                 }.padding(.horizontal,22)
-                Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:showRooms,finish:finish)
+                Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
                     .id(frame.floorVersion)
                 VStack(alignment:.leading,spacing:16) {
                     HStack {

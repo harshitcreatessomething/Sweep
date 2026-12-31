@@ -43,6 +43,17 @@ struct TrackingChecks {
         """))
         precondition(overlap.room(containing: CGPoint(x: 2, y: 3)) == nil)
         precondition(overlap.room(containing: CGPoint(x: 4, y: 4))?.name == "Study")
+        precondition(overlap.directory("  tINy  ") == [0])
+        precondition(overlap.directory("") == [0, 1])
+        precondition(overlap.directory("unreported").isEmpty)
+        let size = CGSize(width: 356, height: 452)
+        let tiny = overlap.rooms[0]
+        let camera = overlap.camera(for: tiny, size: size)!
+        precondition(camera.centre == CGPoint(x: 2, y: 3) && camera.zoom == 2.5)
+        precondition(old.camera(for: tiny, size: size) == nil)
+        let flat = try read(sample.replacingOccurrences(of: "[5,5],[0,5]", with: "[3,0],[1,0]"))
+        precondition(flat.directory("").isEmpty)
+        precondition(flat.camera(for: flat.rooms[0], size: size) == nil)
         print("Tracking checks passed")
     }
 }
