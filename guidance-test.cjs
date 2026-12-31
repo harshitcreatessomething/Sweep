@@ -48,7 +48,7 @@ test('a route plan stays through map updates and clears when a room name it show
   document:{hidden:false,createElement:el,createTextNode:noop},avoided:new Set(),Option:function(){},fileEpoch:0,fwSession:0,backupVersion:undefined,undoStack:[],redoStack:[],chosen:[],fix:null,
   cover:{rooms:[{id:'1',name:'Living room'}]},$:id=>nodes[id]??=el(),api:async()=>next,clearPlan:()=>cleared++,statusLine:()=>'',
   highlightRoute:noop,suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,avoidance:noop,resetAvoidance:noop})
- run.runInContext('var shownLabels;const roomNo=id=>Number(id)+1\n'+cut('function names(id){','function highlightRoute(){')+
+ run.runInContext('var shownLabels;const roomNo=id=>Number(id)+1\n'+cut('function reportedName(id){','function highlightRoute(){')+
   cut('function routes(reset){',"$('priorityRoom').onchange")+
   html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))+
   '\nfunction render(){routes(false)}',ctx)
@@ -68,4 +68,27 @@ test('a route plan stays through map updates and clears when a room name it show
  // A rename saved elsewhere arrives by sync, and an unconfirmed floor hides custom names.
  assert.equal(await update({...first,revision:5,edits:{1:{names:['Study']}}}),1)
  assert.equal(await update({...ctx.floor,revision:'previous',previous:true}),1)
+})
+test('the map and room list use the Cube’s room names until one is saved in Sweep',async()=>{
+ const run=require('node:vm'),drawn=[]
+ const noop=()=>{},el=()=>({hidden:true,value:'',style:{setProperty(){}},setAttribute(){},replaceChildren(){}}),nodes={}
+ let next
+ const ctx=run.createContext({main:{hidden:false},saving:false,reading:false,importing:false,recovering:false,refreshImport:false,selected:null,chosen:[],fix:null,backupVersion:undefined,undoStack:[],redoStack:[],fileEpoch:0,fwSession:0,
+  document:{hidden:false},$:id=>nodes[id]??=el(),api:async()=>next,floor:null,cover:{rooms:[],revision:0},statusLine:()=>'',clearPlan:noop,routes:noop,render:()=>drawn.push(ctx.label('6')),
+  suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,resetAvoidance:noop})
+ const sync=html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))
+ run.runInContext('const roomNo=id=>Number(id)+1\n'+html.slice(html.indexOf('function reportedName(id){'),html.indexOf('function highlightRoute(){'))+sync+"\nfunction label(id){return roomLabel({room:id})}",ctx)
+ const floor={revision:1,edits:{},walls:[]}
+ next={floor,state:null,at:0,coverage:{revision:1,floorVersion:1,rooms:[]}}
+ await ctx.sync()
+ assert.equal(drawn.at(-1),'Room 7')
+ // Names that arrive later redraw the same floor.
+ next={...next,same:true,floor:undefined,coverage:{revision:2,floorVersion:1,rooms:[{id:'6',name:'Bedroom #6'},{id:'2',name:'Room 1'},{id:'3',name:'x'.repeat(48)}]}}
+ await ctx.sync()
+ assert.equal(drawn.at(-1),'Bedroom #6')
+ assert.equal(ctx.label('2'),'Room 3')
+ assert.equal(ctx.label('3').length,32) // The longest name that can be saved.
+ assert.equal(ctx.names('6'),'Bedroom #6')
+ ctx.floor={...floor,edits:{6:{names:['Den','Office']}}}
+ assert.equal(ctx.names('6'),'Den / Office')
 })

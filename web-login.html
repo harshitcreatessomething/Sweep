@@ -293,10 +293,17 @@ function view(i,fromTab=false){
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
 }
+// The name that the Cube reports. Outlines carry none, so match by room ID.
+function reportedName(id){
+ const name=cover.rooms?.find(r=>r.id===String(id))?.name
+ return name&&!/^Room \d+$/.test(name)?name:'Room '+roomNo(id)
+}
+// Also the default in the room list, the editor and the exported image. Names
+// saved in Sweep still come first. A saved name has at most 32 characters.
+function roomLabel(r){return r.name||reportedName(r.room).slice(0,32).trim()}
 function names(id){
  const custom=floor?.previous?null:floor?.edits[id]?.names
- const reported=cover.rooms?.find(r=>r.id===id)?.name
- return custom?.join(' / ')||(reported&&!/^Room \d+$/.test(reported)?reported:'Room '+roomNo(id))
+ return custom?.join(' / ')||reportedName(id)
 }
 function highlightRoute(){
  for(const shape of $('plan').querySelectorAll('polygon[data-room]')){
@@ -1215,7 +1222,8 @@ async function sync(){
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
    if(reset){chosen=[];resetAvoidance();showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()}
    cover=result.coverage
-   if(!selected){if(reset)routes(true);else suggestRoom();paint()}
+   // Room names can arrive after the outlines, so redraw the map with them.
+   if(!selected){if(reset){routes(true);if(floor)render()}else suggestRoom();paint()}
   }
   if(!selected&&!saving&&!result.same&&result.floor!==floor){
    floor=result.floor;undoStack=[];redoStack=[];render()
