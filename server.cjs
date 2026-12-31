@@ -122,6 +122,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   if(hosted?.zones)outline=null
   if(currentMid)editor?.revoke()
   currentMid=mid;book.load(mid);book.state(lastState)
+  readZones(mid)
+ }
+ // No-go and no-mop zones are read once when the floor changes, never in a poll.
+ function readZones(mid){
+  const selected=bot,target=book
+  if(!selected||mid==='0')return
+  require('./zone-marks.cjs').read((name,data)=>request(selected,name,data,AbortSignal.timeout(6000)),mid)
+   .then(found=>{if(selected===bot&&target===book)target.zones(mid,found)}).catch(()=>{})
  }
  function startFeed(selected){
   if(!listen)return

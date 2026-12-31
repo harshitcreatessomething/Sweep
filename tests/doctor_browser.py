@@ -188,7 +188,7 @@ def check(browser, width):
 
 if __name__ == '__main__':
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for size in [320, 390, 820, 1366]:
             check(browser, size)
             print('Passed', size, flush=True)

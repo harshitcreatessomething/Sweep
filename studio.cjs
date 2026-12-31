@@ -4,7 +4,7 @@ const http=require('node:http'),crypto=require('node:crypto'),fs=require('node:f
 const source=file=>fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n')
 function page(demo=false){
  const read=f=>source(path.join(__dirname,f))
- const html=read('studio.html').replace('/*MODEL*/',()=>read('model.cjs'))
+ const html=read('studio.html').replace('/*MODEL*/',()=>read('model.cjs')+read('zone-marks.cjs'))
  if(!demo)return html
  // The shareable demo contains no networking, pairing or device configuration.
  return html.replace(/<section id="pair"[\s\S]*?<\/section>/,'')
