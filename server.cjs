@@ -6,7 +6,7 @@ const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypt
 const {EcovacsAPI:API}=require('ecovacs-deebot'), Cmd=require('ecovacs-deebot/library/command')
 const {checks,charging,project}=require('./sensors.cjs')
 const {probe,job}=require('./readings.cjs')
-const inspectOnly=process.argv.includes('--inspect-robot')
+const inspectOnly=process.argv.includes('--inspect-robot'),localMode=process.argv.includes('--local')
 const planner=require('./planner.cjs'),engine=require('./map-engine.cjs'),{mapStore}=require('./map-store.cjs'),zone=require('./zone.cjs'),{recorder,driving}=require('./recorder.cjs')
 const cubeClasses=new Set(['6r6dbt','delg6a'])
 const actions={Start:['clean_V2',{act:'start',content:{type:'auto'}}],Pause:['clean_V2',{act:'pause'}],Resume:['clean_V2',{act:'resume'}],Stop:['clean_V2',{act:'stop'}],Dock:['charge',{act:'go'}],Empty:['setAutoEmpty',{act:'start'}],Wash:['setWashMop',{act:'start'}],Dry:['setAirDring',{act:'start'}],'Stop drying':['setAirDring',{act:'stop'}]}
@@ -18,6 +18,9 @@ async function exchange(bot,name,data={},signal){
  return transport(bot,name,data,signal)
 }
 async function transport(bot,name,data,signal){
+ // A robot on this PC's own server. The cloud path below is never a fallback for it.
+ if(bot.link)return bot.link.send(name,data,signal)
+ if(localMode)fail('Local mode does not use the cloud. Nothing was sent.')
  const session=bot.ecovacs, command=new Cmd(name,structuredClone(data))
  const params=Cmd.getRequestObject(session,command)
  const url=Cmd.getRequestUrl(session,command,params)
@@ -109,8 +112,10 @@ function receiver(){
  const file=require('node:path').join(__dirname,'..','ca.pem')
  return process.env.SWEEP_MANAGED&&fs.existsSync(file)?(session,floor,options)=>subscribe(session,floor,{...options,trust:(_,pin)=>trustedCA(file,pin)}):null
 }
-function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=receiver(),hosted=null){
+// `local` replaces the account and the transport for a robot on this PC. The default is the cloud.
+function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,listen=receiver(),hosted=null,local=null){
  const deviceId=hosted?.deviceId||id
+ const signIn=country=>local?local():new API(deviceId,country,'','yeedi.com')
  let feed,editor,book,currentMid,coverage,outline=null
  function disconnect(){
   coverage?.close();coverage=null;feed?.close();feed=null;editor?.revoke();book=null;currentMid=null;outline=null
@@ -148,7 +153,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }else if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')
    let store
-   try{store=lib.privateStore(selected.ecovacs.vacuum.did)}catch{}
+   if(!local?.simulated)try{store=lib.privateStore(selected.ecovacs.vacuum.did)}catch{}
    book=lib.book(store)
    const port=process.env.SWEEP_STUDIO_ORIGIN?46173:0
    editor??=require('./studio.cjs').studio(()=>{feed?.snapshot(-1);return book},port)
@@ -194,7 +199,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const currentJob=job(c.value)
   accept?.(currentJob)
   const battery=b.value?.value??b.value?.level??b.value?.battery
-  if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
+  if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail(local&&b.reason?.userMessage||'No current battery reading. Check '+(local?'the Cube.':'Yeedi.'))}
   verified=Date.now()
   const faults=f&&project('Faults',f.value).code
   lastState=currentJob.state;lastDock=charging(d.value);lastBattery=Number(battery)
@@ -347,6 +352,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }
   const started=epoch
   const stillCurrent=()=>{if(started!==epoch)fail('Cancelled by Stop or Pause. Check the robot.')}
+  // Say at once that the robot on this PC is gone. What is only stored here still works.
+  if(bot?.link&&!['read','select','restore','login','logout','savedFloor','study','favorite','pins','replay','observation'].includes(q.op))bot.link.check()
   // Needs no robot, account or internet. Always marked as saved, never as live.
   if(q.op==='savedFloor'){
    const saved=keepsMaps||readOnly?store().open(q.at,bot?owner():undefined):null
@@ -390,17 +397,17 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    try{
     const session=vault.read()
     if(!session)return {login:true}
-    api=new API(deviceId,session.country,'','yeedi.com')
+    api=signIn(session.country)
     await api.restoreAccountSession(session)
     remember=!readOnly;return await list()
-   }catch{if(!bot){api=null;devices=[]}fail('Could not resume your session. Retry or sign in again.')}
+   }catch(e){if(!bot){api=null;devices=[]}if(local&&e.userMessage)throw e;fail('Could not resume your session. Retry or sign in again.')}
   }
   if(q.op==='login'){
    lastCheck=null;bot=null;devices=[];verified=0;remember=!readOnly&&q.remember===true;saved=false
    if(!/^[a-z]{2}$/.test(q.country)||!q.email||!q.password)fail('Enter your account region, email and password.')
-   api=new API(deviceId,q.country,'','yeedi.com')
+   api=signIn(q.country)
    try{await api.connect(q.email,q.password)}
-   catch(e){if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}const code=/^\d{4}$/.test(String(e.code))?' ('+e.code+')':''
+   catch(e){if(local)throw e;if(API.DeviceVerificationRequired&&e instanceof API.DeviceVerificationRequired){await api.requestDeviceVerificationCode();return {verify:true}}const code=/^\d{4}$/.test(String(e.code))?' ('+e.code+')':''
     fail('Yeedi sign-in failed'+code+'. '+(e.code==='0005'?'Check client compatibility before trying again.':'Check your account and region.'))}
   }else if(q.op==='verify'&&api){await api.verifyDevice(q.code)}
   else if(q.op==='select'){
@@ -609,9 +616,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
-if(require.main===module){
+async function main(){
  const managed=process.env.SWEEP_MANAGED==='yes'&&process.send
- const {handle,secret,monitor}=controller(process.env.SWEEP_TEST==='1'?{clear(){},read(){return null}}:undefined)
+ // Starts completely or not at all. A refusal ends the program instead of using the cloud.
+ const local=localMode?await require('./local-server.cjs').open():null
+ if(local)process.env.SWEEP_MANAGED='local'
+ const {handle,secret,monitor}=local?controller(local.vault,local.storage,inspectOnly,local.listen,null,local.account)
+  :controller(process.env.SWEEP_TEST==='1'?{clear(){},read(){return null}}:undefined)
+ if(local)for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.once(signal,()=>{local.close();process.exit(0)})
  if(managed){
   setInterval(()=>process.send?.({heartbeat:true}),10000).unref()
   process.on('disconnect',()=>process.exit(0))
@@ -648,7 +660,7 @@ if(require.main===module){
   if(req.method==='GET'&&req.url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(fs.readFileSync(__dirname+'/style.css'))
   if(req.method==='GET'&&req.url==='/start-result.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end(fs.readFileSync(__dirname+'/start-result.js'))
   if(req.method==='GET'&&req.url==='/floor.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end(fs.readFileSync(__dirname+'/floor.js'))
-  if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;window.sweepReadOnly='+inspectOnly+';\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
+  if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;window.sweepReadOnly='+inspectOnly+(local?';window.sweepLink="'+(local.simulated?'simulated':'local')+'"':'')+';\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
   if(req.headers['x-sweep-session']!==secret||req.method!=='POST'||req.url!=='/api'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return res.writeHead(403).end()
   res.setHeader('Content-Type','application/json')
   
@@ -687,10 +699,11 @@ if(require.main===module){
    const result=await handle(q)
    if(q.op==='select')result.binding=binding=crypto.randomUUID()
    if(['read','select'].includes(q.op))result.history=history?.summary()
+   if(local&&['read','select'].includes(q.op))result.link=local.status()
    if(managed&&['read','select','logout'].includes(q.op))process.send({safe:start===revision&&(q.op==='logout'||result.clean==='idle'&&result.dock==='charging')})
    res.end(JSON.stringify(result))
   }catch(e){
-   if(!res.destroyed)res.end(JSON.stringify({error:e.userMessage||'No confirmation from Yeedi. Check the robot and your connection.'}))
+   if(!res.destroyed)res.end(JSON.stringify({error:e.userMessage||(local?'No confirmation from the Cube. Check it and its connection to this PC.':'No confirmation from Yeedi. Check the robot and your connection.')}))
   }finally{
    if(owned)busy=false
    if(priority)interrupts.delete(priority)
@@ -701,8 +714,11 @@ if(require.main===module){
   host='127.0.0.1:'+server.address().port
   const url='http://'+host+'/'+secret
   if(managed){process.send({ready:url});return}
+  if(local)console.log(local.simulated?'SIMULATED Cube. This says nothing about a real one.':'Local mode. Yeedi\'s cloud is not used. '+(inspectOnly?'Read only.':'Commands are on.'))
   console.log('Sweep is running. Keep this window open. Ctrl+C stops the server.\nPrivate browser link (do not share): '+url)
   if(process.platform==='darwin'&&!process.env.SWEEP_TEST)require('node:child_process').spawn('/usr/bin/open',[url])
-  if(process.platform==='win32'&&!process.env.SWEEP_TEST)require('node:child_process').spawn('rundll32.exe',['url.dll,FileProtocolHandler',url])
+  const show=()=>require('node:child_process').spawn('rundll32.exe',['url.dll,FileProtocolHandler',url])
+  if(process.platform==='win32'&&!process.env.SWEEP_TEST)local?local.ready.then(show):show()
  })
 }
+if(require.main===module)main().catch(e=>{console.error(e.userMessage||'Sweep could not start.');process.exitCode=1})

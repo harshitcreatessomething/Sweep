@@ -20,6 +20,7 @@
 | `floor.js` | Draws. Solid is measured, flat color is learned, dashed is incomplete. |
 | `capabilities.cjs`, `inspect.cjs` | Read-only survey and report |
 | `coverage.cjs`, `study.cjs` | Simulation only |
+| `local-link.cjs`, `local-broker.cjs`, `local-server.cjs`, `local-cert.cjs` | Robot on this PC's own server, `server.cjs --local`. Simulated only |
 
 ## Facts from the physical robot
 
@@ -35,6 +36,7 @@
 - Reads never delay Stop or Pause. Physical commands are never repeated by themselves.
 - Certificate checks stay on. The library's push session turns them off by default, so do not use it as it is.
 - Reports hold names, types and sizes. No values from a home.
+- Local mode never falls back to the cloud, accepts commands from the Sweep process only and binds to the hotspot address only.
 
 ## Open work
 

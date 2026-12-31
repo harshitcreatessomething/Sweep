@@ -1,5 +1,5 @@
 'use strict'
-const $=id=>document.getElementById(id),local=window.sweepLocal===true
+const $=id=>document.getElementById(id),local=window.sweepLocal===true,direct=window.sweepLink,vendor=direct?'the Cube':'Yeedi'
 const readOnly=window.sweepReadOnly===true
 let pushed=null,feedRevision=0,feedBusy=false,feedState='Waiting for receiver',planDue=false,planRead=0
 function clearFeed(){
@@ -60,7 +60,7 @@ async function task(f,background=false){
  if(busy||pendingInterrupts.size)return issue('A request is still in progress. Try again shortly.')
  busy=true;polling=background;notice();$('issue').textContent='';$('connection').textContent='CHECKING…'
  try{await f()}catch(e){issue(e.name==='TimeoutError'?'Timed out. Check the robot before retrying.':e.message==='Failed to fetch'?'Lost the local connection. Reopen Sweep from the desktop shortcut.':e.message)}
- finally{busy=false;polling=false;$('connection').textContent=online?readOnly?'READ ONLY':'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
+ finally{busy=false;polling=false;$('connection').textContent=direct==='simulated'?'SIMULATED':online?readOnly?'READ ONLY':direct?'LIVE  /  THIS PC':'LIVE  /  YEEDI':local?'ON THIS PC':'Demo'}
 }
 function preview(){
  const p=sheet('Connect your Cube','This demo uses sample rooms. For live controls, extract the Windows package and run Install.cmd with Node.js 24 installed. Then open Sweep from your desktop.')
@@ -68,6 +68,10 @@ function preview(){
 }
 function login(){
  if(!local)return preview()
+ if(direct){
+  const p=sheet('Waiting for the Cube','Local mode. No Yeedi sign-in and no cloud. The window that started Sweep shows how far the Cube got.')
+  return btn(p,'Look again',()=>connect({op:'restore'}),'primary')
+ }
  const p=sheet('Sign in to Yeedi','Your password goes through this PC to Yeedi and is never saved by Sweep.')
  p.insertAdjacentHTML('beforeend','<form><label>Email<input type=email required id=email autocomplete=username></label><label>Password<input type=password id=pw required autocomplete=off></label><label>Account country<input id=region value=CA required maxlength=2 minlength=2></label><label><input type=checkbox id=remember checked>Keep me signed in on this PC</label><small>Windows protects the saved session for this user. You can delete it in Account.</small><button class=primary>Find my robot</button></form>')
  if(readOnly){
@@ -81,7 +85,7 @@ function login(){
 }
 async function connect(q){
  await task(async()=>{
-  const p=sheet('Connecting…','Checking your Yeedi account.')
+  const p=sheet('Connecting…',direct?'Looking for the Cube on this PC.':'Checking your Yeedi account.')
   let a
   try{a=await api(q)}catch(e){login();throw e}
   if(a.login)return login()
@@ -104,6 +108,7 @@ function forget(){task(async()=>{await api({op:'logout'});location.reload()})}
 $('account').onclick=()=>{
  if(!local)return preview()
  if(!online)return login()
+ if(direct)return sheet('Local mode','The Cube talks to this PC only. Your saved Yeedi sign-in is untouched. Close the window that started Sweep to end this.')
  if(readOnly){
   const panel=sheet('Read-only session','Your saved sign-in stays on this PC. Close the terminal to end the inspection.')
   btn(panel,'Test fresh sign-in',()=>{
@@ -551,7 +556,7 @@ function command(t){
   try{await api({op:'act',action:t});if(start!==revision)return
    record(t+' acknowledged')
    if(t==='Start'||t==='Resume')return await watchStart([],start,null,t)
-   feedback(t+' acknowledged by Yeedi.');await refresh()
+   feedback(t+' acknowledged by '+vendor+'.');await refresh()
    if(!['Start','Stop','Dock','Pause','Resume','Wash','Empty','Dry','Stop drying'].includes(t)){await readSettings();render()}
   }catch(e){feedback('Check the device before retrying.');throw e}
  }
@@ -571,7 +576,7 @@ function drawBar(){
  const rooms=view==='Rooms'&&selection.length&&!active&&!paused
  const main=btn(bar,'',rooms?startRooms:()=>command(action),'primary')
  main.innerHTML=icon(active?'pause':'play')+(rooms?'Clean '+selection.length+(selection.length===1?' room':' rooms'):action==='Start'?'Clean all':action)
- if(local&&!online){main.textContent='Sign in to Yeedi';main.onclick=login;return}
+ if(local&&!online){main.textContent=direct?'Look for the Cube':'Sign in to Yeedi';main.onclick=login;return}
  if(online&&!active&&!paused&&device.clean!=='idle'){
   main.textContent='Refresh'
   main.onclick=()=>task(refresh)
@@ -921,7 +926,7 @@ function render(){
  ;({Clean:clean,Rooms:roomPanel,Station:station,Report:reports})[view]()
  drawBar();drawMap()
  document.body.dataset.view=view
- $('foot').textContent=online?'Sweep 61 · Yeedi cloud · Tap battery to refresh':local?'Sweep 61 · Windows controller':'Sweep 61 · Demo · No robot connected.'
+ $('foot').textContent=online?'Sweep 61 · '+(direct?(direct==='simulated'?'SIMULATED Cube':'Local, no cloud')+(Math.abs(device.link?.clock)>120000?' · The Cube\'s clock is '+Math.round(Math.abs(device.link.clock)/60000)+' min off':''):'Yeedi cloud')+' · Tap battery to refresh':local?'Sweep 61 · Windows controller':'Sweep 61 · Demo · No robot connected.'
 }
 for(const v of ['Clean','Rooms','Station','Report']){
  const b=btn(document.querySelector('nav'),'',()=>{marking='';view=v;feedback('');render();document.querySelector('.sheet').scrollTop=0;document.querySelector('main').scrollTop=innerWidth<=860&&['Report','Station'].includes(v)?document.querySelector('.stage').offsetHeight:0})
