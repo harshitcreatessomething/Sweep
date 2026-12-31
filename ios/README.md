@@ -15,3 +15,7 @@ The companion requires the hosted Sweep revision in this branch on sweep.harshit
 ## Test without movement
 
 Use the repository's npm test on Node 24. Validate the iOS build separately in Xcode. With the matching server, open the map while docked. Check only the layers and gestures. Verify sign-out clears the view. Never infer hardware support from the synthetic tests.
+
+## Appearance
+
+Open Map layers and appearance to choose Cloud blue or Warm clay. The native dashboard remembers your choice on this device. The hosted controls retain their existing design.
