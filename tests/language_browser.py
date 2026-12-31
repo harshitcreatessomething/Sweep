@@ -43,6 +43,9 @@ def check_page(t):
         if q['op']=='route':
             assert q['ids']==['1'] and q['base']=='0'
             return r.fulfill(json=dict(plan='fake',ids=['1'],before=2,after=2,legs=[]))
+        if q['op']=='visit':
+            assert q==dict(op='visit',binding='x',do='read')
+            return r.fulfill(json=dict(on=False))
         if q['op']=='cubeLog':
             assert q==dict(op='cubeLog',binding='x')
             return r.fulfill(json=dict(rows=[]))
@@ -168,7 +171,7 @@ def check_page(t):
             fit('editor')
         t.click('#cancel')
     assert ops.count('cubeLog')==1 and ops.count('cube')==1,ops
-    assert not errors and set(ops)<={'session','read','route','cube','cubeLog','cubeZones','cubeSchedule'},(errors,ops)
+    assert not errors and set(ops)<={'session','read','route','cube','cubeLog','cubeZones','cubeSchedule','visit'},(errors,ops)
 
 
 def check_public(browser):
