@@ -13,6 +13,7 @@ struct TrackingChecks {
             try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
         }
         let old = try read(sample)
+        precondition(old.mapSummary == "1 room · No wall data")
         precondition(old.isValid && old.trail == nil && old.rooms.first?.area == nil)
         precondition(old.room(at: old.received)?.name == "Study")
         precondition(old.room(at: old.received.addingTimeInterval(14)) == nil)

@@ -77,7 +77,7 @@ enum Finish: String, CaseIterable {
     var action: Color { self == .cloud ? accent : ink }
     var rooms: [Color] {
         let values = self == .cloud
-            ? [0xB7D2FC,0xC7E5ED,0xDACFF2,0xF5D9BB,0xC4DFD2,0xF5CDCF]
+            ? [0xB7D2FC,0xD5E7FF,0xBEE6F3,0xCDD6FB,0xA5CDF4,0xD7EFF8]
             : [0xF4CEAF,0xDDD9BF,0xF4DEB0,0xE8C6BC,0xD9D1E4,0xC5DADC]
         return values.map { Color(rgb: $0) }
     }
@@ -132,9 +132,14 @@ struct Plan: View {
             }
             if rooms {
                 let palette = finish.rooms
+                let current = frame.room(at: date)
                 for (index, room) in frame.rooms.enumerated() {
+                    let here = current == room
                     let colour = inspected == room ? finish.accent.opacity(0.46) : palette[index % palette.count]
                     context.fill(line(room.points), with: .color(colour))
+                    if here {
+                        context.fill(line(room.points), with: .color(finish.accent.opacity(0.12)))
+                    }
                 }
             }
             if showTrail {
@@ -338,7 +343,7 @@ struct Dashboard: View {
                         HStack {
                             VStack(alignment:.leading,spacing:4) {
                                 Text("My home").font(.largeTitle.bold()).tracking(-1)
-                                Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
+                                Text(frame.mapSummary).font(.subheadline).monospacedDigit()
                                     .foregroundStyle(finish.muted)
                             }
                             Spacer()
@@ -384,10 +389,20 @@ struct Dashboard: View {
                         .foregroundStyle(finish.accent).monospacedDigit()
                 }
             }
-            Label(age >= 120 ? "Position unavailable" :
-                    (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
-                  systemImage:"location.fill").font(.subheadline).monospacedDigit()
-                .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
+            HStack(spacing: 12) {
+                let fresh = age < 15 && !stale
+                Image(systemName: fresh ? "location.fill" : "clock")
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(fresh ? finish.accent : finish.muted)
+                    .background(finish.canvas, in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(fresh ? place : (age >= 120 ? "Position unavailable" : "Last known position"))
+                        .font(.headline)
+                    Text(age >= 120 ? "Waiting for the next reading" :
+                        (age == 0 ? "Updated just now" : "Updated \(age)s ago"))
+                        .font(.caption).foregroundStyle(finish.muted).monospacedDigit()
+                }
+            }.accessibilityElement(children: .combine)
             Button { showing = true } label: {
                 Label("Open controls",systemImage:"slider.horizontal.3")
                     .font(.headline).frame(maxWidth:.infinity,minHeight:54)

@@ -26,6 +26,13 @@ struct FloorFrame: Decodable {
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
     }
 
+    var mapSummary: String {
+        let count = rooms.count
+        let label = count == 1 ? "1 room" : "\(count) rooms"
+        let wallsLabel = walls.isEmpty ? "No wall data" : "Reported walls"
+        return count == 0 ? wallsLabel : label + " · " + wallsLabel
+    }
+
     var isValid: Bool {
         func coordinate(_ value: Double) -> Bool { abs(value) < 1_000_000 }
         func validFix(_ point: Fix) -> Bool {
