@@ -96,7 +96,7 @@ test('bad plans, unknown commands, duplicate IDs and malformed rows are never ed
   assert.equal(list(rows,map).unsupported,1)
   rejects(rows,change(rows,'delete',{sid}),next,map,'STALE')
  }
- for(const rows of [[null],[{}],[row,row],[row,{...row,sid:+sid}],...[{sid:1},{enable:2},{repeat:'0000000'},{minute:60},{hour:-1},{content:{...row.content,name:'other'}}].map(x=>[{...row,...x}])]){
+ for(const rows of [[null],[{}],[row,row],[row,{...row,sid:+sid}],...[{sid:1},{enable:2},{repeat:'000000'},{minute:60},{hour:-1},{content:{...row.content,name:'other'}}].map(x=>[{...row,...x}])]){
   const view=list(rows,map)
   assert.equal(view.canAdd,false);assert.equal(view.unsupported,rows.length);assert.deepEqual(view.items,[])
   rejects(rows,change(rows,'toggle',{sid,enabled:true}),next,map,'STALE')
@@ -146,4 +146,14 @@ test('retargeting rooms preserves unknown JSON numbers outside JavaScript precis
  assert.match(command.data.content.jsonStr,/"extra":9007199254740993/)
  const changed={...command.data,content:{...command.data.content,jsonStr:command.data.content.jsonStr.replace('1e-350','0')}}
  assert.equal(result(command,[changed],map).outcome,'different')
+})
+test('a one-time Yeedi schedule stays visible and read-only without blocking a weekly addition',()=>{
+ const once={...row,repeat:'0000000'},rows=[once]
+ const {items,canAdd,unsupported,version}=list(rows,map)
+ assert.equal(canAdd,true);assert.equal(unsupported,0)
+ assert.deepEqual(items,[{sid,time:'04:07',days:[],enabled:false,rooms:['3','0'],editable:false,once:true,onMap:true}])
+ assert.equal(list(rows,{...map,mid:'other'}).items[0].onMap,false)
+ for(const request of [edit,toggle,remove])rejects(rows,{...request,version},next,map,'STALE')
+ assert.equal(build(rows,map,{...add,version},next).data.act,'add')
+ assert.deepEqual(rows,[{...row,repeat:'0000000'}])
 })

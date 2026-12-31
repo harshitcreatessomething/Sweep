@@ -56,7 +56,7 @@ function planOf(raw){
 }
 function parse(row,map){
  if(!object(row)||!isSid(row.sid)||!integer(row.hour,23)||!integer(row.minute,59)||!integer(row.enable,1)||
-    typeof row.repeat!=='string'||!/^[01]{7}$/.test(row.repeat)||!row.repeat.includes('1')||
+    typeof row.repeat!=='string'||!/^[01]{7}$/.test(row.repeat)||
     !['string','number'].includes(typeof row.mid)||!object(row.content)||row.content.name!=='clean')return null
  const target=planOf(row.content.jsonStr)?.content
  let rooms=null
@@ -65,8 +65,11 @@ function parse(row,map){
   if(!selection(rooms))return null
  }else if(target?.type!=='auto'||Object.hasOwn(target,'value'))return null
  const days=Array.from(row.repeat,(v,i)=>v==='1'?i:-1).filter(i=>i>=0)
- const editable=!!map&&String(row.mid)===map.mid&&(!rooms||rooms.every(id=>map.rooms.some(r=>r.id===id)))
- return {sid:row.sid,time:pad(row.hour)+':'+pad(row.minute),days,enabled:row.enable===1,rooms,editable}
+ const onMap=!!map&&String(row.mid)===map.mid&&(!rooms||rooms.every(id=>map.rooms.some(r=>r.id===id)))
+ // All zeroes describe a one-time job. Its date is outside the weekly
+ // editor's contract. Keep the row intact and refuse even a forged toggle.
+ const once=days.length===0
+ return {sid:row.sid,time:pad(row.hour)+':'+pad(row.minute),days,enabled:row.enable===1,rooms,editable:onMap&&!once,...(once&&{once,onMap})}
 }
 function inspect(rows,map){
  // An unanswered or malformed request must never look like an empty Cube.
