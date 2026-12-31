@@ -139,6 +139,9 @@ header{background:#f0f4fb;border:none}
 #routeView .between{flex-wrap:wrap;gap:4px}
 #routeView .link{min-height:44px;padding:0 4px}
 #routeView h2{margin:0}
+#endpoints{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#endpoints label{min-width:0}
+#endpoints select{padding-inline:8px}
 #routeView #compare{margin-top:14px;width:100%}
 #routeView #result:not(:empty){background:#edf3ff;border-radius:14px;padding:14px;color:#19366b;white-space:pre-line;line-height:1.55}
 #targets button[aria-pressed=true] .swatch{background:#2455db;color:white}
@@ -247,8 +250,11 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
 <small id="coverageHint" hidden></small>
 <button class="link" id="leastCovered" hidden></button>
-<label id="lastRow" hidden>Clean last<select id="lastRoom" aria-describedby="lastHelp"></select></label>
-<small id="lastHelp" hidden>The Cube may pass through this room earlier.</small>
+<div id="endpoints" hidden>
+<label>Clean first<select id="firstRoom" aria-describedby="lastHelp"></select></label>
+<label>Clean last<select id="lastRoom" aria-describedby="lastHelp"></select></label>
+</div>
+<small id="lastHelp" hidden>These choices set cleaning order. The Cube may pass through a room earlier.</small>
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
 <details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
 <button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
@@ -362,7 +368,7 @@ function suggestRoom(){
  note.textContent=range+', about '+least.percent+'% of '+names(least.id)+' has track coverage. Gaps may be furniture or missing readings.'
  note.hidden=false
  btn.textContent='Prioritize '+names(least.id)
- btn.hidden=$('priorityRoom').value===least.id||$('lastRoom').value===least.id
+ btn.hidden=[$('priorityRoom'),$('firstRoom'),$('lastRoom')].some(el=>el.value===least.id)
  btn.onclick=()=>{clearPlan();$('priorityRoom').value=least.id;suggestRoom();$('priorityRoom').focus({preventScroll:true})}
 }
 function itinerary(legs){
@@ -432,16 +438,22 @@ function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
  if(reset){chosen=[];clearPlan();resetAvoidance()}
  const priority=$('priorityRoom'),previous=reset?'':priority.value
- const last=$('lastRoom'),previousLast=reset?'':last.value
- last.replaceChildren(new Option('No preference',''))
- if(chosen.length>1)for(const id of chosen)last.add(new Option(names(id),id))
- if(chosen.length>1&&chosen.includes(previousLast))last.value=previousLast
- $('lastRow').hidden=chosen.length<2
- $('lastHelp').hidden=!last.value
- priority.replaceChildren(new Option('No preference',''))
- if(chosen.length>1)for(const id of chosen)if(id!==last.value)priority.add(new Option(names(id),id))
- if(chosen.length>1&&chosen.includes(previous)&&previous!==last.value)priority.value=previous
- $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2
+ const first=$('firstRoom'),last=$('lastRoom')
+ const keep=el=>!reset&&chosen.length>1&&chosen.includes(el.value)?el.value:''
+ const start=keep(first),end=keep(last)
+ function stops(menu,current,exclude){
+  menu.replaceChildren(new Option('Any room',''))
+  if(chosen.length>1)for(const id of chosen){
+   if(!exclude.includes(id))menu.add(new Option(names(id),id))
+  }
+  if(current&&chosen.includes(current)&&!exclude.includes(current)&&chosen.length>1)menu.value=current
+ }
+ stops(first,start,[end])
+ stops(last,end,[start])
+ stops(priority,previous,[start,end])
+ $('endpoints').hidden=chosen.length<2
+ $('lastHelp').hidden=!first.value&&!last.value
+ $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2||priority.options.length<2
  suggestRoom()
  $('routeCount').textContent=chosen.length+' selected'
  avoidance(rooms,base)
@@ -471,23 +483,29 @@ function routes(reset){
  $('compare').disabled=!chosen.length||!$('baseRoom').value
  if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
 }
-$('lastRoom').onchange=()=>{clearPlan();routes(false)}
+$('firstRoom').onchange=$('lastRoom').onchange=()=>{clearPlan();routes(false)}
 $('priorityRoom').onchange=()=>{clearPlan();suggestRoom()}
 $('baseRoom').onchange=()=>{clearPlan();routes(false)}
 $('compare').onclick=async()=>{
  clearPlan()
  const attempt=comparison,priority=$('priorityRoom').value
- const last=$('lastRoom').value
- const request={op:'route',...(avoided.size?{avoid:[...avoided]}:{}),...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
+ const first=$('firstRoom').value,last=$('lastRoom').value
+ const request={op:'route',...(first?{first}:{}),...(avoided.size?{avoid:[...avoided]}:{}),...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
  $('result').textContent='Comparing routes…'
  try{
   const r=await api(request)
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
+  if((first&&(r.first!==first||r.ids[0]!==first))||(last&&(r.last!==last||r.ids.at(-1)!==last)))throw Error('Could not confirm your cleaning order. Refresh Sweep and try again.')
   if(request.avoid?.length&&(!Array.isArray(r.avoid)||request.avoid.some(id=>!r.avoid.includes(id))||r.legs.some(leg=>[leg.to,...leg.via].some(id=>avoided.has(id)))))throw Error('Could not verify this detour. Refresh the map and try again.')
   const path=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')
   const changed=r.ids.join()!==chosen.join()
-  const extra=last?r.after-r.unconstrained:0
-  const summary=last?names(last)+' last · '+(r.before===r.after?'':r.before+' → ')+r.after+' doorway crossings\n'+(extra?extra+' extra '+(extra===1?'crossing':'crossings')+' to finish there.':'No extra crossings.'):r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Shortest route')
+  const order=[first&&names(first)+' first',last&&names(last)+' last'].filter(Boolean).join(' · ')
+  const crossings=(r.before===r.after?'':r.before+' → ')+r.after+' doorway crossings'
+  let summary=crossings
+  if(order){
+   const extra=r.after-r.unconstrained
+   summary=order+'\n'+crossings+' · '+(extra?'+'+extra+' vs shortest':'No extra crossings')
+  }else if(r.after===r.before)summary+=changed?' · Tied for shortest':' · Shortest route'
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   const detour=request.avoid?'\nAvoiding '+request.avoid.map(names).join(', '):''
   $('result').textContent=summary+'\n'+path+earlier+detour
@@ -901,7 +919,7 @@ $('fwCheck').onclick=async()=>{
 }
 function promptUser(){
  resetFiles()
- clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()
+ clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
@@ -966,7 +984,7 @@ async function sync(){
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
-   if(reset){chosen=[];resetAvoidance();showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()}
+   if(reset){chosen=[];resetAvoidance();showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()}
    cover=result.coverage
    if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }

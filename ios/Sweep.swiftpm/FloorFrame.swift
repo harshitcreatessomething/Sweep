@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct FloorFrame: Decodable {
     struct Fix: Decodable {
