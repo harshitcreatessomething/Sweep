@@ -112,13 +112,15 @@ function book(store){
      if(live&&mine&&!fits(mine,live.points,old)){
       const stamp=merged.editTimes[id]??1
       if(!(merged.parked?.[id]?.stamp>=stamp))park(merged,id,{edit:mine,points:live.points,stamp})
-      delete merged.edits[id]
+      delete merged.edits[id];delete merged.editTimes[id]
      }
      indexed.set(id,old)
     }
     const edit=saved.edits[id],aside=saved.parked?.[id],room=indexed.get(id)
     const stamp=saved.editTimes?.[id]??(edit?1:0)
-    for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[])]){
+    const own=merged.parked?.[id]
+    // Our own parked label may fit the outline that was just adopted.
+    for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[]),...(own?[own]:[])]){
      const mine=merged.edits[id],current=merged.editTimes[id]??(mine?1:0),kept=merged.parked?.[id]
      if(!item.stamp||item.stamp<current)continue
      if(!item.edit){

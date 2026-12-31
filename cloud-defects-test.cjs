@@ -158,3 +158,45 @@ test('more than 80 merged rooms keep the named ones and never block saving',asyn
  assert.equal((await b.read(next)).cloud,'saved')
  assert.ok(['1','2'].every(id=>row(net).floor.rooms.some(r=>r.room===id)))
 })
+
+const {book}=require('./floor-book.cjs')
+const copy=(...steps)=>{
+ const b=book({read:()=>null,write(){}}),real=Date.now
+ try{
+  for(const [at,x,name] of steps){
+   Date.now=()=>at
+   if(x!==null)b.observe({mid:'1',at,lines:[square('1',x)]})
+   if(name)b.edit({revision:b.snapshot().revision,room:'1',names:[name]})
+  }
+ }finally{Date.now=real}
+ return b
+}
+test('merging in either order shows the same label, a returning outline brings its name back',()=>{
+ for(const [a,b,shown,parked] of [
+  // Named, moved away. The other copy sees the outline back in its place.
+  [[[1000,0,'Den'],[1100,5000]],[[900,0,'Old'],[1200,0]],'Den',undefined],
+  // The later name was given to an outline that is already gone. Keep both.
+  [[[1000,0,'Den']],[[900,5000,'Hall'],[1200,5000]],'Hall','Den']
+ ])for(const [mine,other] of [[a,b],[b,a]]){
+  const local=copy(...mine)
+  assert.equal(local.reconcile(copy(...other).snapshot()),true)
+  const s=local.snapshot()
+  assert.equal(s.edits['1']?.names[0],shown)
+  assert.equal(s.parked?.['1'].edit.names[0],parked)
+ }
+})
+test('two processes with a moved room keep the name of the current outline in the cloud',async t=>{
+ cloud.reset()
+ const net=await d1(t),at=Date.now()
+ const first=await boot(t,net.archive()),a=browser()
+ await a.open(first);first.draw([square('1',5000)],at-5000);await a.read(first)
+ assert.equal((await a.name(first,'1',['Hall'])).cloud,'saved')
+ const next=await boot(t,net.archive()),b=browser(custom,backup('1',copy([at-9000,0]).snapshot()))
+ await b.open(next);net.mode='down';next.draw([square('1')],at-8000);await b.read(next)
+ await b.name(next,'1',['Den']);net.mode=null
+ await next.stop()
+ const last=await boot(t,net.archive()),c=browser(custom,b.backup)
+ await c.open(last);await last.floor('1');last.draw([square('1')],at-8000);await c.read(last)
+ assert.deepEqual(row(net).floor.edits['1'].names,['Hall'])
+ assert.deepEqual(row(net).floor.parked['1'].edit.names,['Den'])
+})
