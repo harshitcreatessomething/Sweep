@@ -133,3 +133,17 @@ test('readback reflects what is actually stored with no reliance on a successful
  assert.equal(result(mod,[{...row,enable:1,future:{}}],map).outcome,'different')
  assert.equal(result(mod,[{...row,enable:1}],map).outcome,'confirmed')
 })
+test('a changed floor revision invalidates a reviewed plan even if all IDs and names survived',()=>{
+ const a={...map,revision:3},b={...map,revision:4}
+ const version=list([row],a).version
+ for(const request of [edit,toggle,remove])rejects([row],{...request,version},next,b,'STALE')
+})
+test('retargeting rooms preserves unknown JSON numbers outside JavaScript precision',()=>{
+ const raw='{"router":"plan","content":{"type":"auto","vendor":1e-350},"extra":9007199254740993}'
+ const stored={...row,content:{name:'clean',jsonStr:raw}}
+ const command=build([stored],map,{...edit,version:list([stored],map).version})
+ assert.match(command.data.content.jsonStr,/"vendor":1e-350/)
+ assert.match(command.data.content.jsonStr,/"extra":9007199254740993/)
+ const changed={...command.data,content:{...command.data.content,jsonStr:command.data.content.jsonStr.replace('1e-350','0')}}
+ assert.equal(result(command,[changed],map).outcome,'different')
+})

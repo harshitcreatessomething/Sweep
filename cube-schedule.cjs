@@ -21,6 +21,7 @@ function newSid(milliseconds,digit){
 // fields the UI never receives, and preserve array order and literal jsonStr.
 function canonical(x,depth=0){
  if(depth>24)refuse('UNREADABLE')
+ if(JSON.isRawJSON(x))return x.rawJSON
  if(Array.isArray(x))return '['+x.map(v=>canonical(v,depth+1)).join(',')+']'
  if(object(x))return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k],depth+1)).join(',')+'}'
  if(x===null||['string','boolean'].includes(typeof x)||Number.isFinite(x)&&Math.abs(x)<=Number.MAX_SAFE_INTEGER)return JSON.stringify(x)
@@ -33,7 +34,11 @@ function mapInfo(map){
  const rooms=map.rooms??[]
  if(!Array.isArray(rooms)||rooms.length>80||rooms.some(r=>!object(r)||!roomId(r.id)||typeof r.name!=='string')||
     new Set(rooms.map(r=>r.id)).size!==rooms.length)return null
- return {mid:String(mid),rooms:rooms.map(({id,name})=>({id,name}))}
+ // The host can bind a stable floor revision or geometry digest to the
+ // review, even if the same room identifiers and names are reused.
+ const revision=map.revision??null
+ if(revision!==null&&!Number.isSafeInteger(revision)&&!(typeof revision==='string'&&revision.length<=128))return null
+ return {mid:String(mid),revision,rooms:rooms.map(({id,name})=>({id,name}))}
 }
 function selection(ids){
  return Array.isArray(ids)&&ids.length>0&&ids.length<=12&&ids.every(roomId)&&new Set(ids).size===ids.length
@@ -42,7 +47,8 @@ function selection(ids){
 function planOf(raw){
  if(typeof raw!=='string'||raw.length>16384)return null
  try{
-  const plan=JSON.parse(raw)
+  // Node 24 can preserve numeric extensions even beyond JS precision.
+  const plan=JSON.parse(raw,(_,v,context)=>typeof v==='number'?JSON.rawJSON(context.source):v)
   const keys=text=>text.match(/"(?:[^"\\]|\\.)*"|:/g)?.filter(t=>t===':').length
   if(!object(plan)||plan.router!=='plan'||!object(plan.content)||keys(raw)!==keys(canonical(plan)))return null
   return plan
