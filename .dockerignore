@@ -41,6 +41,7 @@
 !web-lanes.js
 !web-zone.js
 !web-cube.js
+!web-schedule.js
 !cube-settings.cjs
 !cube-schedule.cjs
 !insights.cjs

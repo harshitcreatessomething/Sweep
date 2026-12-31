@@ -18,7 +18,7 @@ HOME = dict(sid=SID, enabled=True, editable=True, **HOME_JOB)
 
 def mount(browser, width, height):
     page = open_page(browser, width, height)
-    page.add_script_tag(path='web-schedule.js')
+    assert page.evaluate('typeof window.SweepSchedule?.mount') == 'function'
     page.evaluate("""()=>{
       const el = document.createElement('div')
       el.id = 'testSchedule'
@@ -85,12 +85,14 @@ def confirm(p, op, version, response, **args):
 def double_tap(p):
     # On this narrow screen a fingertip can hit both the initial action
     # and the newly rendered confirmation without a chance to review.
-    for op, x in [('toggle', 180), ('delete', 258)]:
+    for op in ['toggle', 'delete']:
         read(p, dict(HOME, enabled=False))
         action(p, op).evaluate("a=>a.scrollIntoView({block:'center'})")
-        p.touchscreen.tap(x, 330)
+        rect = action(p, op).bounding_box()
+        x, y = rect['x'] + rect['width'] * .75, rect['y'] + rect['height'] * .6
+        p.touchscreen.tap(x, y)
         assert action(p, 'confirm').is_disabled()
-        p.touchscreen.tap(x, 330)
+        p.touchscreen.tap(x, y)
         assert not p.evaluate('requests.length'), op
         action(p, 'cancel').click()
 
