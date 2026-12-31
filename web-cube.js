@@ -42,7 +42,7 @@ const cubePanel=(()=>{
   if(busy)return
   const mine=++turn
   question('');lock(true);tell(working)
-  try{const data=await api(q);if(mine===turn)done(data)}
+  try{const data=await(q.op==='cube'?api(q):whileChanging(()=>api(q)));if(mine===turn)done(data)}
   catch(e){if(mine===turn)tell(e.message,true)}
   finally{if(mine===turn){lock(false);draw()}}
  }

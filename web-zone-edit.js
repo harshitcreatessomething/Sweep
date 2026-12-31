@@ -119,7 +119,7 @@ const zoneEditor=(()=>{
   if(busy)return
   const mine=++turn
   busy=true;tell(working);draw()
-  try{const result=await api(q);if(mine===turn)done(result)}
+  try{const result=await(q.op==='cubeZones'?api(q):whileChanging(()=>api(q)));if(mine===turn)done(result)}
   catch(e){if(mine===turn)tell(e.name==='Error'?e.message:'Connection lost. Read the zones again before you try again.',true)}
   finally{if(mine===turn){busy=false;draw()}}
  }
