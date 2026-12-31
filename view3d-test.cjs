@@ -126,7 +126,7 @@ test('a name needs room inside its outline and keeps clear of the robot',()=>{
  assert.equal(g.labelSpot(outline,anchor,80,20,[],()=>false),null)
 })
 test('the page carries the 3D view once, with no outside file, eval or command',()=>{
- const html=require('./web-page.cjs').page(),part=html.slice(html.lastIndexOf('<style>'))
+ const html=require('./web-page.cjs').page(),part=html.slice(html.lastIndexOf('<style>'),html.indexOf('<style id="demoLaunchStyle">'))
  assert.doesNotThrow(()=>new Function(part.split('<script>')[1].split('</script>')[0]))
  assert.match(part,/function wallTree/)
  assert.doesNotMatch(part,/\/\*GEOMETRY\*\/|https?:|\beval\(|new Function|fetch\(|\bapi\(|operate\(/)

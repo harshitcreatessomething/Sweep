@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
+from theme_browser import AUDIT
 
 
 def page(schedules):
@@ -93,6 +94,9 @@ def check(t, width):
         assert not t.evaluate(UNNAMED), t.evaluate(UNNAMED)
         cut = t.evaluate("()=>[...document.querySelectorAll('#schedule *')].filter(e=>e.getClientRects().length&&!e.closest('#schDays,#schSwitch i')&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.id||e.className||e.tagName)")
         assert not cut, cut
+        # Every visible text and field border has enough contrast, in light and dark.
+        faint = t.evaluate(AUDIT)['out']
+        assert not faint, faint
 
     def reload(**extra):
         data.update(extra)
@@ -261,6 +265,11 @@ if __name__ == '__main__':
             check(context.new_page(), width)
             context.close()
             print('schedule', width, 'ok')
+        for width in (320, 1366):
+            context = browser.new_context(viewport=dict(width=width, height=844), color_scheme='dark', timezone_id='America/Toronto', locale='en-US')
+            check(context.new_page(), f'dark-{width}')
+            context.close()
+            print('schedule dark', width, 'ok')
         # Another zone than the schedule's: its times stay in the owner's zone.
         context = browser.new_context(viewport=dict(width=390, height=844), timezone_id='Asia/Kolkata', locale='en-GB')
         check(context.new_page(), 'kolkata')

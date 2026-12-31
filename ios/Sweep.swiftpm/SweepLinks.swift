@@ -5,9 +5,10 @@ import Foundation
 enum SweepLinks {
     static let host = "sweep.harshitpatel.me"
     static let privacy = URL(string: "https://" + host + "/privacy")!
+    static let about = URL(string: "https://" + host + "/about")!
     static let support = URL(string: "https://" + host + "/support")!
 
     static func publicPage(_ url: URL?) -> URL? {
-        [privacy, support].first { $0.absoluteString == url?.absoluteString }
+        [privacy, support, about].first { $0.absoluteString == url?.absoluteString }
     }
 }

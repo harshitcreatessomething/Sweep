@@ -1,13 +1,12 @@
 'use strict'
-// Exercise the exact simulation shipped inside the sign-in page. Only the
+// Exercise the exact simulation that the sign-in page opens. Only the
 // clock and label lookup are stand-ins. No DOM, transport, storage or bridge.
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
-const vm=require('node:vm'),{gunzipSync}=require('node:zlib')
-const {page}=require('./web-page.cjs'),zoneMarks=require('./zone-marks.cjs')
+const vm=require('node:vm'),zlib=require('node:zlib'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {page,demo}=require('./web-page.cjs'),zoneMarks=require('./zone-marks.cjs')
 const {today}=require('./insights.cjs'),{fixes}=require('./notice-rules.cjs')
-const packed=page().match(/atob\('([A-Za-z0-9+/=]{200,})'/)[1]
-const html=gunzipSync(Buffer.from(packed,'base64')).toString()
+const html=demo()
 const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
 const source=section('const settingsRows=','for(const [title,field,options]')+
  section('function demoApi(){','\nlet api\n')+'\ndemoApi()'
@@ -113,4 +112,31 @@ test('room and area previews use the real restrictions and only confirmed, curre
  const zone=await api(area)
  await act('ZoneRun',{plan:zone.plan,confirm:true})
  assert.deepEqual((await read(900)).state.zone,area.corners)
+})
+
+test('the sign-in page stays small, and the demo is a plain compressed download without a session',async t=>{
+ const sent=page()
+ assert.ok(!sent.includes('function demoApi('),'the demo must not travel with every visit')
+ assert.ok(zlib.brotliCompressSync(sent,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}).length<230000)
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-demo-'))
+ const server=require('./hosted.cjs').create({origin:'https://test.example',key:Buffer.alloc(32,6),dir})
+ await new Promise(done=>server.listen(0,'127.0.0.1',done))
+ t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
+ const get=(url,coding)=>new Promise((resolve,reject)=>http.get({port:server.address().port,path:url,
+  headers:{host:'test.example','x-forwarded-proto':'https',...(coding&&{'accept-encoding':coding})}},r=>{
+  const parts=[];r.on('data',b=>parts.push(b));r.on('end',()=>resolve({status:r.statusCode,headers:r.headers,body:Buffer.concat(parts)}))
+ }).on('error',reject))
+ for(const [url,text,type] of [['/',null,'text/html'],['/demo',html,'text/plain'],['/privacy',null,'text/html']]){
+  const plain=await get(url)
+  assert.equal(plain.status,200);assert.equal(plain.headers['content-encoding'],undefined)
+  if(text)assert.equal(plain.body.toString(),text)
+  for(const [coding,open] of [['gzip, deflate, br',zlib.brotliDecompressSync],['gzip',zlib.gunzipSync]]){
+   const small=await get(url,coding)
+   assert.equal(small.headers['content-encoding'],coding==='gzip'?'gzip':'br')
+   assert.match(small.headers.vary,/Accept-Encoding/)
+   assert.match(small.headers['content-type'],new RegExp('^'+type))
+   assert.equal(small.headers['x-content-type-options'],'nosniff');assert.equal(small.headers['set-cookie'],undefined)
+   assert.ok(open(small.body).equals(plain.body))
+  }
+ }
 })

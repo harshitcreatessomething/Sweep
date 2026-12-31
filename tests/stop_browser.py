@@ -121,12 +121,101 @@ def check_restart(b, width, height):
     t.close()
 
 
+
+def check_still(b, width, height):
+    # The trail of a cleaning appears with the first positions. It must not push Stop away.
+    t = open_page(b, width, height)
+    top = "document.querySelector('#deck [data-cmd=\\'Stop\\']').getBoundingClientRect().top+scrollY"
+    idle = t.evaluate(top)
+    t.state.update(clean='cleaning', dock='not charging')
+    t.frame.update(at=120, location=dict(x=3000, y=2000, age=500), trail=[dict(x=1000+i*200, y=2000, age=9000-i*900) for i in range(9)])
+    t.evaluate('sync()')
+    until(t, "!document.querySelector('#trailBar').hidden")
+    assert t.evaluate(top) == idle, (width, idle, t.evaluate(top))
+    t.state.update(clean='error')
+    t.frame['at'] = 140
+    t.evaluate('sync()')
+    until(t, "document.querySelector('#status').dataset.tone==='bad'")
+    assert t.evaluate(top) == idle and not t.errors, t.errors
+    t.close()
+
+
+def check_signed_out(b):
+    # Access was removed, or a restarted server does not remember this browser. The sign-in form
+    # takes the place of the controls, so it has to say that the press did nothing.
+    for code, stop, rest in [('en', 'Stop was not sent. Use the button on the Cube.', 'Nothing was sent.'),
+                             ('fr', 'La commande d’arrêt n’a pas été envoyée. Utilisez le bouton du Cube.', 'Rien n’a été envoyé.')]:
+        for button, said, answer in [('Stop', stop, dict(login=True)), ('Pause', rest, dict(login=True, expired=True)), ('Stop', stop, None)]:
+            t = open_page(b, 390, 844)
+            t.evaluate('c=>sweepLanguage(c)', code)
+            t.state.update(clean='cleaning', dock='not charging')
+            t.evaluate('sync()')
+            until(t, "document.querySelector('#go').dataset.cmd==='Pause'")
+            t.refuse.add('control')
+            t.route('**/floor', lambda r: r.fulfill(json=answer) if answer and r.request.post_data_json['op'] == 'session' else
+                    r.fulfill(status=503, json={}) if r.request.post_data_json['op'] == 'session' else r.fallback())
+            t.click('#deck [data-cmd="'+button+'"]')
+            until(t, "document.querySelector('main').hidden&&document.querySelector('#error').textContent!==''")
+            t.wait_for_timeout(2600 if answer is None else 100)
+            shown = t.inner_text('#error')
+            assert shown.startswith(said), (code, button, answer, shown)
+            assert not t.writes and not t.errors, (t.writes, t.errors)
+            t.close()
+
+
+def check_translated(b):
+    # Safari drops a click when the pressed label is rewritten. A status refresh must leave a
+    # translated Stop alone, as it does in English.
+    t = open_page(b, 390, 844)
+    t.state.update(clean='cleaning', dock='not charging')
+    for code, stop, every in [('fr', 'Arrêter', 'Tout arrêter'), ('de', 'Stopp', 'Alles stoppen'), ('en', 'Stop', 'Stop all')]:
+        t.evaluate('c=>sweepLanguage(c)', code)
+        writes = t.evaluate('''async()=>{
+          let n=0
+          const watch=new MutationObserver(rows=>n+=rows.length)
+          watch.observe(document.querySelector('#deck [data-cmd="Stop"]'),{childList:true,characterData:true,subtree:true})
+          for(let i=0;i<4;i++){await sync();buttons()}
+          await new Promise(requestAnimationFrame)
+          return n}''')
+        assert writes == 0, (code, writes)
+        label = lambda: t.inner_text('#deck [data-cmd="Stop"]').strip()
+        assert label() == stop
+        t.evaluate('activeView=4;buttons()')
+        assert label() == every
+        t.evaluate('activeView=0;buttons()')
+        assert label() == stop
+    # A result can name the rooms of the job. A room called like a command keeps its name.
+    t.state.update(clean='paused', jobIds=['0', '1'])
+    t.frame['coverage']['rooms'][0]['name'], t.frame['coverage']['rooms'][1]['name'] = 'Water', 'Dock'
+    t.frame['coverage'].update(revision=2)
+    t.evaluate('sync()')
+    until(t, "names('0')==='Water'")
+    t.frame['at'] = 200
+    t.evaluate("sweepLanguage('de');expect={action:'Pause',states:['paused'],at:199,time:Date.now()};sync()")
+    until(t, '!expect')
+    for place in ['#feedback', '#steerNote', '#nearStop span']:
+        shown = t.locator(place).text_content()
+        assert shown.startswith('Pausiert · ') and shown.endswith(' · Water, Dock') and 'Akku' in shown, (place, shown)
+    # The next message carries no label from this one.
+    t.evaluate("feedback('Check the Cube now.',true)")
+    until(t, "document.querySelector('#feedback').textContent==='Prüfen Sie jetzt den Cube.'")
+    assert not t.errors, t.errors
+    t.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for size in [(320, 568), (390, 844), (667, 375), (844, 390), (1366, 768)]:
             check_reach(b, *size)
             print('Stop in reach', *size, 'passed', flush=True)
+        for size in [(320, 568), (390, 844), (1366, 768)]:
+            check_still(b, *size)
+        print('Stop stays in place passed', flush=True)
         check_restart(b, 390, 844)
         print('Stop after a server restart passed', flush=True)
+        check_signed_out(b)
+        print('A Stop that could not be sent says so on the sign-in form passed', flush=True)
+        check_translated(b)
+        print('A translated Stop stays untouched during refreshes passed', flush=True)
         b.close()

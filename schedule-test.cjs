@@ -152,3 +152,13 @@ test('every sentence of the schedules exists in all languages, with its numbers 
   for(const text of table[key]){assert.ok(text.trim(),key);assert.deepEqual((text.match(/\{\d\}/g)||[]).sort(),(key.match(/\{\d\}/g)||[]).sort(),text)}
  }
 })
+test('a page without schedules carries none of their texts, and loses no other text',()=>{
+ const table=require('./ios/Sweep.swiftpm/SweepText.json'),{page}=require('./web-page.cjs'),{words}=require('./schedule-words.cjs')
+ const rows=html=>new Set(Object.keys(table).filter(key=>html.includes(JSON.stringify(key).replaceAll('<','\\u003c')+':[')))
+ const off=rows(page()),on=rows(page({schedules:true})),gone=[...on].filter(key=>!off.has(key)),all=new Set(words())
+ assert.ok(gone.length>140,String(gone.length))
+ // Only sentences that the schedules themselves show may be left out.
+ assert.deepEqual(gone.filter(key=>!all.has(key)),[])
+ for(const key of ['Stop','On','Off','Sign in again.','Weekly reminder','Clean all'])assert.ok(off.has(key),key)
+ assert.deepEqual([...off].filter(key=>/schedule/i.test(key)),[])
+})

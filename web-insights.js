@@ -3,8 +3,9 @@
 let runLog=null,shownToday,shownWeeks,duePlan=[]
 const todayCard=document.createElement('section')
 todayCard.id='today'
-todayCard.innerHTML=`<h2>Today</h2><p id="todayText"></p><ul id="todayRooms"></ul>
-<button class="primary" id="planDue" hidden>Plan these rooms</button>
+todayCard.innerHTML=`<h2>Today</h2><p id="todayText"></p>
+<button class="secondary" id="planDue" hidden>Plan these rooms</button>
+<details id="todayWhy" hidden><summary>Why these rooms</summary><ul id="todayRooms"></ul></details>
 <small id="todayNote"></small>`
 cleanPane.prepend(todayCard)
 const weekCard=document.createElement('section')
@@ -16,8 +17,8 @@ weekCard.innerHTML=`<h2>Cleaning by week</h2><dl id="weekTotals"></dl>
 $('cleaningHistory').before(weekCard)
 const careCard=document.createElement('section')
 careCard.id='care';careCard.hidden=true
-careCard.innerHTML='<h2>Care</h2><ol id="careList"></ol><small>Turn the Cube off before you handle its parts. Sweep can’t reset these counts.</small>'
-$('firmware').before(careCard)
+careCard.innerHTML='<h3>Care</h3><ol id="careList"></ol><small>Turn the Cube off before you handle its parts. Sweep can’t reset these counts.</small>'
+$('reports').before(careCard)
 // Route chips say when each room was last run, and how long the choice may take.
 const routeTime=document.createElement('p')
 routeTime.id='routeTime';routeTime.hidden=true
@@ -67,8 +68,8 @@ function showToday(){
   const item=document.createElement('li'),title=document.createElement('b'),small=document.createElement('small')
   title.textContent=name;small.textContent=detail;item.append(title,small);return item
  }))
- $('planDue').hidden=!duePlan.length
- $('todayNote').textContent=runLog?'From runs Sweep saw. Some may be missing.':''
+ $('planDue').hidden=!duePlan.length;$('todayWhy').hidden=!rows.length
+ $('todayNote').textContent=found?'From runs Sweep saw. Some may be missing.':''
 }
 function firstWeekday(){
  try{

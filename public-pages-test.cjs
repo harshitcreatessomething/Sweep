@@ -26,18 +26,19 @@ async function fixture(t,options={}){
  })
 }
 
-test('public pages need no session and never load account data, scripts or external assets',async t=>{
+test('public pages need no session and never load account data or external assets',async t=>{
  cloud.reset()
  let reads=0
  const call=await fixture(t,{archive:{get(){reads++;throw Error('offline')}},supportEmail:'help@example.org'})
- for(const page of ['/privacy','/support']){
+ for(const page of ['/privacy','/support','/about']){
   const first=await call(page)
   assert.equal(first.status,200,page)
   const {headers,body}=first
   assert.match(headers['content-type'],/^text\/html; charset=utf-8$/)
   assert.match(headers['content-security-policy'],/default-src 'none'/)
   assert.match(headers['content-security-policy'],/frame-ancestors 'none'/)
-  assert.doesNotMatch(headers['content-security-policy'],/script-src|connect-src/)
+  if(page==='/about')assert.equal(headers['content-security-policy'],require('./public-pages.cjs').aboutPolicy)
+  else assert.doesNotMatch(headers['content-security-policy'],/script-src|connect-src/)
   assert.equal(headers['x-content-type-options'],'nosniff')
   assert.equal(headers['referrer-policy'],'no-referrer')
   assert.match(headers['cache-control'],/no-store/)
@@ -47,8 +48,19 @@ test('public pages need no session and never load account data, scripts or exter
   assert.match(body,/not affiliated with Yeedi or Ecovacs/i)
   assert.match(body,/href="\/privacy"/)
   assert.match(body,/href="\/support"/)
-  assert.match(body,/href="mailto:help@example.org"/)
-  assert.doesNotMatch(body,/private@example|<script|<form|<iframe|src=|https?:\/\//i)
+  if(page==='/about'){
+   assert.match(body,/<button id="tryDemo"/)
+   assert.match(body,/fetch\('\/demo',\{credentials:'omit'/)
+   assert.doesNotMatch(body,/function demoApi|\/floor|document\.cookie|localStorage|sessionStorage/)
+   assert.match(body,/Yeedi Cube, a Yeedi account and an invitation/)
+   assert.match(body,/prefers-color-scheme:dark/)
+   assert.doesNotMatch(body,/mailto:|url\(|@import/i)
+  }else{
+   assert.doesNotMatch(body,/<script/i)
+   assert.match(body,/href="\/about"/)
+   assert.match(body,/href="mailto:help@example.org"/)
+  }
+  assert.doesNotMatch(body,/private@example|<form|<iframe|src=|https?:\/\//i)
   for(const opts of [{direct:true},{headers:{host:alias}},{headers:{cookie:'__Host-sweep='+'a'.repeat(64)}}]){
    const r=await call(page,opts)
    assert.equal(r.status,200)
@@ -69,17 +81,36 @@ test('public pages need no session and never load account data, scripts or exter
  assert.equal(reads,0)
 })
 
+test('About opens the isolated sample even for a remembered account',async t=>{
+ cloud.reset()
+ let reads=0
+ const call=await fixture(t,{archive:{get(){reads++;throw Error('offline')}}})
+ for(const direct of [true,false])for(const language of ['en','fr','es','de','hi','gu']){
+  const headers={cookie:'__Host-sweep='+'a'.repeat(64)+'; sweepLang='+language}
+  const about=await call('/about',{direct,headers})
+  assert.equal(about.status,200)
+  assert.equal(about.headers['content-language'],language)
+  assert.equal(about.headers['set-cookie'],undefined)
+  assert.ok(about.body.includes('<html lang="'+language+'">'))
+  assert.ok(about.body.includes("setAttribute('sandbox','allow-scripts allow-downloads')"))
+  assert.doesNotMatch(about.body,/allow-same-origin|type="password"/)
+  assert.ok(Buffer.byteLength(about.body)<25000)
+ }
+ assert.deepEqual(cloud.sent,[])
+ assert.equal(reads,0)
+})
+
 test('public pages preserve host, HTTPS and exact route boundaries',async t=>{
  const call=await fixture(t)
  for(const direct of [false,true]){
-  for(const page of ['/privacy','/support']){
+  for(const page of ['/privacy','/support','/about','/demo']){
    for(const method of ['POST','OPTIONS','PUT','DELETE']){
     assert.equal((await call(page,{method,direct})).status,direct?403:404)
    }
    assert.equal((await call(page,{direct,headers:{host:'other.example.org'}})).status,403)
    assert.equal((await call(page,{direct,headers:{'x-forwarded-proto':'http'}})).status,403)
   }
-  for(const path of ['/floor','/privacy/../floor','/support.js','/support/other','/privacy?account=test','/constructor']){
+  for(const path of ['/floor','/privacy/../floor','/support.js','/support/other','/privacy?account=test','/about?account=test','/about/','/demo?lang=en','/demo/','/constructor']){
    assert.equal((await call(path,{direct})).status,direct?403:404)
   }
  }
@@ -105,6 +136,13 @@ test('the privacy page names the kept position replays, with the limit the code 
  const text=documents({archive:true,render:true})['/privacy']
  assert.match(text,new RegExp('up to '+LIMIT+' of the latest runs[^.]*positions[^.]*replay'))
  assert.match(text,/removal of your Sweep maps, edits, cleaning history and replays/)
+})
+test('the privacy page names the stored zones and the language that the browser remembers',()=>{
+ const text=require('./public-pages.cjs').documents({archive:true,render:true})['/privacy']
+ assert.match(text,/keeps the no-go lines, no-go areas and no-mop areas that the Cube reports/)
+ const page=fs.readFileSync(path.join(__dirname,'web-language.js'),'utf8')
+ assert.match(page,/setItem\('sweep\.language'/);assert.match(page,/sweepLang='\+code\+'; Path=\/; Max-Age=31536000/)
+ assert.match(text,/remembers the language you choose[^.]*cookie that holds only the language and lasts one year/)
 })
 test('the container gets every file the hosted server and its page load, and the build context allows them',()=>{
  const text=file=>fs.readFileSync(path.join(__dirname,file),'utf8')

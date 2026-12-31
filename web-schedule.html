@@ -1,47 +1,49 @@
 <style>
-#schedule{margin:0 0 18px;padding:14px 16px;border:1px solid #dbe3f0;border-radius:16px}
+#schedule{margin:0 0 18px;padding:14px 16px;border:1px solid var(--line);border-radius:16px}
 #schedule h2{margin:0}
-#schedule p{margin:6px 0 0;font-size:14px;line-height:1.45;color:#354666;overflow-wrap:anywhere}
+#schedule>.between{gap:8px;flex-wrap:wrap}
+@media(max-width:375px){#schedule #schSwitch{font-size:13px;gap:6px}}
+#schedule p{margin:6px 0 0;font-size:14px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}
 #schedule p:empty{display:none}
-#schedule p b{color:#141f36}
-#schedule small{display:block;font-size:13px;line-height:1.45;color:#52627a}
-#schSwitch{display:flex;align-items:center;gap:8px;padding:0;font-size:14px;color:#141f36}
-#schSwitch i{width:48px;height:28px;border-radius:28px;background:#6b7a92;position:relative;flex:none}
+#schedule p b{color:var(--ink)}
+#schedule small{display:block;font-size:13px;line-height:1.45;color:var(--muted)}
+#schSwitch{display:flex;align-items:center;gap:8px;padding:0;font-size:14px;color:var(--ink)}
+#schSwitch i{width:48px;height:28px;border-radius:28px;background:var(--edge);position:relative;flex:none}
 #schSwitch i:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff}
-#schSwitch[aria-checked=true] i{background:#2455db}
+#schSwitch[aria-checked=true] i{background:var(--brand)}
 #schSwitch[aria-checked=true] i:after{left:23px}
-#schSwitch:disabled{cursor:default;color:#52627a;opacity:1}
-#schSwitch:disabled i{background:#aab5c7}
-#schSwitch:focus-visible,#schedule :is(button,summary,input):focus-visible{outline:3px solid #2455db;outline-offset:2px}
-#schedule #schNotice{color:#19366b;font-weight:600}
-#schedule #schNotice[data-alert=true],#schedule .schAlert{color:#a62a27}
+#schSwitch:disabled{cursor:default;color:var(--muted);opacity:1}
+#schSwitch:disabled i{background:var(--track)}
+#schSwitch:focus-visible,#schedule :is(button,summary,input):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#schedule #schNotice{color:var(--info);font-weight:600}
+#schedule #schNotice[data-alert=true],#schedule .schAlert{color:var(--bad)}
 #schList{list-style:none;margin:10px 0 0;padding:0}
-#schList li{padding:12px 0 6px;border-top:1px solid #dbe3f0;overflow-wrap:anywhere}
+#schList li{padding:12px 0 6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 #schList .between{align-items:baseline;gap:10px}
 #schList h3{font-size:16px;margin:0}
-#schList .schState{font-size:13px;font-weight:650;color:#52627a;white-space:nowrap}
-#schList [data-on=true] .schState{color:#1740ac}
+#schList .schState{font-size:13px;font-weight:650;color:var(--muted);white-space:nowrap}
+#schList [data-on=true] .schState{color:var(--link)}
 #schList .schKeys{display:flex;flex-wrap:wrap;gap:0 18px}
-#schedule .schKeys button{min-height:44px;padding:0;font-size:14px;color:#1740ac}
-#schedule :is(#schAdd,#schRelease){width:100%;margin-top:10px;min-height:46px;color:#1740ac}
-#schForm,#schRules{border-top:1px solid #dbe3f0;margin-top:12px;padding-top:12px}
+#schedule .schKeys button{min-height:44px;padding:0;font-size:14px;color:var(--link)}
+#schedule :is(#schAdd,#schRelease){width:100%;margin-top:10px;min-height:46px;color:var(--link)}
+#schForm,#schRules{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 #schForm h3{font-size:16px;margin:0}
 #schedule :is(#schTitle,#schFormTitle):focus{outline:none}
 #schedule fieldset{border:0;margin:12px 0 0;padding:0;min-width:0}
 #schedule legend{font-size:14px;font-weight:600;padding:0}
 #schRooms{padding-left:32px}
 #schDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:6px}
-#schDays label{position:relative;margin:0;min-height:44px;display:grid;place-items:center;border-radius:12px;background:#f0f4fb;font-size:13px;cursor:pointer}
+#schDays label{position:relative;margin:0;min-height:44px;display:grid;place-items:center;border-radius:12px;background:var(--fill);font-size:13px;cursor:pointer}
 #schDays input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-#schDays label:has(:checked){background:#2455db;color:#fff}
-#schDays label:has(:focus-visible){outline:3px solid #2455db;outline-offset:2px}
+#schDays label:has(:checked){background:var(--brand);color:var(--on-brand)}
+#schDays label:has(:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
 #schedule .schTick{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;font-weight:500;overflow-wrap:anywhere}
-#schedule .schTick input{width:22px;height:22px;margin:0;flex:none;accent-color:#2455db}
+#schedule .schTick input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--brand)}
 #schedule input:is([type=time],[type=date]){box-sizing:border-box;max-width:100%;min-height:46px;padding:8px 10px}
 #schedule .schPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-#schConsent{margin-top:12px;padding:12px;border-radius:14px;background:#fff6e8}
-#schConsent p{margin:0;color:#4a3410}
-#schedule summary{min-height:44px;padding:12px 0;cursor:pointer;color:#1740ac;font-size:14px;font-weight:600}
+#schConsent{margin-top:12px;padding:12px;border-radius:14px;background:var(--fill);border:1px solid var(--warn)}
+#schConsent p{margin:0;color:var(--ink)}
+#schedule summary{min-height:44px;padding:12px 0;cursor:pointer;color:var(--link);font-size:14px;font-weight:600}
 #schedule .actions{margin-top:12px}
 #schRulesPanel{margin-top:6px}
 </style>

@@ -61,21 +61,22 @@ test('the edge forwards just a language choice on public routes, never the sessi
  assert.equal(headers['accept-language'],'hi')
 })
 
-test('both public pages preserve the deletion steps, retention periods and hosting options in each language',()=>{
+test('public pages preserve the deletion steps, retention periods and hosting options in each language',()=>{
  for(const archive of [true,false])for(const render of [true,false])for(const notices of [true,false]){
   const options={archive,render,notices}
   const original=documents(options)
   for(const language of ['fr','es','de','hi','gu']){
    const copy=documents({...options,language})
-   for(const route of ['/privacy','/support']){
+   for(const route of ['/privacy','/support','/about']){
     const html=copy[route]
     assert.ok(html.includes('<html lang="'+language+'">'))
     const main=text=>text.split('<main>')[1].split('</main>')[0]
     const tokens=text=>main(text).match(/<\/?[a-z][^>]*>|\d+|Cloudflare|Render|Yeedi|iOS/g).sort()
     assert.deepEqual(tokens(html),tokens(original[route]),language+' '+route)
-    assert.doesNotMatch(html,/\{\d+\}|<script|mailto:|your Sweep invitation|not affiliated/)
+    if(route!=='/about')assert.doesNotMatch(html,/<script/)
+    assert.doesNotMatch(html,/\{\d+\}|mailto:|your Sweep invitation|not affiliated/)
     for(const [,line] of main(original[route]).matchAll(/>([^<>]{18,})</g)){
-     assert.ok(!html.includes(line.trim()),'Untranslated in '+language+' '+line)
+     assert.ok(!main(html).includes(line.trim()),'Untranslated in '+language+' '+line)
     }
    }
   }

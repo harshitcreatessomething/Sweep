@@ -1,5 +1,4 @@
 'use strict'
-const {gzipSync}=require('node:zlib')
 const path=require('node:path')
 const {source}=require('./studio.cjs')
 const {optimize}=require('./planner.cjs')
@@ -26,8 +25,7 @@ function sample(main){
   throw Error('The demo must be self-contained')
  return html
 }
-function launcher(main){
- const packed=gzipSync(sample(main),{level:3}).toString('base64')
- return source(path.join(__dirname,'web-demo-launch.html')).replace('/*DEMO_PAGE*/',()=>packed)
-}
-module.exports={launcher}
+// The sign-in page only holds the button. The sample is as large as the page itself, so
+// it is a document of its own at /demo and arrives when somebody opens it.
+const launcher=()=>source(path.join(__dirname,'web-demo-launch.html'))
+module.exports={launcher,sample}

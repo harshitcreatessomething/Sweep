@@ -37,13 +37,14 @@ function proxy(host,target,alias,notices=false){
   // The archive Worker asks a sleeping server to look at its schedules. It has its own token.
   const wake=req.method==='POST'&&req.url==='/wake'&&incoming===host
   // Files of the service itself, never of a session. No cookie goes along.
-  const info=publicPageRequest(req.method,req.url)||notices&&noticeFiles.known(req.method,req.url)
+  const info=publicPageRequest(req.method,req.url)||req.method==='GET'&&req.url==='/demo'||notices&&noticeFiles.known(req.method,req.url)
   if(!post&&!wake&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
   if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
   // Keep one canonical internal origin after checking the external host and exact origin.
   if(post)headers.origin='https://'+host
   if(info)headers['accept-language']=publicLanguage(req.headers)
+  if(!post&&typeof req.headers['accept-encoding']==='string')headers['accept-encoding']=req.headers['accept-encoding'].slice(0,200)
   if(wake)headers.authorization=req.headers.authorization||''
   else if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{

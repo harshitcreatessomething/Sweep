@@ -112,3 +112,20 @@ For widgets, open **Sweep.xcodeproj** and choose the **Sweep** scheme. The exist
 One protected, backup-excluded file in the App Group carries a fixed state label, optional battery, reading and expiry times, and the optional last-run date, minutes and partial flag. No room IDs, map, names, positions, access tokens or commands enter that file. A spot cleaning is never shown as the last run. Turning the setting off, signing out or deleting your Sweep data removes it, and the last two also turn the setting off. A lost session or a sleeping server removes the file and keeps the setting. Each of these also requests removal of the Live Activity and a widget refresh. iOS may retain a rendered view until it refreshes.
 
 Run `bash ios/widget-check.sh --check-source` for portable project checks. On a Mac with Xcode, `bash ios/check.sh` exercises fabricated frames and `bash ios/widget-check.sh` builds an unsigned simulator app with the embedded extension. Neither command opens the hosted site. Signed App Group access, widget refresh timing and Lock Screen privacy settings need a separate physical-device check.
+
+## App Store screenshots
+
+The offline Mac workflow produces the **sweep-store** artifact for review. It contains three portrait JPEGs per language and device, 36 pictures in total. The phone uses 1320 × 2868 pixels and the tablet uses 2064 × 2752 pixels. See [Apple’s screenshot sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/). No App Store submission takes place.
+
+The first and last screens come from the sandboxed demo in WebKit with the product drawing removed. The middle screen uses the SwiftUI dashboard with 3D selected in fresh simulators. Both use a fictional four-room floor. Only the final RGB pictures leave the temporary directory. The artifact expires after seven days. Compare the results with the approved release build before submitting.
+
+Run from the repository root on a Mac with Xcode, an iOS 18 or newer runtime, Node 24 and Python 3.12 in a virtual environment.
+
+```sh
+npm ci --ignore-scripts
+python -m pip install playwright==1.56.0 Pillow==12.2.0
+python -m playwright install webkit
+python ios/Tests/store_shots.py "$(mktemp -d)/sweep-store"
+```
+
+The destination must be new and outside the checkout. For a browser-only check, append `--web-only` and optionally `--chromium /path/to/chromium`. This skips the 12 native screenshots and is never used for the artifact.

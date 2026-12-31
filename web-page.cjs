@@ -12,15 +12,25 @@ function laneWorker(){
 function insightRules(){
  return 'const insights=(()=>{const module={exports:{}};\n'+source(path.join(__dirname,'insights.cjs'))+'\nreturn module.exports})()\n'
 }
-function language(notices,schedules){
+// Rows of the table that only the schedules use. The page of a server without them must
+// neither mention them nor grow by their translations.
+function scheduleRows(table,rest){
+ const read=files=>files.map(file=>source(path.join(__dirname,file))).join('\n')
+ const own=read(['web-schedule.html','schedule.cjs','schedule-runner.cjs'])
+ const others=rest+read(['hosted.cjs','remote.cjs','server.cjs','planner.cjs','zone.cjs','household.cjs','notices.cjs','notice-rules.cjs'])
+ // The whole sentence, not a part of a longer one.
+ const whole=key=>own.includes("'"+key+"'")||own.includes('>'+key+'<')||own.includes('"'+key+'"')
+ return new Set(Object.keys(table).filter(key=>/\bschedules?\b/i.test(key)||whole(key)&&!others.includes(key)))
+}
+function language(notices,schedules,rest){
  const table=require('./ios/Sweep.swiftpm/SweepText.json')
  // Do not advertise the optional features while they are switched off.
- const hidden=[!notices&&/\bnotices?\b/i,!schedules&&/\bschedules?\b|automatic starts/i].filter(Boolean)
- const visible=Object.fromEntries(Object.entries(table).filter(([key])=>!hidden.some(word=>word.test(key))))
+ const plans=schedules?new Set():scheduleRows(table,rest)
+ const visible=Object.fromEntries(Object.entries(table).filter(([key])=>(notices||!/\bnotices?\b/i.test(key))&&!plans.has(key)))
  const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
  return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
 }
-function page({notices=false,schedules=false}={}){
+function build({notices=false,schedules=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
@@ -40,9 +50,11 @@ function page({notices=false,schedules=false}={}){
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
- source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices,schedules)
- // Without the server switch, the page does not even contain this part. The demo never does.
- const plans=schedules?source(path.join(__dirname,'web-schedule.html')):''
- return shared+plans+require('./web-demo.cjs').launcher(shared+'</html>')+'</html>'
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))
+ return shared+language(notices,schedules,shared)
 }
-module.exports={page}
+// Without the server switch, the page does not even contain the schedules. The sample never does.
+const page=(options={})=>build(options)+(options.schedules?source(path.join(__dirname,'web-schedule.html')):'')+require('./web-demo.cjs').launcher()+'</html>'
+// The sample home for visitors, made from the same page. It throws if real input or output got in.
+const demo=()=>require('./web-demo.cjs').sample(build()+'</html>')
+module.exports={page,demo}
