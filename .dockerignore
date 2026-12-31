@@ -27,6 +27,7 @@
 !travel.cjs
 !replay.cjs
 !zone.cjs
+!zone-marks.cjs
 !map-store.cjs
 !study.cjs
 !sleep.cjs

@@ -282,6 +282,8 @@ header{background:#f0f4fb;border:none}
 #spot input{width:20px;height:20px;flex:none;margin:0;accent-color:#2455db}
 #zoneNow{width:100%}
 #zoneInfo{color:#1740ac}
+#zoneWarn{color:#9b390c;font-weight:600}
+#zoneWarn:empty{display:none}
 #spot #areaChoice label{display:block;min-height:0;margin:14px 0 6px}
 #areaChoice .between{flex-wrap:nowrap}
 #areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
@@ -731,6 +733,12 @@ function routes(reset){
 $('firstRoom').onchange=$('lastRoom').onchange=()=>{clearPlan();routes(false)}
 $('priorityRoom').onchange=()=>{clearPlan();suggestRoom()}
 $('baseRoom').onchange=()=>{clearPlan();routes(false)}
+// The Cube keeps to its zones by itself. Say which chosen rooms they cut into.
+function routeZones(ids){
+ const rooms=zoneMarks.blocked(floor,ids)
+ return (rooms.length?'\nPartly blocked by a no-go zone: '+rooms.map(names).join(', ')+'. The Cube will not cross it.':'')+
+  (zoneMarks.failed(floor)?'\nZones could not be read, so this route was not fully checked against them.':'')
+}
 $('compare').onclick=async()=>{
  clearPlan()
  const attempt=comparison,priority=$('priorityRoom').value
@@ -758,7 +766,7 @@ $('compare').onclick=async()=>{
   }else if(r.after===r.before)summary+=changed?' · Tied for shortest':' · Shortest route'
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   const detour=request.avoid?'\nAvoiding '+request.avoid.map(names).join(', '):''
-  $('result').textContent=summary+'\n'+path+earlier+detour
+  $('result').textContent=summary+'\n'+path+earlier+detour+routeZones(r.ids)
   shownRoute=r;itinerary(r.legs);showRun(r)
   if(changed){
    suggestedOrder=[...r.ids]
@@ -1171,7 +1179,7 @@ spot.innerHTML=`<div class="between"><button type="button" class="secondary" id=
 <div class="between"><select id="areaPick"></select><button type="button" class="secondary" id="areaUse">Review area</button></div></div>
 <p id="zoneHint"></p><p id="zoneInfo" role="status"></p>
 <button type="button" class="link" id="areaWhole" hidden>Choose the whole room instead</button>
-<div id="zoneReview" hidden><strong id="zoneSize"></strong><p id="areaCover" role="status"></p>
+<div id="zoneReview" hidden><strong id="zoneSize"></strong><p id="areaCover" role="status"></p><p id="zoneWarn" role="status"></p>
 <p>The Cube can travel outside this area to reach it. Keep the route clear.</p>
 <label><input type="checkbox" id="zoneConsent">I’m here to supervise this spot.</label>
 <button class="primary" data-cmd="ZoneRun" id="zoneNow" disabled>Start spot cleaning</button></div>`
@@ -1201,7 +1209,7 @@ function clearZone(message=''){
  $('zoneCancel').hidden=$('zoneReview').hidden=$('zoneNow').disabled=true
  $('zoneConsent').checked=false
  $('zoneInfo').textContent=message
- $('zoneSize').textContent=$('areaCover').textContent=''
+ $('zoneSize').textContent=$('areaCover').textContent=$('zoneWarn').textContent=''
  $('areaWhole').hidden=true
  buttons()
 }
@@ -1239,6 +1247,7 @@ async function reviewSpot(corners){
   if(zoneReview!==z)return
   if(!data.plan||!Array.isArray(data.box)||data.box.length!==4||!corners.every((n,i)=>n===data.box[i]))throw Error('Area changed. Draw the spot again.')
   z.plan=data.plan;z.until=start+60000
+  $('zoneWarn').textContent=spotNotes(corners)
   zoneReady()
   if(zoneReview!==z)return
   if(!drawing.show(corners))return clearZone('Map changed. Draw a new spot.')
@@ -1247,6 +1256,13 @@ async function reviewSpot(corners){
   $('zoneReview').hidden=false
   buttons()
  }catch(err){if(zoneReview===z)clearZone(err.name==='Error'?err.message:'Connection lost. No spot was started.')}
+}
+// A no-go area is refused by the server. These only need saying.
+function spotNotes(box){
+ const hit=zoneMarks.spot(floor,box)
+ return [hit.line&&'A no-go line crosses this spot. The Cube will not cross it.',
+  hit.noMop&&'Part of this spot is a no-mop area. The Cube will not mop there.',
+  zoneMarks.failed(floor)&&'Zones could not be read, so this spot was not fully checked against them.'].filter(Boolean).join(' ')
 }
 function startSpot(manual){
  zoneReady()

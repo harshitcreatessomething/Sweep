@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {splitRoom,splitAreas}=require('./model.cjs')
 const {history,mergeHistory}=require('./cleaning-history.cjs')
+const marks=require('./zone-marks.cjs')
 function privateStore(robot,base,externalKey,suffix='.floor'){
  const windows=process.platform==='win32'
  const dir=base||path.join(windows?process.env.LOCALAPPDATA:path.join(require('node:os').homedir(),'Library','Application Support'),'Sweep','Floors')
@@ -112,6 +113,8 @@ function book(store,clock){
   try{data=store?.read(mid)}catch{warning=true;data=null}
   if(!data)data={rooms:[],walls:[],edits:{},runs:0,at:0}
   if(data.history)data.history=mergeHistory([],data.history)
+  // Zones are optional. A floor saved without them stays exactly as it was.
+  if(data.zones!==undefined){const zones=marks.stored(data.zones);if(zones)data.zones=zones;else delete data.zones}
   // A saved division that cannot be drawn is set aside like one that no longer fits.
   for(const room of data.rooms||[]){
    const id=room.room,edit=data.edits?.[id]
@@ -150,8 +153,10 @@ function book(store,clock){
    if(!data||!saved)return true
    const merged=structuredClone(data)
    if(saved.history?.length)merged.history=mergeHistory(data.history,saved.history)
+   const zones=marks.merge(merged.zones,saved.zones,when)
+   if(zones)merged.zones=zones
    if(!saved.at){
-    if(JSON.stringify(merged.history)!==JSON.stringify(data.history)){data=merged;save(false)}
+    if(JSON.stringify([merged.history,merged.zones])!==JSON.stringify([data.history,data.zones])){data=merged;save(false)}
     return !warning
    }
    const indexed=new Map(merged.rooms.map(r=>[r.room,r]))
@@ -196,6 +201,16 @@ function book(store,clock){
    merged.runs=Math.max(data.runs,saved.runs)
    if(JSON.stringify(merged)!==JSON.stringify(data)){data=merged;save()}
    return !warning
+  },
+  // What the Cube reported for its zones. A result for a floor left behind is dropped.
+  zones(mid,found){
+   if(mid!==floor||!data)return
+   const next=marks.update(data.zones,found,Date.now())
+   const shown=z=>JSON.stringify([z?.go?.list,z?.go?.failed,z?.mop?.list,z?.mop?.failed])
+   const changed=shown(next)!==shown(data.zones)
+   data.zones=next
+   // Before the first drawing there is no floor to store. The next drawing saves both.
+   if(data.at)save(changed)
   },
   state(state){
    if(state==='idle')run=false
