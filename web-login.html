@@ -192,6 +192,8 @@ header{background:#f0f4fb;border:none}
 #avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:#2455db}
 #avoidPanel small{display:block;line-height:1.45;margin-bottom:6px}
 #plan polygon.avoided[role=button][data-room]{fill:#9ba7bb;fill-opacity:.65}
+/* Touch targets: the narrow map tools and the steering confirmation. */
+.tools button,#arm{min-height:44px}
 #targets button:disabled{color:#52627a;opacity:1}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
@@ -404,7 +406,7 @@ function itinerary(legs){
   list.append(row)
  }
 }
-let suggestedOrder=null,shownRoute=null
+let suggestedOrder=null,shownRoute=null,shownLabels
 function clearPlan(){
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
  $('useOrder').hidden=true;$('result').textContent=''
@@ -451,7 +453,11 @@ function avoidance(rooms,base){
 }
 function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
- if(reset){chosen=[];clearPlan();resetAvoidance()}
+ // A plan names rooms. Other map updates leave it; doorway changes reset it through coverage.
+ const labels=JSON.stringify(rooms.map(r=>names(r.id))),renamed=labels!==shownLabels
+ shownLabels=labels
+ if(reset){chosen=[];resetAvoidance()}
+ if(reset||renamed)clearPlan()
  const priority=$('priorityRoom'),previous=reset?'':priority.value
  const first=$('firstRoom'),last=$('lastRoom')
  const keep=el=>!reset&&chosen.length>1&&chosen.includes(el.value)?el.value:''
@@ -1212,7 +1218,6 @@ async function sync(){
    if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }
   if(!selected&&!saving&&!result.same&&result.floor!==floor){
-   if(floor&&floor.revision!==result.floor?.revision)clearPlan()
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
