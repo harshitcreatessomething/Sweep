@@ -1903,6 +1903,31 @@ function publicActivity(state){
   default:return 'unknown'
  }
 }
+// Native history receives IDs only. The page owns authentication and reads
+// a single path when someone opens a replay. Drop late replies on a reset.
+let nativeCatalog=null
+window.sweepNativeReplay=async(run,version)=>{
+ const catalog=nativeCatalog
+ const current=()=>catalog&&catalog===nativeCatalog&&catalog.binding===tabBinding&&
+  catalog.version===version&&version===cover.floorVersion&&catalog.ids.includes(run)&&
+  catalog.epoch===fileEpoch&&Date.now()-catalog.sent>=0&&Date.now()-catalog.sent<15000&&
+  !main.hidden&&!document.hidden&&floor&&!floor.previous&&!selected&&!cover.waiting&&!importing
+ if(!current())return null
+ try{
+  const {replay:path}=await api({op:'replay',run})
+  if(!current()||path?.run!==run)return null
+  const {at,points,gaps}=path
+  if(!Number.isSafeInteger(at)||at<0||at>Date.now()+300000||!Array.isArray(points)||
+     !points.length||points.length%3||points.length>1800||!Array.isArray(gaps)||gaps.length>=points.length/3)return null
+  for(let i=0;i<points.length;i+=3){
+   if(!Number.isSafeInteger(points[i])||points[i]<0||points[i]>864000000||(i&&points[i]<=points[i-3])||
+      !Number.isSafeInteger(points[i+1])||Math.abs(points[i+1])>100000||
+      !Number.isSafeInteger(points[i+2])||Math.abs(points[i+2])>100000)return null
+  }
+  if(!gaps.every((n,i)=>Number.isSafeInteger(n)&&n>(i?gaps[i-1]:0)&&n<points.length/3))return null
+  return {run,at,points,gaps}
+ }catch{return null}
+}
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
  showHistory(history,Array.isArray(result?.replays)?result.replays:[])
@@ -1910,10 +1935,18 @@ function publishFrame(result,sent=Date.now()){
  const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
- if(!result){bridge.postMessage(null);return}
+ if(!result){nativeCatalog=null;bridge.postMessage(null);return}
  const valid=floor&&!floor.previous&&!selected&&!cover.waiting
  const floorVersion=valid&&Number.isSafeInteger(cover.floorVersion)&&cover.floorVersion>0?cover.floorVersion:null
+ const replays=floorVersion&&tabBinding&&history&&Array.isArray(result.replays)?
+  [...new Set(result.replays.slice(0,6).filter(id=>id<=Date.now()+300000&&history.some(r=>r.at===id)))]:[]
+ if(!replays.length)nativeCatalog=null
+ else if(nativeCatalog?.version!==floorVersion||nativeCatalog.binding!==tabBinding||nativeCatalog.epoch!==fileEpoch||
+         sent<nativeCatalog.sent||sent-nativeCatalog.sent>=15000||nativeCatalog.ids.some(id=>!replays.includes(id))){
+  nativeCatalog={binding:tabBinding,epoch:fileEpoch,version:floorVersion,ids:replays,sent}
+ }else Object.assign(nativeCatalog,{ids:replays,sent})
  bridge.postMessage({
+  replays,
   mapState:selected?'editing':floor?.previous?'saved':cover.waiting?'waiting':
    (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
    (cover.survey||cover.learning)?'coverage':'waiting',
@@ -2073,7 +2106,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){

@@ -2,6 +2,50 @@ import SwiftUI
 import WebKit
 import Network
 
+// The view holds no cookie, transport or path cache. Keep exactly one weak
+// reference to the current page and invalidate pending reads on interruptions.
+@MainActor
+final class ReplaySource {
+    weak var web: WKWebView?
+    private(set) var epoch = UUID()
+    private var version: Int?
+    private var received: Date?
+    private var available: [Int64] = []
+
+    func update(_ frame: FloorFrame?) {
+        if frame == nil || version != frame?.floorVersion { epoch = UUID() }
+        version = frame?.floorVersion
+        received = frame?.received
+        available = frame?.replayIDs ?? []
+    }
+
+    func read(_ run: Int64, version: Int, session: UUID) async -> RunReplay? {
+        guard let page = web else { return nil }
+        func current() -> Bool {
+            guard session == epoch, web === page, !page.isLoading, let url = page.url,
+                  url.scheme == "https", url.host == SweepLinks.host, (url.port ?? 443) == 443,
+                  let received, self.version == version, available.contains(run),
+                  page.window?.windowScene?.activationState == .foregroundActive, !Task.isCancelled else { return false }
+            return (0..<15).contains(Date().timeIntervalSince(received))
+        }
+        guard current() else { return nil }
+        // The overload with two "in" labels returns Void. Always provide
+        // its callback and revalidate the page after receiving the answer.
+        let replay = await RunReplay.request(run) { finish in
+            page.callAsyncJavaScript(
+                "return await window.sweepNativeReplay(run, version)",
+                arguments: ["run": NSNumber(value: run), "version": version], in: nil, in: .page
+            ) { response in
+                switch response {
+                case .success(let value): finish(value)
+                case .failure: finish(nil)
+                }
+            }
+        }
+        return current() ? replay : nil
+    }
+}
+
 // Credentials and control requests stay in the single, origin-restricted web view.
 @MainActor
 struct Portal: UIViewRepresentable {
@@ -9,6 +53,7 @@ struct Portal: UIViewRepresentable {
     @Binding var showing: Bool
     @Binding var connection: PortalState
     @Binding var offline: Bool
+    let replays: ReplaySource
     static let host = SweepLinks.host
     static let home = URL(string: "https://" + host + "/")!
 
@@ -20,6 +65,7 @@ struct Portal: UIViewRepresentable {
         weak var web: WKWebView?
         private var pageReady = false
         private var authenticated = false
+        private var committed = false
 
         init(_ owner: Portal) { self.owner = owner }
 
@@ -29,7 +75,7 @@ struct Portal: UIViewRepresentable {
         }
 
         func respond(to request: CubeRequest) async throws -> String? {
-            guard active, pageReady, authenticated, !owner.offline, owner.connection == .ready,
+            guard active, committed, pageReady, authenticated, !owner.offline, owner.connection == .ready,
                   let frame = owner.frame, (0..<15).contains(Date().timeIntervalSince(frame.received)),
                   let web, web.url == Portal.home, !web.isLoading,
                   let scene = web.window?.windowScene, scene.activationState != .background else { return nil }
@@ -47,6 +93,7 @@ struct Portal: UIViewRepresentable {
                     if self.owner.offline && !lost && self.owner.frame != nil {
                         self.owner.connection = .interrupted
                     }
+                    if lost { self.owner.replays.update(nil) }
                     self.owner.offline = lost
                     #if SWEEP_WIDGETS
                     if lost { LiveUpdates.shared.disconnected() }
@@ -86,6 +133,8 @@ struct Portal: UIViewRepresentable {
             invalidateShortcuts()
             pageReady = false
             if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
+            owner.replays.update(nil)
+            committed = false
             owner.connection = .failed
             #if SWEEP_WIDGETS
             LiveUpdates.shared.disconnected()
@@ -98,15 +147,22 @@ struct Portal: UIViewRepresentable {
             fail(error)
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            guard active else { return }
             if pageReady || authenticated { invalidateShortcuts() }
             pageReady = false
+            committed = false
+            owner.replays.update(nil)
+            owner.frame = nil
+            owner.showing = true
         }
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            // Ignore late frames from the document that is being replaced.
+            guard active, webView === owner.replays.web else { return }
             if authenticated { invalidateShortcuts() }
+            committed = true
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard active else { return }
+            guard committed, webView === web else { return }
             pageReady = true
             guard owner.connection != .interrupted else { return }
             owner.connection = .ready
@@ -120,13 +176,14 @@ struct Portal: UIViewRepresentable {
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let origin = message.frameInfo.securityOrigin
-            guard active, message.webView === web, message.frameInfo.isMainFrame, origin.protocol == "https",
+            guard active, committed, message.webView === web, message.webView === owner.replays.web, message.frameInfo.isMainFrame, origin.protocol == "https",
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
             if message.body is NSNull {
                 invalidateShortcuts()
                 #if SWEEP_WIDGETS
                 LiveUpdates.shared.clear()
                 #endif
+                owner.replays.update(nil)
                 owner.frame = nil
                 owner.showing = true
                 owner.connection = .ready
@@ -145,16 +202,19 @@ struct Portal: UIViewRepresentable {
                 #if SWEEP_WIDGETS
                 LiveUpdates.shared.disconnected()
                 #endif
+                owner.replays.update(nil)
                 owner.connection = .interrupted
                 return
             }
             guard JSONSerialization.isValidJSONObject(message.body),
                   let bytes = try? JSONSerialization.data(withJSONObject: message.body),
                   bytes.count < 3_000_000,
-                  let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
-                  next.isValid else { invalidateShortcuts(); return }
+                  var next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
+                  next.isValid else { invalidateShortcuts(); owner.replays.update(nil); return }
             owner.connection = .ready
             if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
+            owner.replays.update(next)
+            next.sessionEpoch = owner.replays.epoch
             owner.frame = next
             if !owner.offline && web?.url == Portal.home {
                 authenticated = true
@@ -170,6 +230,7 @@ struct Portal: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "sweepFrame")
         let web = WKWebView(frame: .zero, configuration: config)
+        replays.web = web
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
         ShortcutRouter.shared.attach(context.coordinator)
@@ -181,6 +242,10 @@ struct Portal: UIViewRepresentable {
     static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
         coordinator.active = false
         coordinator.invalidateShortcuts()
+        if coordinator.owner.replays.web === web {
+            coordinator.owner.replays.update(nil)
+            coordinator.owner.replays.web = nil
+        }
         coordinator.monitor.cancel()
         web.navigationDelegate = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "sweepFrame")
@@ -237,7 +302,7 @@ struct Plan: View {
     @State private var following = false
     @State private var focus: CGPoint?
     private var target: CGPoint? {
-        guard age < 15, let fix = frame.location else { return nil }
+        guard let fix = frame.currentFix(at: date) else { return nil }
         return CGPoint(x: fix.x, y: fix.y)
     }
     private var mapValue: String {
@@ -322,7 +387,7 @@ struct Plan: View {
             }
             if let fix = frame.location, age < 120 {
                 let p = project(fix.x,fix.y)
-                let shade = age < 15 ? palette.accent : palette.muted
+                let shade = target == nil ? palette.muted : palette.accent
                 func disk(_ r: CGFloat) -> Path {
                     Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
                 }
@@ -518,10 +583,12 @@ struct Dashboard: View {
     private var palette: Finish.Palette { finish.palette(scheme) }
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
+    var loadReplay: ReplayLoader? = nil
     @State private var showingHistory = false
     #if SWEEP_WIDGETS
     @AppStorage("sweep.widgets") private var widgets = false
     #endif
+    @State private var threeD = false
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
@@ -552,14 +619,26 @@ struct Dashboard: View {
                 }
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if frame.mapNotice == nil && Home3DCamera.confirmed(frame) {
+                Button {
+                    threeD.toggle()
+                } label: {
+                    Text(threeD ? "2D" : "3D").font(.headline)
+                        .frame(minWidth: 46, minHeight: 46)
+                        .background(palette.surface, in: Capsule())
+                }
+                .accessibilityLabel(threeD ? "Show flat map" : "Show 3D home")
+            }
             Menu {
                 Button("Cleaning history", systemImage: "calendar") { showingHistory = true }
                 #if SWEEP_WIDGETS
                 Toggle("Widgets and Live Activity", isOn: $widgets)
                     .accessibilityHint("Shares status, battery and the last run with this phone’s Lock Screen.")
                 #endif
-                Toggle("Room colours",isOn:$showRooms)
-                Toggle("Recent positions · 5 min", isOn: $showTrail)
+                if !threeD || !Home3DCamera.confirmed(frame) {
+                    Toggle("Room colours",isOn:$showRooms)
+                    Toggle("Recent positions · 5 min", isOn: $showTrail)
+                }
                 Picker("Appearance",selection:$finish) {
                     ForEach(Finish.allCases,id: \.self) { style in
                         Text(style.rawValue).tag(style)
@@ -578,6 +657,8 @@ struct Dashboard: View {
     @ViewBuilder private func floorView(at date: Date) -> some View {
         if let notice = frame.mapNotice {
             noticeView(notice)
+        } else if threeD && Home3DCamera.confirmed(frame) {
+            Home3D(frame: frame, date: date).id(frame.floorVersion)
         } else {
             Plan(frame: frame, date: date, showTrail: showTrail, rooms: $showRooms, palette: palette)
                 .id(frame.floorVersion)
@@ -621,7 +702,10 @@ struct Dashboard: View {
         }
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink).tint(palette.accent)
-        .sheet(isPresented: $showingHistory) { CleaningHistoryView(runs: frame.history?.runs) }
+        .sheet(isPresented: $showingHistory) {
+            CleaningHistoryView(runs: frame.history?.runs, frame: frame, loadReplay: loadReplay)
+                .id(frame.sessionEpoch)
+        }
         #if SWEEP_WIDGETS
         .onChange(of: widgets) { _, enabled in
             if enabled { LiveUpdates.shared.receive(frame) }
@@ -696,6 +780,7 @@ struct Home: View {
     @State private var connection = PortalState.loading
     @State private var offline = false
     @State private var retry = 0
+    @State private var replays = ReplaySource()
     @Environment(\.scenePhase) private var phase
 
     private func tip(_ symbol: String, _ title: String, _ detail: String) -> some View {
@@ -780,11 +865,14 @@ struct Home: View {
                     Button("Back to map", systemImage: "chevron.left") { showing = false }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal)
                 }
-                Portal(frame: $frame, showing: $showing, connection: $connection, offline: $offline).id(retry)
+                Portal(frame: $frame, showing: $showing, connection: $connection, offline: $offline, replays: replays).id(retry)
             }
             .allowsHitTesting(showing).accessibilityHidden(!showing)
             if let frame, !showing {
-                Dashboard(frame: frame.displayed(disconnected: offline || connection != .ready), showing: $showing)
+                Dashboard(frame: frame.displayed(disconnected: offline || connection != .ready), showing: $showing,
+                          loadReplay: { run, version, session in
+                              await replays.read(run, version: version, session: session)
+                          })
             }
         }
         // A failed status read must never cover the Stop control or reload an edit.

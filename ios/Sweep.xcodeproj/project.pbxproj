@@ -29,6 +29,8 @@
 		B00000000000000000000013 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F00000000000000000000015 /* WidgetKit.framework */; };
 		B00000000000000000000014 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F00000000000000000000016 /* SwiftUI.framework */; };
 		B00000000000000000000015 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000017 /* Shortcuts.swift */; };
+		B00000000000000000000021 /* Home3D.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* Home3D.swift */; };
+		B00000000000000000000022 /* RunReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000022 /* RunReplay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +75,8 @@
 		F00000000000000000000015 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		F00000000000000000000016 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		F00000000000000000000017 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
+		F00000000000000000000021 /* Home3D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Home3D.swift; sourceTree = "<group>"; };
+		F00000000000000000000022 /* RunReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunReplay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,6 +108,8 @@
 				F00000000000000000000005 /* CubeSnapshot.swift */,
 				F00000000000000000000006 /* LiveUpdates.swift */,
 				F00000000000000000000017 /* Shortcuts.swift */,
+				F00000000000000000000021 /* Home3D.swift */,
+				F00000000000000000000022 /* RunReplay.swift */,
 				F00000000000000000000007 /* Assets.xcassets */,
 				F00000000000000000000008 /* PrivacyInfo.xcprivacy */,
 			);
@@ -272,6 +278,8 @@
 				B00000000000000000000005 /* CubeSnapshot.swift in Sources */,
 				B00000000000000000000006 /* LiveUpdates.swift in Sources */,
 				B00000000000000000000015 /* Shortcuts.swift in Sources */,
+				B00000000000000000000021 /* Home3D.swift in Sources */,
+				B00000000000000000000022 /* RunReplay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

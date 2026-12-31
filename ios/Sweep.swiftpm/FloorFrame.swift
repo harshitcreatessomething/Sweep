@@ -14,6 +14,8 @@ struct FloorFrame: Decodable {
     }
     let trail: [Fix]?
     let history: CleaningHistory?
+    let replays: ReplayCatalog?
+    var sessionEpoch = UUID()
     let floorVersion: Int?
     // Older hosts omit this field. Unknown values must not discard the whole frame.
     let mapState: String?
@@ -26,7 +28,26 @@ struct FloorFrame: Decodable {
     let statusAgeMs: Double?
     private var disconnected = false
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, activity, battery, location, walls, rooms, statusAgeMs }
+    enum CodingKeys: String, CodingKey { case trail, history, replays, floorVersion, mapState, state, activity, battery, location, walls, rooms, statusAgeMs }
+    // A bad or legacy catalog must never suppress a useful live floor.
+    struct ReplayCatalog: Decodable {
+        let ids: [Int64]
+        init(from decoder: Decoder) throws {
+            guard let raw = try? [Int64](from: decoder), raw.count <= 6,
+                  raw.allSatisfy({ $0 > 0 }), Set(raw).count == raw.count else {
+                ids = []
+                return
+            }
+            ids = raw
+        }
+    }
+
+    var replayIDs: [Int64] {
+        guard !disconnected, (floorVersion ?? 0) > 0, let rows = history?.runs,
+              !["editing", "saved"].contains(mapState ?? "") else { return [] }
+        return (replays?.ids ?? []).filter { id in rows.contains { $0.at == id } }
+    }
+
     func age(_ now: Date) -> Int {
         guard !disconnected, let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
@@ -88,8 +109,15 @@ struct FloorFrame: Decodable {
     }
 
     // Room membership is only a display hint. Shared boundaries and overlaps are ambiguous.
+    // A fast position poll can arrive while the shared status check is stale.
+    // The last dot is still useful, but cannot drive live follow or a room announcement.
+    func currentFix(at now: Date) -> Fix? {
+        guard age(now) < 15, !statusIsStale(at: now) else { return nil }
+        return location
+    }
+
     func room(at now: Date) -> Room? {
-        guard age(now) < 15, let fix = location else { return nil }
+        guard let fix = currentFix(at: now) else { return nil }
         return room(containing: CGPoint(x: fix.x, y: fix.y))
     }
 
@@ -284,7 +312,7 @@ extension FloorFrame {
     func statusIsStale(at date: Date) -> Bool {
         let elapsed = date.timeIntervalSince(received)
         // The page refreshes every five seconds. The shared robot check may take a minute.
-        return disconnected || elapsed < 0 || elapsed >= 15 ||
+        return disconnected || elapsed < 0 || elapsed >= 15 || (statusAgeMs ?? 0) < 0 ||
             (statusAgeMs ?? 0) + elapsed * 1000 >= 75_000
     }
 }

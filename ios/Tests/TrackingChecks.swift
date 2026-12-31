@@ -42,6 +42,14 @@ struct TrackingChecks {
         }
         let stale = try read(#"{"statusAgeMs":76000,"# + String(sample.dropFirst()))
         precondition(stale.statusIsStale(at: stale.received))
+        precondition(stale.currentFix(at: stale.received) == nil)
+        precondition(stale.room(at: stale.received) == nil && stale.age(stale.received) == 1)
+        let edgeStatus = try read(#"{"statusAgeMs":74000,"# + String(sample.dropFirst()))
+        precondition(edgeStatus.room(at: edgeStatus.received)?.name == "Study")
+        precondition(edgeStatus.currentFix(at: edgeStatus.received.addingTimeInterval(1)) == nil)
+        precondition(edgeStatus.room(at: edgeStatus.received.addingTimeInterval(1)) == nil)
+        precondition(edgeStatus.currentFix(at: edgeStatus.received.addingTimeInterval(-1)) == nil)
+        precondition(edgeStatus.displayed(disconnected: true).currentFix(at: edgeStatus.received) == nil)
         precondition(!old.statusIsStale(at: old.received))
         precondition(old.statusIsStale(at: old.received.addingTimeInterval(15)))
         precondition(PortalState.ready.notice(offline: true, heartbeatLost: false) == "Offline")
@@ -133,11 +141,25 @@ struct TrackingChecks {
             return try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
         }
         let first = #"{"at":1700000000000,"seconds":120,"area":4.5,"rooms":["3","12"],"partial":false,"observed":false}"#
-        let next = #"{"at":1700000040000,"seconds":null,"area":null,"rooms":[],"partial":true,"observed":false}"#
+        let next = #"{"at":1700000040000,"spot":true,"seconds":null,"area":null,"rooms":[],"partial":true,"observed":false}"#
         let timed = #"{"at":1700000080000,"seconds":30,"area":0,"rooms":["0"],"partial":true,"observed":true}"#
+        func catalog(_ raw: String) throws -> FloorFrame {
+            let payload = """
+            {"state":"Idle","walls":[],"rooms":[],"floorVersion":2,"history":[\(first)],"replays":\(raw)}
+            """
+            return try JSONDecoder().decode(FloorFrame.self, from: Data(payload.utf8))
+        }
+        let listed = try catalog("[1700000000000,1700000040000]")
+        precondition(listed.replayIDs == [1_700_000_000_000])
+        precondition(listed.displayed(disconnected: true).replayIDs.isEmpty)
+        for raw in ["null","{}", "[true]", "[-1]", "[1700000000000,1700000000000]", "[1700000000000,2,3,4,5,6,7]"] {
+            let bad = try catalog(raw)
+            precondition(bad.replayIDs.isEmpty && bad.isValid && bad.history?.runs?.count == 1)
+        }
         let data = try frame("[\(first),\(next),\(timed)]")
         guard let runs = data.history?.runs, runs.count == 3 else { preconditionFailure() }
         precondition(data.isValid && data.mapNotice != nil)
+        precondition(runs[1].spot == true && runs[2].spot == nil)
         precondition(runs[0].date.timeIntervalSince1970 == 1700000080)
         precondition(runs[0].observed && runs[0].minutes == 0.5 && runs[0].area == 0)
         precondition(runs[1].partial && runs[1].area == nil && runs[1].minutes == nil && runs[1].rooms.isEmpty)

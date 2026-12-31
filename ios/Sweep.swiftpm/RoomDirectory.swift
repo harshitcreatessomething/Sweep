@@ -106,8 +106,46 @@ struct RoomDirectory: View {
     }
 }
 
+typealias ReplayLoader = @MainActor (Int64, Int, UUID) async -> RunReplay?
+
 struct CleaningHistoryView: View {
     let runs: [CleaningHistory.Run]?
+    var frame: FloorFrame? = nil
+    var loadReplay: ReplayLoader? = nil
+    @State private var pending: Int64?
+    @State private var replay: RunReplay?
+    @State private var failed: Int64?
+
+    private var available: [Int64] { frame?.replayIDs ?? [] }
+    private func clearReplay() {
+        pending = nil
+        failed = nil
+        replay = nil
+    }
+
+    private func recording(_ run: CleaningHistory.Run) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(run)
+            if available.contains(run.at), loadReplay != nil {
+                Button {
+                    failed = nil
+                    pending = run.at
+                } label: {
+                    Label(pending == run.at ? "Opening replay…" : "Replay", systemImage: "play.circle")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("Replay cleaning from " + run.date.formatted(date: .abbreviated, time: .shortened))
+                .accessibilityHint("Shows recorded positions. Does not start a cleaning.")
+                .buttonStyle(.borderless)
+                .disabled(pending != nil)
+                if failed == run.at {
+                    Text("Replay unavailable. Check the connection and try again.")
+                        .font(.subheadline).accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
 
@@ -142,7 +180,7 @@ struct CleaningHistoryView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
                 if let runs {
                     if runs.isEmpty { Text("No runs recorded yet.") }
-                    ForEach(runs.indices, id: \.self) { index in row(runs[index]) }
+                    ForEach(runs.indices, id: \.self) { index in recording(runs[index]) }
                 } else {
                     Text("Cleaning history is unavailable for this floor.")
                 }
@@ -153,6 +191,25 @@ struct CleaningHistoryView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .task(id: pending) {
+            guard let run = pending, let frame, let version = frame.floorVersion,
+                  let loadReplay, available.contains(run), phase == .active else { return }
+            let result = await loadReplay(run, version, frame.sessionEpoch)
+            guard !Task.isCancelled, phase == .active, pending == run else { return }
+            if let result, result.run == run { replay = result }
+            else { failed = run }
+            pending = nil
+        }
+        .onChange(of: phase) { _, next in if next != .active { clearReplay() } }
+        .onChange(of: available) { _, ids in
+            if let run = pending ?? replay?.run ?? failed, !ids.contains(run) { clearReplay() }
+        }
+        .sheet(item: $replay) { path in
+            if let frame, available.contains(path.run) {
+                RunReplayView(frame: frame, replay: path, phase: phase)
+            }
+        }
+        .accessibilityHidden(phase != .active)
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
     }
 }
