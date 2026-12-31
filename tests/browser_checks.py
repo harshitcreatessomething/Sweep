@@ -239,6 +239,15 @@ def check_route(t):
     assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
     assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
     assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def until(t, expression):
+    """Poll from here. Playwright's own polling needs eval, which the hosted policy blocks."""
+    for _ in range(170):
+        if t.evaluate(expression):
+            return
+        t.wait_for_timeout(50)
+    raise AssertionError('Timed out: ' + expression)
+
+
 def check_preview(t):
     """Use the hosted worker policy and synthetic geometry. No robot transport."""
     errors, ops = [], []
@@ -283,7 +292,7 @@ def check_preview(t):
     assert t.is_hidden('#routine') and 'floor changed' in t.inner_text('#result')
     t.click('#compare')
     t.click('#lanePreview summary')
-    t.wait_for_function("document.querySelector('#laneNote').textContent.includes('complete room')")
+    until(t, "document.querySelector('#laneNote').textContent.includes('complete room')")
     assert not t.is_visible('#laneDrawing')
     t.select_option('#laneRoom','1')
     t.wait_for_selector('#laneDrawing .lanePath')
@@ -320,7 +329,7 @@ def check_preview(t):
     t.click('#list .room')
     frame.update(same=False, floor=dict(floor, revision=2, edits={'1':dict(names=['Study'])}))
     t.evaluate('sync()')
-    t.wait_for_function("document.querySelector('#badge').textContent=='Map changed'")
+    until(t, "document.querySelector('#badge').textContent=='Map changed'")
     assert t.evaluate('!shownRoute && !document.querySelector("#runList").textContent')
     assert not errors and set(ops) == {'session','read','route'}, (errors, ops)
 
