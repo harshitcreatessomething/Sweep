@@ -18,8 +18,17 @@ body{background:#f0f4fb}
 #tabs button{font-size:14px;min-height:46px;padding:0 3px;border-radius:0;color:#52627a}
 #tabs button[aria-pressed=true]{box-shadow:inset 0 -2.5px #2455db;color:#2455db}
 #toolsPanel p,#feedback{font-size:14px;line-height:1.45;margin:6px 0 12px}
+#checkFilters{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+#checkFilters button{font-size:14px;min-height:44px;padding:8px 10px;border-radius:12px;color:#36547d;background:#f0f4fb}
+#checkFilters button[aria-pressed=true]{background:#2455db;color:white}
+#reports [data-kind=attention] span{color:#9b390c;font-weight:650}
+#reports [data-kind=missing] span{color:#52627a}
+#reports section>div>*{min-width:0;overflow-wrap:anywhere}
 #feedback:empty,#steerNote:empty{display:none}
-#feedback,#steerNote{color:#b4232c}
+#feedback,#steerNote,#driveReady{color:#19366b}
+#feedback[data-alert=true],#steerNote[data-alert=true]{color:#a62a27}
+#remote #controlNote{font-size:13px;color:#52627a}
+#controlNote:empty{display:none}
 #surveyButton{width:100%;background:#e6eeff;color:#2455db}
 #preferences{margin-top:19px;border-top:1px solid #dbe3f0}
 #preferences summary{cursor:pointer;font-weight:600;padding:17px 0}
@@ -163,7 +172,11 @@ header{background:#f0f4fb;border:none}
 #mapBackups button{min-height:44px;padding:10px 6px;font-size:15px;border-radius:13px}
 #mapBackups .secondary{color:#1740ac}
 #mapBackups .warn{color:#a62a27}
-#mapFileNote:empty{display:none}
+#mapFileNote:empty,#imageNote:empty{display:none}
+#offlineCopy summary,#offlineCopy label{cursor:pointer;min-height:44px;padding-block:12px;color:#1740ac}
+#offlineCopy label{display:flex;align-items:center;gap:10px;font-size:15px}
+#offlineCopy input{width:20px;height:20px;margin:0;accent-color:#2455db}
+#exportFloor{width:100%}
 #coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
 #routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
 #avoidPanel summary,#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
@@ -258,7 +271,9 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
 <details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
 <button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
-<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
+<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
+<button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
+<p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
 <p id="fwResult" role="status"></p>
 <small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section><div id="reports"></div></section>`
@@ -527,7 +542,23 @@ const families={
 function describe(row){
  const v=row.values
  if(row.status!=='reported')return row.status==='unavailable'?'No reply':'No supported reading'
- if(row.key==='Charging'&&v.reading)return v.reading
+ if(row.key==='Cleaning'&&v.reading)return ({goCharging:'Returning to dock',washing:'Washing mop',clean:'Cleaning',working:'Cleaning',cleaning:'Cleaning',idle:'Idle',paused:'Paused',error:'Error'})[v.reading]||v.reading
+ if(v.reading)return v.reading
+ if(row.key==='Position'){
+  const robot=v['deebotPos.x']!=null&&v['deebotPos.y']!=null
+  const dock=v['chargePos.x']!=null&&v['chargePos.y']!=null
+  return robot&&dock?'Cube and dock located':robot?'Cube located':dock?'Dock located':'Position unavailable'
+ }
+ if(['Coverage','Lifetime'].includes(row.key)){
+  const stats=[]
+  if(v.area!=null)stats.push(v.area+' m²')
+  if(v.time!=null){
+   const seconds=Math.floor(Number(v.time))
+   stats.push(seconds<60?seconds+' s':Math.floor(seconds/60)+' min '+seconds%60+' s')
+  }
+  if(v.count!=null)stats.push(v.count+(Number(v.count)===1?' run':' runs'))
+  if(stats.length)return stats.join(' · ')
+ }
  if(row.key==='Consumables')return Object.entries(v).map(([name,left])=>name+' '+left+'% left'+(left<=5?' · Check soon':'')).join(' · ')
  if(row.key==='Pattern'&&v.setting)return v.setting
  if(row.key==='Battery'){
@@ -551,11 +582,38 @@ function reportSection(key){
  }
  return section
 }
+function checkKind(row){
+ if(row.status!=='reported')return 'missing'
+ const v=row.values
+ if(row.key==='Faults'&&v.code?.length||row.key==='Cleaning'&&v.reading==='error'||
+    row.key==='Battery'&&[1,'1',true].includes(v.isLow)||
+    row.key==='Consumables'&&Object.values(v).some(n=>Number.isFinite(n)&&n<=5))return 'attention'
+ return 'normal'
+}
+function filterChecks(filter){
+ const rows=[...$('reports').querySelectorAll('[data-kind]')]
+ $('checkFilters').hidden=!rows.length
+ let visible=0
+ for(const row of rows){
+  row.hidden=filter!=='all'&&row.dataset.kind!==filter
+  if(!row.hidden)visible++
+ }
+ for(const section of $('reports').children)section.hidden=![...section.querySelectorAll('[data-kind]')].some(row=>!row.hidden)
+ for(const button of $('checkFilters').children){
+  const key=button.dataset.filter
+  const count=key==='all'?rows.length:rows.filter(r=>r.dataset.kind===key).length
+  button.setAttribute('aria-pressed',String(key===filter))
+  button.textContent=({all:'All',missing:'Missing',attention:'Needs attention'})[key]+' '+count
+ }
+ $('checkEmpty').hidden=!rows.length||visible>0
+ $('checkEmpty').textContent=filter==='attention'?'No warnings in the readings received.':'No missing readings so far.'
+}
+for(const button of $('checkFilters').children)button.onclick=()=>filterChecks(button.dataset.filter)
 $('runChecks').onclick=async()=>{
  const button=$('runChecks')
  if(button.dataset.running){scan++;button.textContent='Run checks';delete button.dataset.running;$('progress').textContent='Stopped';return}
  const token=++scan
- button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren()
+ button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren();filterChecks('all')
  let count=0,reported=0
  try{
   for(let batch=0;batch<12;batch++){
@@ -566,12 +624,14 @@ $('runChecks').onclick=async()=>{
     count++;if(row.status==='reported')reported++
     const el=document.createElement('div'),key=document.createElement('b'),val=document.createElement('span')
     key.textContent=row.key
+    el.dataset.kind=checkKind(row)
     val.textContent=describe(row)
     el.append(key,val);reportSection(row.key).append(el)
    }
+   filterChecks($('checkFilters').querySelector('[aria-pressed=true]').dataset.filter)
    if(!data.more)break
   }
-  $('progress').textContent=reported+' of '+count+' checks returned data at '+new Date().toLocaleTimeString()+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
+  $('progress').textContent=reported+' of '+count+' checks returned data. Snapshot taken at '+new Date().toLocaleTimeString()+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
  }catch(e){if(scan===token)$('progress').textContent=e.message}
  finally{if(scan===token){button.textContent='Run checks';delete button.dataset.running}}
 }
@@ -615,7 +675,7 @@ layer.onclick=()=>{showTravel=!showTravel;render();paint();positionView()}
 for(const id of ['plus','minus','fit'])$(id).addEventListener('click',paint)
 function statusLine(state,compact=false){
  if(!state)return 'Cube unavailable'
- const label=({clean:'Cleaning',cleaning:'Cleaning',working:'Cleaning',idle:'Idle',washing:'Washing mop',goCharge:'Returning to dock',goCharging:'Returning to dock',paused:'Paused'})[state.clean]||'Status unknown'
+ const label=({clean:'Cleaning',cleaning:'Cleaning',working:'Cleaning',idle:'Idle',error:'Robot reported a fault',washing:'Washing mop',goCharge:'Returning to dock',goCharging:'Returning to dock',paused:'Paused'})[state.clean]||'Status unknown'
  const rooms=state.jobIds?.length?' · '+state.jobIds.map(names).join(', '):''
  const activity=state.dock==='charging'?(state.clean==='paused'?'Paused job on dock':state.clean==='idle'?'Charging':'Charging · '+label):label
  return activity+(compact?'':' · '+state.battery+'% battery')+rooms
@@ -630,7 +690,7 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Dock">${glyph('M3 11L12 3 21 11V20H3ZM13 10L10 14H14L12 17')}Dock</button>
 <button id="go"></button>
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
-</div><p id="feedback" role="status"></p>`
+</div><p id="controlNote"></p><p id="feedback" role="status"></p>`
 summary.append(panel)
 const backups=document.createElement('section')
 backups.id='mapBackups'
@@ -639,6 +699,11 @@ backups.innerHTML=`<h3>Map backups</h3>
 <div class="actions"><button id="saveMapFile" class="secondary" disabled>Save file</button><button class="secondary" id="pickMapFile">Restore file</button></div>
 <input type="file" hidden id="mapFile" accept=".sweep,.json,application/json">
 <small>Encrypted for this account and Cube. Keep the file private. Restoring requires Sweep and a matching floor.</small>
+<details id="offlineCopy"><summary>Offline floor plan</summary>
+<small>Save a PNG to view without signing in. Anyone with the image can see your layout. It cannot restore edits.</small>
+<label><input type="checkbox" id="includeNames">Include room names</label>
+<button id="exportFloor" class="secondary">Save floor plan image</button>
+<p role="status" id="imageNote"></p></details>
 <p id="mapFileNote" role="status"></p>
 <div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>`
 backups.querySelector('h3').after(summary.querySelector('#backupStatus'))
@@ -688,6 +753,7 @@ function setFileSource(scope,value){
  $('saveMapFile').disabled=!scope||!mapPayload(value)
 }
 function resetFiles(){
+ $('includeNames').checked=false;$('offlineCopy').open=false;$('imageNote').textContent=''
  clearFile();showCloud();setFileSource()
  importing=false;$('pickMapFile').disabled=false
 }
@@ -700,6 +766,65 @@ $('saveMapFile').onclick=()=>{
   document.body.append(link);link.click();link.remove()
   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  }catch{clearFile('Couldn’t prepare this file. Check your saved map and try again.')}
+}
+// Paint only closed room fills and observed open wall segments. Never copy
+// the live DOM, credentials, robot marker, breadcrumbs or pending edits.
+function floorImage(map,includeNames){
+ const rooms=map.rooms.filter(r=>r.closed).flatMap(r=>{
+  const edit=map.edits[r.room],parts=pieces(r,edit)
+  return (parts||[r.points]).map((points,i)=>({points,name:(parts&&edit?.names?.[i])||roomLabel(r)}))
+ })
+ const walls=map.walls.filter(w=>w.points.length>=2)
+ if(!rooms.length&&!walls.length)return null
+ let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity
+ for(const line of [...rooms,...walls])for(const [x,y] of line.points){
+  left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y)
+ }
+ const scale=1260/Math.max(1,right-left,top-bottom)
+ const project=([x,y])=>[720+(x-(left+right)/2)*scale,784-(y-(top+bottom)/2)*scale]
+ const canvas=document.createElement('canvas')
+ canvas.width=1440;canvas.height=1540+Math.ceil(rooms.length/2)*56
+ const c=canvas.getContext('2d')
+ c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height)
+ c.fillStyle='#141f36';c.font='bold 46px sans-serif'
+ c.fillText('Sweep  /  Saved floor plan',64,74)
+ c.font='27px sans-serif';c.fillStyle='#52627a'
+ c.fillText((map.previous?'Previous map':'Map snapshot')+'  ·  '+new Date().toLocaleDateString()+'  ·  '+(walls.length?'Dark lines are reported walls':'No reported walls'),64,120)
+ function path(points){
+  c.beginPath()
+  points.forEach((point,i)=>{const [x,y]=project(point);if(i)c.lineTo(x,y);else c.moveTo(x,y)})
+ }
+ rooms.forEach((room,i)=>{path(room.points);c.fillStyle=color(i);c.fill()})
+ c.strokeStyle='#141f36';c.lineWidth=5
+ for(const wall of walls){path(wall.points);c.stroke()}
+ rooms.forEach((room,i)=>{
+  const anchor=labelPoint(room.points),[x,y]=project([anchor.x,anchor.y])
+  const col=64+i%2*680,row=1500+Math.floor(i/2)*56
+  c.fillStyle='#fff';c.beginPath();c.arc(x,y,24,0,Math.PI*2);c.fill()
+  c.textAlign='center';c.fillStyle='#141f36';c.font='bold 27px sans-serif'
+  c.fillText(String(i+1),x,y+9,44)
+  c.textAlign='left';c.fillStyle=color(i);c.fillRect(col,row-22,26,26)
+  c.fillStyle='#141f36';c.font='26px sans-serif'
+  c.fillText((i+1)+(includeNames?'  '+room.name:'')+'  ·  '+units(area(room.points)),col+42,row,592)
+ })
+ return canvas
+}
+$('exportFloor').onclick=()=>{
+ const map=floor,session=fwSession,note=$('imageNote')
+ if(!map||selected||saving||importing){note.textContent='Wait for a saved floor plan.';return}
+ try{
+  const image=floorImage(map,$('includeNames').checked)
+  if(!image){note.textContent='Waiting for room outlines or walls.';return}
+  image.toBlob(blob=>{
+   if(session!==fwSession)return
+   if(!blob||map!==floor){note.textContent='Could not save this snapshot. Try again.';return}
+   const link=document.createElement('a')
+   link.download='Sweep-floor.png';link.href=URL.createObjectURL(blob)
+   document.body.append(link);link.click();link.remove()
+   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+   note.textContent='Image prepared. Keep your floor plan private.'
+  },'image/png')
+ }catch{note.textContent='Could not prepare the image.'}
 }
 $('cancelFile').onclick=()=>clearFile()
 $('pickMapFile').onclick=()=>{clearFile();$('mapFile').click()}
@@ -765,7 +890,7 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
 <details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
 drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a stop. A delayed connection can leave the Cube moving.</p>
-<label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
+<p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Stop':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
@@ -776,20 +901,52 @@ for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet
  row.innerHTML='<b>'+title+'</b>'+options.map(x=>'<button data-cmd="'+x+'">'+x+'</button>').join('')
  $('preferences').append(row)
 }
-let controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
-function disarm(){clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
+function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
 function buttons(){
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
  const go=$('go')
  go.dataset.cmd=running?'Pause':paused?'Resume':'Start'
  go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
- go.disabled=!running&&(activeView===1||!controlTicket||busy||!idle&&!paused)
- panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||!controlTicket||busy||remoteState?.dock!=='not charging'
- for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=busy||!controlTicket||!idle
- for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(!controlTicket||busy||!idle||remoteState?.dock!=='not charging'||!$('nearby').checked)
+ const offDock=remoteState?.dock==='not charging',dockKnown=offDock||remoteState?.dock==='charging'
+ const current=controlTicket&&!document.hidden&&Date.now()<ticketUntil
+ const locked=busy||!!expect||!current
+ const canSteer=idle&&offDock&&activeView===4&&current&&!expect
+ const arm=$('nearby')
+ if(!canSteer||Date.now()>=armedUntil)arm.checked=false
+ arm.disabled=!canSteer||busy
+ const remaining=Math.ceil((armedUntil-Date.now())/1000)
+ const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
+ $('controlNote').textContent=note
+ $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
+ go.disabled=!running&&(activeView===1||locked||!dockKnown||!idle&&!paused)
+ panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4&&idle?'Brake':'Stop'
+ panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
+ for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
+ for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
 }
-$('nearby').onchange=()=>{clearTimeout(armTimer);armTimer=setTimeout(disarm,30000);buttons()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden){controlTicket=null;disarm()}})
+$('nearby').onchange=()=>{
+ clearTimeout(armTimer)
+ armedUntil=$('nearby').checked?Date.now()+30000:0
+ if(armedUntil)armTimer=setTimeout(disarm,30000)
+ buttons()
+}
+function expireControls(){
+ if(panel.hidden)return
+ const now=Date.now()
+ if(expect&&now-expect.time>=25000){
+  feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
+  expect=null
+  controlTicket=null
+  disarm()
+ }else if(controlTicket&&now>=ticketUntil){controlTicket=null;disarm()}
+ else if($('nearby').checked)buttons()
+}
+setInterval(expireControls,1000)
+function suspendControls(){controlTicket=null;disarm()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
+window.addEventListener('pagehide',suspendControls)
+window.addEventListener('blur',disarm)
 $('surveyButton').onclick=()=>{$('guide').hidden=false;$('surveyButton').hidden=true}
 $('dismiss').onclick=()=>{$('guide').hidden=true;$('surveyButton').hidden=false}
 $('saveDrawing').onclick=()=>{
@@ -805,12 +962,15 @@ $('saveDrawing').onclick=()=>{
  link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
-function feedback(text){$('feedback').textContent=$('steerNote').textContent=text}
-function updateRemote(result){
+function feedback(text,alert=false){
+ for(const el of [$('feedback'),$('steerNote')]){el.textContent=text;el.dataset.alert=String(alert)}
+}
+function updateRemote(result,sent){
  const first=panel.hidden
- controlTicket=result.ticket;remoteState=result.state
- panel.hidden=cleanTab.hidden=driveTab.hidden=!controlTicket
- if(!controlTicket){if(activeView>=3)view(0);return}
+ ticketUntil=sent+15000
+ controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
+ panel.hidden=cleanTab.hidden=driveTab.hidden=!(result.remoteEnabled||result.ticket)
+ if(panel.hidden){disarm();if(activeView>=3)view(0);return}
  if(first)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
@@ -819,16 +979,21 @@ function updateRemote(result){
  $('saveDrawing').hidden=!cover.survey
  $('surveyButton').textContent=cover.survey?'Remap home':'Set up mapping'
  if(expect){
-  if(result.at>expect.at&&expect.states.includes(result.state?.clean)){feedback(statusLine(result.state));expect=null}
-  else if(Date.now()-expect.time>25000){feedback('Could not verify the change. Check the Cube.');expect=null}
+  if(result.at>expect.at&&result.state?.clean==='error'){
+   feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
+  }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){feedback(statusLine(result.state));expect=null}
+  else expireControls()
  }
  buttons()
 }
 async function operate(e){
  const button=e.target.closest('[data-cmd]')
  if(!button||button.disabled||panel.hidden)return
+ const initial=button.dataset.cmd
+ expireControls();buttons()
+ if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
- const action=button.dataset.cmd==='Stop'&&activeView===4&&$('nearby').checked?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
+ const action=button.dataset.cmd==='Stop'&&activeView===4&&remoteState?.clean==='idle'?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
  busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
  try{
@@ -836,10 +1001,10 @@ async function operate(e){
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
   const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(states)expect={states,at:response.at,time:Date.now()}
-  feedback(states?'Sent. Checking robot status…':drivePane.contains(button)?'Stop acknowledged. Check the Cube.':action+' acknowledged.')
+  if(states)expect={action,states,at:response.at,time:Date.now()}
+  feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
- }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.')}
+ }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
 for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
@@ -932,7 +1097,7 @@ function promptUser(){
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
  cacheKey=backupVersion=undefined;$('backupStatus').textContent=''
- floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
+ floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function requestFloor(q,binding){
@@ -993,8 +1158,8 @@ async function sync(){
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
-  $('badge').textContent=selected&&!result.same?'Map changed':result.ticket?'Cube':'Read only'
-  updateRemote(result)
+  $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket)?'Cube':'Read only'
+  updateRemote(result,sent)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age}:null
   positionView();publishFrame(result,sent)

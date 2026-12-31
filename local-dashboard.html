@@ -15,15 +15,20 @@ aside{background:white;min-height:calc(100vh - 64px);padding:28px 30px}
 #plan{width:100%;height:100%}#empty{position:absolute;top:44%;text-align:center;width:100%;padding:0 18px}
 #mapNote{max-width:64%}button,input{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;min-height:44px;padding:0 12px}
 button:disabled{opacity:.35}nav{gap:0;border-radius:12px;background:white;font-weight:600}nav button{min-width:40px;padding:0 9px}
-footer{margin-top:21px}#filters{display:flex;gap:20px;margin-top:15px;border-bottom:1px solid #dbe3f0}
+#evidence{margin:14px 0 0;padding:14px 0;border-block:1px solid #dbe3f0}
+#counts{display:flex;flex-wrap:wrap;gap:6px 14px;color:#52627a;font-size:14px;font-variant-numeric:tabular-nums}
+#counts b{font-size:17px;color:#141f36}
+#quality{margin:6px 0}
+summary{font-size:13px;cursor:pointer;color:#2455db;font-weight:600;padding:5px 0}
+footer{margin-top:21px}#filters{display:flex;flex-wrap:wrap;gap:0 16px;margin-top:15px;border-bottom:1px solid #dbe3f0}
 #filters button{padding:0;font-size:14px;border-bottom:2px solid transparent;color:#52627a}#filters [aria-pressed=true]{color:#2455db;border-color:currentColor;font-weight:650}
 .row{padding:13px 0;border-bottom:1px solid #e9ece9;gap:10px}.row>div{flex:1;min-width:0}.row b{font-weight:550}
 .row span{display:block;text-align:right;max-width:57%;overflow-wrap:anywhere;white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px}time{display:block;font-size:12px}
-.fresh time{color:#2455db}.missing span,.old span{color:#75817b}.missing{font-size:14px}.missing span{font-size:13px}
+.fresh time{color:#2455db}.missing span,.old span{color:#52627a}.missing{font-size:14px}.missing span{font-size:13px}
 #session{font-size:13px;font-weight:550}#session.demo{color:#a24312}#value{font-size:18px;font-weight:620;margin-top:14px;letter-spacing:-.45px}
 #rows:empty:after{content:'No readings in this view.';display:block;padding:22px 0;color:#52627a}
 @media(max-width:760px){header{height:54px;padding:0 16px}strong{font-size:20px}main{display:block}article,aside{position:static;padding:18px}aside{min-height:0}#field{height:37dvh;min-height:235px;margin:12px 0 6px}
-h1{font-size:23px}footer{margin:10px 0 0}#filters{gap:16px}#session{font-size:12px}nav button{min-width:38px}#mapNote{font-size:12px}}
+h1{font-size:23px}footer{margin:10px 0 0}#filters{gap:0 12px}#session{font-size:12px}nav button{min-width:38px}#mapNote{font-size:12px}}
 </style>
 <header><strong><svg width="25" height="25" viewBox="0 0 36 36" fill="none" stroke="#2455db" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep <span>Local</span></strong><span id="session">Read only</span></header>
 <main><article>
@@ -33,7 +38,13 @@ h1{font-size:23px}footer{margin:10px 0 0}#filters{gap:16px}#session{font-size:12
 <footer id="details">Sweep listens on this PC. A local broker connection alone cannot verify cloud isolation.</footer>
 </article>
 <aside><section><h2>Sensor reports</h2><small id="count"></small></section>
-<div id="filters"><button aria-pressed="true">All</button><button aria-pressed="false">Received</button><button aria-pressed="false">Waiting</button></div>
+<div id="evidence">
+<div id="counts"></div><p id="quality"></p>
+<details><summary>What works without Yeedi Cloud?</summary>
+<p>This viewer draws locally received outlines and displays reported values. It never requests data or sends commands. A subscription alone cannot confirm a Cube is connected or offline.</p>
+<p>Hosted Sweep still uses Yeedi for sign-in, robot commands and its live map feed. These readings stay in memory here and do not sync to the hosted map.</p>
+</details></div>
+<div id="filters"><button aria-pressed="true">All</button><button aria-pressed="false">Received</button><button aria-pressed="false">Stale</button><button aria-pressed="false">Waiting</button></div>
 <div id="rows"></div><footer>These are processed readings, settings and counters. The Cube may send some only while cleaning. A missing report does not mean a broken sensor.</footer>
 </aside></main>
 <script>
@@ -44,7 +55,28 @@ let state,filter=0,zoom=1,offline=false,drawn='',clock=0,lastPoll=0,panX=0,panY=
 const labels={Faults:'Fault codes',Cleaning:'Cleaning state',Map:'Map status',Position:'Robot and dock',Carpet:'Carpet settings',Water:'Water level',Suction:'Suction setting',Coverage:'Cleaning totals',Resume:'Auto resume',Lifetime:'Lifetime totals',Consumables:'Part life',Trace:'Route report',Outlines:'Room outlines'}
 const row=key=>state.rows.find(r=>r.key===key)
 const age=r=>Math.max(0,Math.floor((clock-r.ts)/1000))
-const fresh=r=>!offline&&!state.demo&&state.status==='Subscribed'&&r.ts&&age(r)<60
+// One clock for the map, counters and filters, even when no new snapshot arrives.
+function evidence(state,clock,offline){
+ const kind=state.demo?'Sample':state.simulated?'Simulated':'Local · Source unverified'
+ const phase=r=>{
+  if(!r.ts)return 'missing'
+  if(state.demo)return 'sample'
+  const elapsed=clock-r.ts
+  return !offline&&state.status==='Subscribed'&&elapsed>=-5000&&elapsed<(r.key==='Position'?15000:60000)?'fresh':'old'
+ }
+ const counts={fresh:0,old:0,missing:0,sample:0}
+ for(const r of state.rows)counts[phase(r)]++
+ const p=state.rows.find(r=>r.key==='Position')
+ const marker=p?.located&&(state.demo||clock-p.ts<120000&&clock-p.ts>=-5000)
+ const rooms=state.floor?.rooms||[]
+ const closed=rooms.filter(r=>r.closed).length
+ const walls=state.floor?.walls?.length||0
+ const shape=state.floor?closed+' closed · '+(rooms.length-closed)+' open · '+walls+' wall paths':'No outlines'
+ const location=!p?.ts?'No position':!p.located?'Position missing floor ID':!marker?'Position expired':phase(p)==='old'?'Last known position':!state.floor?'Position only':'Position on this floor'
+ return {kind,phase,counts,marker,shape,location}
+}
+const fresh=r=>assessment.phase(r)==='fresh'
+let assessment
 function ageLabel(r){
  if(!r.ts)return ''
  if(state.demo)return 'Sample'
@@ -75,11 +107,11 @@ function draw(){
  const pts=lines.flatMap(l=>l.points),trail=state.track
  const at=prefix=>['x','y'].map(k=>v?.[prefix+'.'+k])
  const bot=at('deebotPos'),dock=at('chargePos')
- const showBot=p.located&&bot.every(Number.isFinite)
+ const showBot=assessment.marker&&bot.every(Number.isFinite)
  const showDock=showBot&&dock.every(x=>Number.isFinite(x)&&Math.abs(x)<100000)
  if(showBot)pts.push(bot)
  if(showDock)pts.push(dock)
- if(!lines.length)for(const [x,y] of trail)pts.push([x,y])
+ if(!lines.length&&showBot)for(const [x,y,t] of trail)if(state.demo||clock-t<300000)pts.push([x,y])
  svg.replaceChildren();$('empty').hidden=!!pts.length
  if(!pts.length)return
  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
@@ -109,34 +141,42 @@ function draw(){
   if(x!==undefined&&Math.max(...ys)-Math.min(...ys)>22*unit)
    add('text',{x,y:-mid+4*unit,'text-anchor':'middle','font-size':13*unit,'font-weight':600,fill:'#141f36'}).textContent=l.room
  }
- let path='',last
+ // Show only reported samples. Never imply a crossing between two fixes.
  if(showBot)for(const [a,b,t] of trail){
-  const join=last&&t-last[2]<15000&&Math.hypot(a-last[0],b-last[1])<1500
-  path+=(join?'L':'M')+a+' '+(-b);last=[a,b,t]
+  if(!state.demo&&clock-t>=300000)continue
+  add('circle',{cx:a,cy:-b,r:2*unit,fill:fresh(p)||state.demo?'#2455db':'#858d89',opacity:.55})
  }
- if(path)add('path',{d:path,fill:'none',stroke:'#2455db','stroke-width':2*unit})
  if(showDock)add('rect',{x:dock[0]-15*unit,y:-dock[1]-15*unit,width:30*unit,height:30*unit,rx:6*unit,fill:'#141f36'})
  if(showBot)add('circle',{cx:bot[0],cy:-bot[1],r:10*unit,fill:fresh(p)||state.demo?'#2455db':'#858d89',stroke:'white','stroke-width':3*unit})
 }
 function render(){
- const rows=state.rows,received=rows.filter(r=>r.ts),live=rows.filter(fresh)
- $('session').textContent=state.demo?'Sample · Read only':state.simulated?'Simulated robot · Read only':'Read only'
+ assessment=evidence(state,clock,offline)
+ const {kind,counts,marker,shape,location}=assessment
+ const rows=state.rows,received=rows.filter(r=>r.ts)
+ $('session').textContent=kind+' · Read only'
  $('session').className=state.demo||state.simulated?'demo':''
- $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?(state.simulated?'Simulated robot, not your Cube · ':'Bumper connected · ')+(live.length?live.length+' fresh reports':state.rejected.clock?'Messages arrive with a wrong clock':'Waiting for fresh data'):state.status
+ $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?(state.simulated?'Simulated robot · ':'Broker subscribed · ')+(counts.fresh?counts.fresh+' fresh categories':state.rejected.clock?'Check clock differences':'Waiting for fresh data'):state.status
  $('value').textContent=['Battery','Charging','Cleaning'].map(row).filter(r=>r.values&&(state.demo||fresh(r))).map(describe).join(' · ')
  $('count').textContent=received.length+' of '+rows.length+' received'
- $('details').textContent=state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Configure the local read-only account and trusted broker CA, then restart.':(state.simulated?'Made-up data through a test broker. It says nothing about the Cube.':'Only local pushes are shown. Bumper does not prove who sent them. Verify the robot and cloud isolation separately.')+(state.rejected.clock?' '+state.rejected.clock+' messages ignored, their time is over a minute off.':'')
+ $('details').textContent=(state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Local observer configuration required.':state.simulated?'Made-up data through a test broker. It says nothing about the Cube.':'Only local pushes are shown. Bumper does not prove who sent them. Verify the robot and cloud isolation separately.')+(state.rejected.clock?' Ignored '+state.rejected.clock+' reports more than 60 seconds behind or 5 seconds ahead.':'')
+ const stats=state.demo?[[counts.sample,'sample']]:[[counts.fresh,state.simulated?'simulated fresh':'fresh'],[counts.old,'stale']]
+ stats.push([counts.missing,'waiting'])
+ $('counts').replaceChildren(...stats.map(([n,label])=>{
+  const el=document.createElement('span'),total=document.createElement('b')
+  total.textContent=n;el.append(total,' '+label);return el
+ }))
+ $('quality').textContent=state.demo?'Examples only. No hardware verified.':'Position goes stale after 15 seconds, other reports after one minute. Disconnected readings are stale.'
  const pos=row('Position'),outline=row('Outlines')
- $('mapNote').textContent=[state.floor?state.floor.rooms.length+' rooms · '+ageLabel(outline):'No outlines',pos.ts?(pos.located?'Position · '+ageLabel(pos):'Position missing floor ID'):''].filter(Boolean).join(' / ')
- const next=[state.version,zoom,!!fresh(pos),offline].join('/')
+ $('mapNote').textContent=[shape,outline.ts?'Latest outline · '+ageLabel(outline):'',location+(pos.ts?' · '+ageLabel(pos):'')].filter(Boolean).join(' / ')
+ const next=[state.version,zoom,fresh(pos),marker,offline,state.track.findIndex(p=>clock-p[2]<300000)].join('/')
  if(next!==drawn){drawn=next;draw()}
  $('minus').disabled=zoom<=1;$('plus').disabled=zoom>=4
  const list=document.createDocumentFragment()
  for(const r of rows){
-  if(filter===1&&!r.ts||filter===2&&r.ts)continue
+  if(filter===1&&!r.ts||filter===2&&assessment.phase(r)!=='old'||filter===3&&r.ts)continue
   const el=document.createElement('div'),name=document.createElement('div'),b=document.createElement('b'),time=document.createElement('time'),value=document.createElement('span')
-  el.className='row '+(!r.ts?'missing':state.demo?'sample':fresh(r)?'fresh':'old')
-  b.textContent=labels[r.key]||r.key;time.textContent=ageLabel(r);value.textContent=describe(r)
+  el.className='row '+assessment.phase(r)
+  b.textContent=labels[r.key]||r.key;time.textContent=ageLabel(r)+(r.reports>1?' · '+r.reports+' reports':'');value.textContent=describe(r)
   name.append(b,time);el.append(name,value);list.append(el)
  }
  $('rows').replaceChildren(list)

@@ -884,7 +884,8 @@ function reports(){
    if(r.key==='Auto-empty')value=({0:'Off',1:'On'})[r.values.enable]||value
    if(r.key==='Position')value=Object.keys(r.values).length?'Position received':'No position reported'
    if(r.key==='Carpet')value=({1:'Avoid carpets',0:'Lift mop and cross'})[r.values.mode]||value
-   if(r.key==='Faults'&&String(r.values.code)==='0')value='No fault reported'
+   if(r.values.reading)value=r.values.reading
+   if(r.key==='Faults'&&(String(r.values.code)==='0'||Array.isArray(r.values.code)&&!r.values.code.length))value='No fault reported'
    if(r.key==='Trace'&&!Object.keys(r.values).length)value='No route in this response'
    row(panel,r.key,value)
   }

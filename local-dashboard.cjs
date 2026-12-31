@@ -21,7 +21,7 @@ function monitor(demo=false,simulated=false){
     track.push([x,y,ts]);if(track.length>1200)track.shift()
    }
   }
-  rows.set(key,{ts,values,located:!!mid})
+  rows.set(key,{ts,values,located:!!mid,reports:(rows.get(key)?.reports??0)+1})
   version++
  }
  function snapshot(since){

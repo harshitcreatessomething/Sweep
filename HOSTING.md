@@ -97,3 +97,11 @@ Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-f
 ### Repeat the touch and route checks
 
 With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot.
+
+### Control and diagnostic checks
+
+- The hosted control panel still requires the existing private pilot configuration. A read-only session gains no controls. Stop, Pause and Brake remain available during normal command locks. The panel shows Brake on the idle Drive screen. Steering requires an idle Cube off the dock and a visible, armed page. Leaving Drive, losing focus or an expired control ticket clears the checkbox.
+- Start and Resume require a known dock state. Acknowledgement alone leaves the page waiting for a fresh matching reading. For 25 seconds after dispatch the server rejects another Start or Resume across tabs, even if the first reply was lost. An acknowledged Stop or Pause clears that hold. Sweep never automatically retries a movement.
+- **Checks** groups the same 23 read operations into reported values, warnings and missing readings. Missing data is inconclusive. The snapshot can contain settings and estimated part life. It cannot establish that a physical sensor works.
+- **Checks → Map backups → Offline floor plan** saves a PNG. It has no credentials, position trail or live controls. The room-name option starts off. Keep the image private because the layout is visible. Use the separate encrypted backup for restoring edits.
+- The browser regression script now also checks mock command timeouts, interruption availability, dock status, alert filters and PNG export. Its control requests are intercepted in the browser and answered by a synthetic fixture.
