@@ -22,9 +22,15 @@ async function transport(bot,name,data,signal,api){
  const params=Cmd.getRequestObject(session,command)
  const url=Cmd.getRequestUrl(session,command,params)
  if(!url.startsWith('https://'))fail('Secure endpoint unavailable.')
- const r=await fetch(url,{method:'POST',redirect:'error',headers:Cmd.getRequestHeaders(session,params),body:JSON.stringify(params),signal:signal||AbortSignal.timeout(12000)})
- if(!r.ok)fail('Cloud returned HTTP '+r.status+'. Check the robot before retrying.')
- return r.json()
+ // Only during a test that the owner records. See visit.cjs.
+ const note=bot.sweepNote?.(name,data)
+ try{
+  const r=await fetch(url,{method:'POST',redirect:'error',headers:Cmd.getRequestHeaders(session,params),body:JSON.stringify(params),signal:signal||AbortSignal.timeout(12000)})
+  if(!r.ok)fail('Cloud returned HTTP '+r.status+'. Check the robot before retrying.')
+  const msg=await r.json()
+  note?.(msg)
+  return msg
+ }catch(e){note?.(null,e);throw e}
 }
 async function request(bot,name,data={},signal){
  return reply(await exchange(bot,name,data,signal))
@@ -657,7 +663,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  const settingsClient=hosted?.cubeSettings?{...require('./cube-settings.cjs').cube(direct),direct}:null
  const zoneClient=hosted?.cubeSettings?require('./zone-edit.cjs').editor({...direct,map:planner.activeMap,refresh:readZones,
   floor:()=>{const now=book?.snapshot();return {mid:book?.active(),lines:now?[...now.rooms,...now.walls]:[]}}}):null
- return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient,cubeZones:zoneClient}:{}),...(hosted?{log}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient,cubeZones:zoneClient}:{}),...(hosted?{log,note:fn=>{if(bot)bot.sweepNote=fn}}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

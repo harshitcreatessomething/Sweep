@@ -44,7 +44,9 @@
 !web-schedule.js
 !cube-settings.cjs
 !cube-log.cjs
+!visit.cjs
 !web-log.js
+!web-visit.js
 !cube-schedule.cjs
 !web-zone-edit.js
 !zone-edit.cjs
