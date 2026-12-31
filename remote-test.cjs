@@ -188,3 +188,19 @@ test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async
   assert.equal(r.startUntil,0)
  }
 })
+
+test('a failed battery reading cannot block Stop, Pause or the automatic brake',async()=>{
+ cloud.reset()
+ const {controller}=require('./server.cjs')
+ const session={version:1}
+ const client=controller({read:()=>session},undefined,true,()=>({snapshot:()=>({}),close(){}}),{remote:true,deviceId:'test',open:()=>null})
+ await client.handle({op:'login',country:'ca',email:'one@example.com',password:'fake'})
+ await client.handle({op:'select',index:0})
+ cloud.data.getBattery={}
+ await assert.rejects(client.handle({op:'read'}))
+ cloud.sent.length=0
+ for(const action of ['Start','Forward','Dock','Max'])await assert.rejects(client.remote(action))
+ assert.deepEqual(cloud.writes(),[])
+ for(const action of ['Stop','Pause','Brake'])await client.remote(action)
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2','move'])
+})
