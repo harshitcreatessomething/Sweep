@@ -1,0 +1,535 @@
+<style>
+#solidView{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;border-radius:18px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#solidView[hidden]{display:none}
+#solidView:active{cursor:grabbing}
+#solidView:focus{outline:none}
+#solidView:focus-visible{outline:3px solid #2455db;outline-offset:-3px}
+#canvas.solid{overflow:hidden}
+#canvas.solid #plan{visibility:hidden}
+#canvas.solid #cubePin{display:none}
+#solidToggle{font-size:14px}
+#solidToggle[aria-pressed=true]{background:#2455db;color:#fff;border-radius:14px 0 0 14px}
+</style>
+<script>
+;(()=>{
+ /*GEOMETRY*/
+ // The 3D view only reads what the flat map already shows. It sends nothing, and a
+ // tap goes through the same pickRoom as the flat map.
+ const box=$('canvas'),plan=$('plan'),stage=document.querySelector('.stage')
+ const RISE=1000 // 40% of a 2.5 m wall, so rooms stay visible behind it.
+ const THICK=120,BASE=160,HOME={yaw:22,pitch:52,zoom:1,x:0,y:0}
+ const canvas=document.createElement('canvas'),pen=canvas.getContext('2d')
+ canvas.id='solidView';canvas.hidden=true;canvas.tabIndex=0
+ canvas.setAttribute('role','img')
+ canvas.setAttribute('aria-label','3D view of your floor. Drag or use the arrow keys to turn it. Use the room list to choose rooms.')
+ box.append(canvas)
+ const toggle=document.createElement('button')
+ toggle.id='solidToggle';toggle.type='button';toggle.textContent='3D';toggle.hidden=true
+ toggle.setAttribute('aria-label','3D view');toggle.setAttribute('aria-pressed','false')
+ $('minus').before(toggle)
+ const still=matchMedia('(prefers-reduced-motion: reduce)')
+ let wanted=false
+ try{wanted=localStorage.getItem('sweep.view3d')==='1'}catch{}
+ let shown=false,onScreen=true,flatZoom=1
+ let scene=null,sceneKey='',liveKey='',live={dots:[],robot:null,dock:null,pulse:false}
+ let look={...HOME},rise=1,move=null,spin=null,frame=0,dirty=false,lastPulse=0,frames=0,cost=0
+ let sharp=1,lastTick=0,slow=0
+ let cam=null,layers=null,robotSpot=null,dock=null
+ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
+
+ // Colours follow the page: its own background decides between light and dark walls.
+ const rgb=text=>text[0]==='#'?[1,3,5].map(i=>parseInt(text.slice(i,i+2),16)):(text.match(/[\d.]+/g)||[240,244,251]).slice(0,3).map(Number)
+ const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
+ const css=(c,alpha=1)=>'rgba('+c.map(Math.round).join()+','+alpha+')'
+ function palette(){
+  const back=rgb(getComputedStyle(stage).backgroundColor)
+  const dark=(back[0]*.3+back[1]*.59+back[2]*.11)<110
+  return dark?{back,dark,ink:[238,243,253],halo:[14,20,34],lit:[150,164,194],shade:[66,79,108],cap:[186,198,222],wallLit:[118,134,170],wallShade:[36,46,70],wallCap:[226,234,250],slab:[38,48,72],cast:[0,4,14],depth:.34}:
+   {back,dark,ink:[20,31,54],halo:[255,255,255],lit:[252,253,255],shade:[176,190,216],cap:[255,255,255],wallLit:[214,223,240],wallShade:[128,145,181],wallCap:[36,50,82],slab:[196,208,230],cast:[28,46,92],depth:.17}
+ }
+
+ function build(){
+  const shapes=[],outlines=[],dividers=[]
+  for(const [i,r] of floor.rooms.entries()){
+   if(!r.closed||r.points.length<4){outlines.push({points:r.points,open:true});continue}
+   const change=r===selected?draft():floor.edits[r.room],split=pieces(r,change),parts=split||[r.points]
+   parts.forEach((points,n)=>shapes.push({room:String(r.room),points,tint:rgb(color(i,n)),active:r===selected,
+    label:(split&&change?.names?.[n]?.trim())||roomLabel(r),metric:units(area(points)),anchor:labelPoint(points)}))
+   outlines.push({points:r.points})
+   const line=dividerLine(split)
+   if(line)dividers.push(line)
+  }
+  const closed=outlines.filter(o=>!o.open).map(o=>o.points),walls=floor.walls.map(w=>w.points).filter(p=>p.length>1)
+  const all=[...outlines.map(o=>o.points),...walls].flat()
+  if(!shapes.length&&!walls.length||!all.length)return null
+  // Outward normals of the outline, for the edge of the floor slab.
+  const edges=closed.flatMap(points=>{
+   let turn=0
+   for(let i=1;i<points.length;i++)turn+=points[i-1][0]*points[i][1]-points[i][0]*points[i-1][1]
+   return points.slice(1).map((b,i)=>{
+    const a=points[i],size=Math.hypot(b[0]-a[0],b[1]-a[1])||1,s=Math.sign(turn)/size
+    return {a,b,n:[(b[1]-a[1])*s,(a[0]-b[0])*s]}
+   })
+  })
+  return {shapes,dividers,edges,open:outlines.filter(o=>o.open&&o.points.length>1).map(o=>o.points),closed,
+   rim:hull(all),box:extent(all),tree:wallTree(wallSegments(closed,walls))}
+ }
+ // Rebuild geometry only for a new outline, edit or name. The flat map redraws more often.
+ function refreshScene(){
+  if(!floor||main.hidden){scene=null;sceneKey='';dock=null;return}
+  const key=JSON.stringify([floor.rooms.map(r=>[r.room,r.closed,r.points,roomLabel(r),r===selected?draft():floor.edits[r.room]]),floor.walls.map(w=>w.points)])
+  if(key===sceneKey)return
+  sceneKey=key;scene=build();dirty=true
+ }
+ function refreshLive(){
+  const now=Date.now(),age=fix?now-fix.time:Infinity,state=remoteState?.clean
+  const usable=scene&&!floor?.previous&&age<120000
+  // The page knows the dock only as the place where the Cube last reported charging.
+  if(dock&&dock.floor!==cover.floorVersion||floor?.previous)dock=null
+  if(usable&&age<15000&&remoteState?.dock==='charging'){
+   if(!dock||Math.hypot(dock.x-fix.x,dock.y-fix.y)>60)dock={x:fix.x,y:fix.y,floor:cover.floorVersion}
+  }
+  const near=p=>p.x>scene.box.a-1500&&p.x<scene.box.b+1500&&p.y>scene.box.c-1500&&p.y<scene.box.d+1500
+  const robot=usable&&near(fix)?{x:fix.x,y:fix.y,heading:Number.isFinite(fix.heading)?fix.heading:null,stale:age>=15000}:null
+  const dots=(scene&&!selected&&!floor?.previous&&window.sweepTrail?.dots?.()||[]).filter(near)
+   .map(p=>({x:p.x,y:p.y,fade:Math.round(20*(1-.72*clamp((now-p.time)/300000,0,1)))/20}))
+  const route=activeView===1&&!selected&&!floor?.previous
+  const pulse=!!robot&&!robot.stale&&['clean','cleaning','working'].includes(state)
+  const next={robot,dots,dock:scene&&dock,pulse,route,chosen:route?[...chosen]:[],avoided:route?[...avoided]:[]}
+  const key=JSON.stringify([next,getComputedStyle(stage).backgroundColor])
+  if(key===liveKey)return
+  liveKey=key;live=next;dirty=true
+ }
+
+ function trace(c,points,z=0,close=true){
+  points.forEach((p,i)=>{const [x,y]=cam.project(p,z);if(i)c.lineTo(x,y);else c.moveTo(x,y)})
+  if(close)c.closePath()
+ }
+ function quad(c,a,b,low,high){
+  c.beginPath()
+  for(const [i,p] of [cam.project(a,low),cam.project(b,low),cam.project(b,high),cam.project(a,high)].entries())if(i)c.lineTo(...p);else c.moveTo(...p)
+  c.closePath()
+ }
+ // Shade at right angles to the base line, so a long wall keeps one even tone.
+ function rampOf(c,[a,b],height){
+  const p=cam.project(a),q=cam.project(b),r=cam.project(b,height),s=cam.project(a,height)
+  const mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2,size=Math.hypot(q[0]-p[0],q[1]-p[1])||1,nx=(p[1]-q[1])/size,ny=(q[0]-p[0])/size
+  const reach=((r[0]+s[0])/2-mx)*nx+((r[1]+s[1])/2-my)*ny
+  return c.createLinearGradient(mx,my,mx+nx*reach,my+ny*reach)
+ }
+ function tone(shape,ink){
+  let tint=ink.dark?mix(shape.tint,ink.back,.5):shape.tint
+  if(live.route&&live.avoided.includes(shape.room))tint=mix([155,167,187],ink.back,.3)
+  else if(live.route&&live.chosen.length&&!live.chosen.includes(shape.room)||selected&&!shape.active)tint=mix(tint,ink.back,.6)
+  return tint
+ }
+ function paintFloor(c,ink,sun,quick){
+  const {shapes,closed}=scene
+  // A soft shadow under the home. Stacked strokes cost far less than a canvas blur.
+  c.lineJoin='round'
+  c.beginPath();for(const points of closed)trace(c,points,-BASE*2)
+  c.fillStyle=c.strokeStyle=css(ink.cast,(ink.dark?.09:.026)*(quick?2:1))
+  for(let i=6;i>0;i-=quick?2:1){c.lineWidth=i*6.5;c.stroke()}
+  // The slab gives the floor an edge.
+  c.beginPath();for(const points of closed)trace(c,points,-BASE*rise)
+  c.fillStyle=css(ink.slab);c.fill()
+  for(const {a,b,n} of scene.edges){
+   if((cam.eye[0]-a[0])*n[0]+(cam.eye[1]-a[1])*n[1]<=0)continue
+   quad(c,a,b,-BASE*rise,0);c.fillStyle=css(mix(ink.slab,ink.shade,.5-.35*(n[0]*sun[0]+n[1]*sun[1])));c.fill()
+  }
+  for(const shape of shapes){
+   const tint=tone(shape,ink),from=cam.project([scene.box.a,scene.box.d]),to=cam.project([scene.box.b,scene.box.c])
+   const light=c.createLinearGradient(...from,...to)
+   light.addColorStop(0,css(mix(tint,[255,255,255],ink.dark?.07:.3)));light.addColorStop(1,css(mix(tint,ink.cast,.035)))
+   c.beginPath();trace(c,shape.points);c.fillStyle=light;c.fill()
+   c.strokeStyle=light;c.lineWidth=1;c.stroke()
+  }
+  // Wall shadows, merged in one path so that they never add up where they cross.
+  for(const part of quick?[.55,1]:[.4,.55,.7,.85,1]){
+   c.beginPath()
+   for(const s of scene.all)if(s.kind!=='gap'){
+    const dx=sun[0]*RISE*rise*part,dy=sun[1]*RISE*rise*part
+    const ring=[s.a,s.b,[s.b[0]+dx,s.b[1]+dy],[s.a[0]+dx,s.a[1]+dy]]
+    if((s.b[0]-s.a[0])*dy-(s.b[1]-s.a[1])*dx<0)ring.reverse()
+    trace(c,ring)
+   }
+   c.fillStyle=css(ink.cast,ink.depth*(quick?.6:.25));c.fill()
+  }
+  // Floors darken a little where they meet a wall.
+  for(const [size,alpha] of quick?[[430,.04],[170,.06]]:[[560,.016],[430,.018],[310,.02],[200,.026],[110,.03]]){
+   c.beginPath();for(const s of scene.all)trace(c,[s.a,s.b],0,false)
+   c.lineWidth=size*cam.scale;c.lineCap='butt';c.strokeStyle=css(ink.cast,alpha*(ink.dark?2:1));c.stroke()
+  }
+  for(const shape of shapes){
+   const picked=shape.active||live.route&&live.chosen.includes(shape.room)
+   if(!picked)continue
+   c.save();c.beginPath();trace(c,shape.points);c.clip()
+   c.fillStyle=css([36,85,219],ink.dark?.22:.1);c.fill()
+   c.strokeStyle=ink.dark?'#8fb0ff':'#2455db';c.lineWidth=Math.max(7,360*cam.scale);c.stroke();c.restore()
+  }
+  c.lineCap='round'
+  for(const line of scene.dividers){
+   c.beginPath();trace(c,line,0,false);c.setLineDash([7,7]);c.lineWidth=2.5
+   c.strokeStyle=css(ink.dark?ink.ink:[255,255,255],.95);c.stroke()
+  }
+  for(const line of scene.open){
+   c.beginPath();trace(c,line,0,false);c.setLineDash([3,6]);c.lineWidth=2;c.strokeStyle=css(mix(ink.ink,ink.back,.45));c.stroke()
+  }
+  c.setLineDash([])
+ }
+ // Decals keep the slant of the floor but never shrink below a readable size.
+ function disc(c,p,radius,z=0,size=1){
+  const [x,y]=cam.project([p.x,p.y],z)
+  c.beginPath();c.ellipse(x,y,radius*size,radius*size*Math.sin(look.pitch*RAD),0,0,Math.PI*2)
+  return [x,y]
+ }
+ const robotRadius=()=>Math.max(10.5,175*cam.scale)
+ function paintDecals(c,ink){
+  for(const dot of live.dots){
+   disc(c,dot,Math.max(3.1,55*cam.scale))
+   c.globalAlpha=dot.fade;c.fillStyle=ink.dark?'#9dbbff':'#1740ac';c.fill()
+   c.lineWidth=1.25;c.strokeStyle=ink.dark?'#142042':'#fff';c.stroke()
+  }
+  c.globalAlpha=1
+  if(live.dock){
+   const r=robotRadius()*1.62,squash=Math.sin(look.pitch*RAD)
+   disc(c,{...live.dock},r,-20);c.fillStyle=css(ink.cast,.2);c.fill()
+   const [x,y]=disc(c,live.dock,r,40);c.fillStyle=ink.dark?'#dfe8fb':'#fff';c.fill()
+   c.lineWidth=2;c.strokeStyle='#2455db';c.stroke()
+   if(!live.robot||Math.hypot(live.robot.x-live.dock.x,live.robot.y-live.dock.y)*cam.scale>r){
+    // A bolt marks an empty dock.
+    const k=r/17
+    c.save();c.translate(x,y);c.scale(k,k*Math.max(.7,squash));c.beginPath()
+    for(const [a,b] of [[2,-10],[-6,2],[-1,2],[-2,10],[6,-2],[1,-2]])c.lineTo(a,b)
+    c.closePath();c.fillStyle='#2455db';c.fill();c.restore()
+   }
+  }
+ }
+ function paintWalls(c,ink,sun,list){
+  for(const s of list){
+   const height=RISE*rise*(s.kind==='gap'?.07:1)
+   if(height<4)continue
+   const {top,faces}=wallBox(s,cam.eye,THICK),solid=s.kind==='wall'
+   for(const {a,b,n,line} of faces){
+    quad(c,a,b,0,height)
+    const light=.5-.5*(n[0]*sun[0]+n[1]*sun[1])/Math.hypot(sun[0],sun[1])
+    const side=mix(solid?ink.wallShade:ink.shade,solid?ink.wallLit:ink.lit,light)
+    const fade=rampOf(c,line,height)
+    fade.addColorStop(0,css(mix(side,ink.cast,.16)));fade.addColorStop(.55,css(side));fade.addColorStop(1,css(mix(side,[255,255,255],ink.dark?.05:.18)))
+    c.fillStyle=fade;c.fill()
+   }
+   c.beginPath();trace(c,top,height);c.fillStyle=css(solid?ink.wallCap:ink.cap);c.fill()
+   if(!solid){c.lineWidth=.6;c.strokeStyle=css(mix(ink.shade,ink.cap,.35));c.stroke()}
+  }
+ }
+ function paintPulse(c,ink,now){
+  if(!live.pulse)return
+  const home=roomAt(scene.shapes,[live.robot.x,live.robot.y])
+  c.save()
+  // Stay on the floor of this room, so the glow never climbs a wall behind it.
+  if(home){c.beginPath();trace(c,home.points);c.clip()}
+  const r=robotRadius(),glow=ink.dark?[126,166,255]:[36,85,219]
+  for(const shift of still.matches?[.35]:[0,.5]){
+   const t=still.matches?shift:(now/2400+shift)%1,ease=1-(1-t)*(1-t)
+   disc(c,live.robot,r*(1+1.9*ease))
+   c.fillStyle=css(glow,.2*(1-t));c.fill()
+   c.lineWidth=1.6;c.strokeStyle=css(glow,.55*(1-t));c.stroke()
+  }
+  c.restore()
+ }
+ function paintRobot(c,ink,alpha=1){
+  const p=live.robot
+  if(!p)return
+  const r=robotRadius(),lift=r*.62*Math.cos(look.pitch*RAD),squash=Math.sin(look.pitch*RAD)
+  const [x,y]=cam.project([p.x,p.y])
+  const oval=(dy,size)=>{c.beginPath();c.ellipse(x,y+dy,r*size,r*size*squash,0,0,Math.PI*2)}
+  c.save();c.globalAlpha=alpha
+  if(alpha===1){oval(r*.16,1.24);c.fillStyle=css(ink.cast,.24);c.fill()}
+  // Body: a white rim keeps the dark shell clear on every floor colour.
+  c.beginPath();c.ellipse(x,y,r+2,(r+2)*squash,0,0,Math.PI);c.ellipse(x,y-lift,r+2,(r+2)*squash,0,Math.PI,Math.PI*2);c.closePath()
+  c.fillStyle=p.stale?'#dfe3ea':'#fff';c.fill()
+  c.beginPath();c.ellipse(x,y,r,r*squash,0,0,Math.PI);c.ellipse(x,y-lift,r,r*squash,0,Math.PI,Math.PI*2);c.closePath()
+  const side=c.createLinearGradient(x-r,0,x+r,0)
+  for(const [at,tint] of p.stale?[[0,'#7b838d'],[.4,'#a4abb4'],[1,'#6a727c']]:[[0,'#14181e'],[.35,'#454d58'],[1,'#0d1014']])side.addColorStop(at,tint)
+  c.fillStyle=side;c.fill()
+  oval(-lift,1)
+  const shell=c.createLinearGradient(x-r*.7,y-lift-r*squash,x+r*.6,y-lift+r*squash)
+  for(const [at,tint] of p.stale?[[0,'#c3c8cf'],[1,'#8d949e']]:[[0,'#5d6671'],[.5,'#232830'],[1,'#3a4048']])shell.addColorStop(at,tint)
+  c.fillStyle=shell;c.fill();c.lineWidth=1;c.strokeStyle=p.stale?'#e8ebef':'#7d8894';c.stroke()
+  // The front mark needs a reported heading. Without one the robot shows no front.
+  if(p.heading!==null){
+   const turn=p.heading*RAD,tip=cam.project([p.x+Math.cos(turn)*100,p.y+Math.sin(turn)*100]),way=Math.atan2((tip[1]-y)/squash,tip[0]-x)
+   c.save();c.translate(x,y-lift);c.scale(1,squash);c.rotate(way)
+   c.beginPath();c.arc(0,0,r*.8,-.55,.55);c.lineWidth=r*.2;c.lineCap='round';c.strokeStyle=p.stale?'#fff':'#95f0ff';c.stroke();c.restore()
+  }
+  // The raised laser turret is what makes a robot vacuum recognisable.
+  oval(-lift,.46);c.fillStyle=p.stale?'#7b838d':'#0f1318';c.fill()
+  oval(-lift-r*.17*Math.cos(look.pitch*RAD),.43);c.fillStyle=p.stale?'#d5d9df':'#4a535f';c.fill()
+  oval(-lift-r*.17*Math.cos(look.pitch*RAD),.17);c.fillStyle=p.stale?'#fff':'#95f0ff';c.fill()
+  c.restore()
+ }
+ function paintLabels(c,ink){
+  const placed=[]
+  if(robotSpot)placed.push(robotSpot)
+  if(live.dock){const [x,y]=cam.project([live.dock.x,live.dock.y]),r=robotRadius()*1.7;placed.push({x,y,w:2*r,h:1.6*r})}
+  const covers=p=>{
+   const floorPoint=cam.ground(p)
+   return !floorPoint||paintOrder(scene.tree,cam.eye,floorPoint).before.some(s=>s.kind!=='gap'&&
+    inside([cam.project(s.a),cam.project(s.b),cam.project(s.b,RISE*rise),cam.project(s.a,RISE*rise)],p))
+  }
+  const clear=(x,y)=>!covers([x,y])
+  const font=clamp(canvas.clientWidth/50,12,15),face='-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
+  c.textAlign='center';c.textBaseline='middle';c.lineJoin='round'
+  // Largest rooms choose first.
+  for(const shape of [...scene.shapes].sort((p,q)=>area(q.points)-area(p.points))){
+   const outline=shape.points.map(p=>cam.project(p)),faded=live.route&&live.chosen.length&&!live.chosen.includes(shape.room)||selected&&!shape.active
+   const order=live.chosen.indexOf(shape.room),name=(order>=0?order+1+'  ':'')+shape.label
+   c.font='650 '+font+'px '+face
+   const width=c.measureText(name).width,middle=cam.project([shape.anchor.x,shape.anchor.y])
+   const anchors=[labelPoint(outline),{x:middle[0],y:middle[1]}]
+   const pick=(w,h)=>labelSpot(outline,anchors[0],w,h,placed,clear)||labelSpot(outline,anchors[1],w,h,placed,clear)
+   let full=pick(Math.max(width,54),font*2.3),spot=full||pick(width,font*1.15),lines=[name]
+   if(!spot&&name.includes(' ')){
+    // Two short lines often fit where one long line does not.
+    const words=name.split(' '),cut=Math.ceil(words.length/2)
+    lines=[words.slice(0,cut).join(' '),words.slice(cut).join(' ')]
+    spot=pick(Math.max(...lines.map(line=>c.measureText(line).width)),font*2.2)
+   }
+   if(!spot)continue
+   placed.push(spot)
+   const write=(text,y,tint)=>{
+    c.lineWidth=3.5;c.strokeStyle=css(ink.halo,ink.dark?.6:.72);c.strokeText(text,spot.x,y)
+    c.fillStyle=css(tint);c.fillText(text,spot.x,y)
+   }
+   c.globalAlpha=faded?.6:1
+   if(lines.length>1)lines.forEach((line,i)=>write(line,spot.y+(i-.5)*font*1.1,ink.ink))
+   else write(name,full?spot.y-font*.52:spot.y,ink.ink)
+   if(full){c.font='500 '+(font-1.5)+'px '+face;write(shape.metric,spot.y+font*.66,mix(ink.ink,ink.back,.3))}
+   c.globalAlpha=1
+  }
+ }
+
+ // Text and edges are full size at rest. A device that cannot keep up while the
+ // home turns gets fewer pixels until it stops.
+ function fitCanvas(settled=true){
+  const ratio=Math.max(1,Math.min(2,devicePixelRatio||1)*(settled?1:sharp)),w=Math.round(canvas.clientWidth*ratio),h=Math.round(canvas.clientHeight*ratio)
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;layers=null;dirty=true}
+  return ratio
+ }
+ const wipe=(c,ratio)=>{c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,c.canvas.width,c.canvas.height);c.setTransform(ratio,0,0,ratio,0,0)}
+ const frameSize=()=>({width:canvas.clientWidth,height:canvas.clientHeight,pad:canvas.clientWidth<500?16:26,low:-BASE*2})
+ function drawScene(ratio,now,settled){
+  const size=frameSize()
+  const ink=palette(),turn=.9,sun=[Math.cos(-turn)*.5,Math.sin(-turn)*.5]
+  look.x=clamp(look.x,scene.box.a-scene.box.x,scene.box.b-scene.box.x);look.y=clamp(look.y,scene.box.c-scene.box.y,scene.box.d-scene.box.y)
+  cam=camera(look,size,scene.rim,RISE)
+  const robot=live.robot,order=paintOrder(scene.tree,cam.eye,robot&&[robot.x,robot.y])
+  scene.all??=[...paintOrder(scene.tree,cam.eye).behind]
+  if(robot){const [x,y]=cam.project([robot.x,robot.y]),r=robotRadius();robotSpot={x,y:y-r*.3,w:2*r+6,h:1.9*r+4}}else robotSpot=null
+  const back=c=>{paintFloor(c,ink,sun,!settled);paintDecals(c,ink);paintWalls(c,ink,sun,order.behind)}
+  // A faint copy keeps the robot findable behind a wall.
+  const front=c=>{paintWalls(c,ink,sun,order.before);if(robot&&order.before.length)paintRobot(c,ink,.45);paintLabels(c,ink)}
+  if(live.pulse&&settled&&!still.matches){
+   // Only the glow moves now. Keep the home in two layers and repaint around the robot.
+   layers=[0,1].map(i=>{const c=(layers?.[i]?.canvas||document.createElement('canvas'));c.width=canvas.width;c.height=canvas.height;return c.getContext('2d')})
+   for(const [i,c] of layers.entries()){wipe(c,ratio);(i?front:back)(c)}
+   layers.ink=ink
+   wipe(pen,ratio);stack(ratio,now)
+  }else{
+   layers=null
+   wipe(pen,ratio);back(pen);paintPulse(pen,ink,now);paintRobot(pen,ink);front(pen)
+  }
+ }
+ function stack(ratio,now,part=false){
+  let x=0,y=0,w=canvas.width,h=canvas.height
+  pen.save()
+  if(part){
+   const reach=robotRadius()*3.1+4,[cx,cy]=cam.project([live.robot.x,live.robot.y])
+   x=clamp(Math.floor((cx-reach)*ratio),0,w);y=clamp(Math.floor((cy-reach)*ratio),0,h)
+   w=clamp(Math.ceil((cx+reach)*ratio),0,w)-x;h=clamp(Math.ceil((cy+reach)*ratio),0,h)-y
+  }
+  if(w>0&&h>0){
+   pen.setTransform(1,0,0,1,0,0);pen.beginPath();pen.rect(x,y,w,h);pen.clip();pen.clearRect(x,y,w,h)
+   pen.drawImage(layers[0].canvas,x,y,w,h,x,y,w,h)
+   pen.setTransform(ratio,0,0,ratio,0,0)
+   paintPulse(pen,layers.ink,now);paintRobot(pen,layers.ink)
+   pen.setTransform(1,0,0,1,0,0);pen.drawImage(layers[1].canvas,x,y,w,h,x,y,w,h)
+  }
+  pen.restore()
+ }
+
+ const visible=()=>shown&&scene&&!document.hidden&&onScreen&&!main.hidden
+ function wake(){if(!frame&&visible())frame=requestAnimationFrame(tick)}
+ function tick(now){
+  frame=0
+  if(!visible())return
+  if(move){
+   const t=clamp((now-move.start)/move.time,0,1),ease=1-(1-t)**3
+   for(const k in move.to)look[k]=move.from[k]+(move.to[k]-move.from[k])*ease
+   if(move.grow)rise=ease
+   if(t===1)move=null
+   dirty=true
+  }else if(spin){
+   look.yaw+=spin.yaw;look.pitch=clamp(look.pitch+spin.pitch,22,89)
+   spin.yaw*=.93;spin.pitch*=.9
+   if(Math.abs(spin.yaw)<.04&&Math.abs(spin.pitch)<.04)spin=null
+   dirty=true
+  }
+  const settled=!move&&!spin&&!fingers.size,gap=now-lastTick
+  lastTick=now
+  if(!settled&&gap<120&&(slow=gap>21?slow+1:Math.max(0,slow-1))>4){sharp=Math.max(.5,sharp-.25);slow=0}
+  const ratio=fitCanvas(settled),started=performance.now()
+  if(!canvas.width||!canvas.height)return
+  if(dirty||live.pulse&&!layers&&settled&&!still.matches){
+   dirty=false;drawScene(ratio,now,settled);frames++;cost=performance.now()-started
+  }else if(layers&&now-lastPulse>30){lastPulse=now;stack(ratio,now,true);frames++}
+  limits()
+  if(move||spin||dirty||live.pulse&&!still.matches)wake()
+ }
+ function limits(){$('minus').disabled=look.zoom<=.71;$('plus').disabled=look.zoom>=5.99}
+ function glide(to,time=320,grow=false){
+  spin=null
+  if(still.matches){Object.assign(look,to);rise=1;move=null}
+  else move={from:{...look},to,time,grow,start:performance.now()}
+  dirty=true;wake()
+ }
+ function resetLook(){
+  // Turn back the short way round.
+  look.yaw=((look.yaw-HOME.yaw+180)%360+360)%360-180+HOME.yaw
+  glide({...HOME},420)
+ }
+ const zoomTo=n=>glide({zoom:clamp(n,.7,6)},200)
+
+ function update(){
+  refreshScene();refreshLive()
+  toggle.hidden=!scene
+  // The coverage layer has its own drawing. 3D returns with the room map.
+  const next=wanted&&!!scene&&travel.style.display!=='block'
+  toggle.setAttribute('aria-pressed',String(next))
+  if(next!==shown){
+   shown=next;canvas.hidden=!shown;box.classList.toggle('solid',shown)
+   if(shown){
+    flatZoom=zoom;setZoom(1);box.scrollTop=box.scrollLeft=0
+    // Start as the flat map, then lean back while the walls rise.
+    look={...HOME,yaw:0,pitch:88};rise=0;glide({...HOME},850,true)
+   }else{
+    cancelAnimationFrame(frame);frame=0;move=spin=layers=null;fingers.clear();clearTimeout(tapTimer)
+    // Leave no picture of the home behind, for example after signing out.
+    canvas.width=canvas.height=0
+    setZoom(main.hidden?1:flatZoom)
+   }
+  }
+  if(shown){limits();if(dirty||live.pulse)wake()}
+ }
+ toggle.onclick=()=>{
+  wanted=!shown
+  try{localStorage.setItem('sweep.view3d',wanted?'1':'0')}catch{}
+  if(wanted&&travel.style.display==='block'){showTravel=false;render();paint();positionView()}
+  update()
+ }
+ // The zoom buttons belong to whichever map is showing.
+ document.querySelector('.tools').addEventListener('click',e=>{
+  const id=e.target.closest('button')?.id
+  if(!shown||!['minus','fit','plus'].includes(id))return
+  e.stopPropagation()
+  if(id==='fit')resetLook()
+  else zoomTo(look.zoom*(id==='plus'?1.35:1/1.35))
+ },true)
+
+ const fingers=new Map()
+ let tap=null,tapTimer=0,lastTap=null,trackYaw=0,trackPitch=0,trackAt=0
+ const at=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+ const pair=()=>{const [p,q]=[...fingers.values()];return {mid:[(p[0]+q[0])/2,(p[1]+q[1])/2],gap:Math.max(20,Math.hypot(p[0]-q[0],p[1]-q[1]))}}
+ // Keep the floor point under the pointer in place while panning or zooming.
+ function hold(from,to,zoomed=look.zoom){
+  const size=frameSize()
+  const before=cam?.ground(from)
+  look.zoom=clamp(zoomed,.7,6)
+  cam=camera(look,size,scene.rim,RISE)
+  const after=cam.ground(to)
+  if(before&&after){look.x+=before[0]-after[0];look.y+=before[1]-after[1]}
+  dirty=true;wake()
+ }
+ canvas.addEventListener('pointerdown',e=>{
+  if(!scene||e.button!==0||fingers.size>1)return
+  move=spin=null;rise=1
+  canvas.setPointerCapture(e.pointerId)
+  fingers.set(e.pointerId,at(e))
+  tap=fingers.size===1?{p:at(e),time:e.timeStamp}:null
+  trackYaw=trackPitch=0
+ })
+ canvas.addEventListener('pointermove',e=>{
+  const prior=fingers.get(e.pointerId)
+  if(!prior||!scene)return
+  const p=at(e),dx=p[0]-prior[0],dy=p[1]-prior[1]
+  if(tap&&Math.hypot(p[0]-tap.p[0],p[1]-tap.p[1])<7)return
+  tap=null
+  if(fingers.size===2){
+   const was=pair();fingers.set(e.pointerId,p);const is=pair()
+   hold(was.mid,is.mid,look.zoom*is.gap/was.gap);return
+  }
+  fingers.set(e.pointerId,p)
+  if(e.shiftKey)return hold(prior,p)
+  trackYaw=dx*.38;trackPitch=dy*.28;trackAt=e.timeStamp
+  look.yaw+=trackYaw;look.pitch=clamp(look.pitch+trackPitch,22,89)
+  dirty=true;wake()
+ })
+ function release(e){
+  if(!fingers.delete(e.pointerId))return
+  if(e.type==='pointerup'&&tap&&e.timeStamp-tap.time<600)tapped(tap.p,e.timeStamp)
+  else if(e.type==='pointerup'&&!fingers.size&&!e.shiftKey&&e.timeStamp-trackAt<60&&!still.matches)spin={yaw:clamp(trackYaw,-9,9),pitch:clamp(trackPitch,-5,5)}
+  tap=null;dirty=true;wake()
+ }
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,release)
+ function tapped(p,time){
+  clearTimeout(tapTimer)
+  if(lastTap&&time-lastTap.time<330&&Math.hypot(p[0]-lastTap.p[0],p[1]-lastTap.p[1])<32){lastTap=null;resetLook();return}
+  lastTap={p,time}
+  const hit=cam&&roomAt(scene.shapes,cam.ground(p)),seen=sceneKey
+  // Wait for a possible second tap, then act only if the floor is still the same.
+  if(hit)tapTimer=setTimeout(()=>{
+   if(!shown||selected||sceneKey!==seen)return
+   const room=floor.rooms.find(r=>r.closed&&String(r.room)===hit.room)
+   if(room)pickRoom(room)
+   update()
+  },270)
+ }
+ canvas.addEventListener('wheel',e=>{
+  if(!scene||!cam)return
+  e.preventDefault();move=spin=null;rise=1
+  hold(at(e),at(e),look.zoom*Math.exp(-clamp(e.deltaY*(e.deltaMode?16:1),-160,160)*(e.ctrlKey?.008:.0022)))
+ },{passive:false})
+ // Some touch browsers scroll the page despite touch-action.
+ canvas.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault()},{passive:false})
+ canvas.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||!scene)return
+  const way={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],goal={...look,...move?.to}
+  if(way&&e.shiftKey){if(cam){move=spin=null;rise=1;hold([0,0],[-way[0]*40,-way[1]*40])}}
+  else if(way)glide({yaw:goal.yaw+way[0]*12,pitch:clamp(goal.pitch+way[1]*8,22,89)},180)
+  else if(e.key==='+'||e.key==='=')zoomTo(goal.zoom*1.25)
+  else if(e.key==='-'||e.key==='_')zoomTo(goal.zoom/1.25)
+  else if(e.key==='0'||e.key==='Home')resetLook()
+  else return
+  e.preventDefault()
+ })
+
+ // The flat map redraws for every new floor, edit and selection. Follow it.
+ new MutationObserver(update).observe(plan,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})
+ new MutationObserver(update).observe(travel,{attributes:true,attributeFilter:['style']})
+ new MutationObserver(update).observe(main,{attributes:true,attributeFilter:['hidden']})
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>{dirty=true;wake()}).observe(canvas)
+ if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{onScreen=e.at(-1).isIntersecting;wake()}).observe(box)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()})
+ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',update)
+ still.addEventListener?.('change',()=>{dirty=true;wake()})
+ setInterval(()=>{if(!document.hidden&&!main.hidden)update()},1000)
+ // For the browser checks. This only reads the view or times a frame of it.
+ window.sweepSolid={
+  // Draw a full frame now and wait for its pixels, to time it.
+  time:(full=false)=>{const from=performance.now();look.yaw+=1;drawScene(fitCanvas(full),from,full);pen.getImageData(0,0,1,1);return performance.now()-from},
+  read:()=>({shown,sharp,frames,cost,look:{...look},moving:!!(move||spin),live:structuredClone(live),labels:scene?.shapes.map(s=>s.label)||[]}),
+  locate:(p,z)=>{const r=canvas.getBoundingClientRect(),[x,y]=cam.project(p,z);return [r.left+x,r.top+y]}
+ }
+ update()
+})()
+</script>
