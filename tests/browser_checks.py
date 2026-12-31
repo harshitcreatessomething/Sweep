@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from playwright.sync_api import sync_playwright
 HTML = subprocess.check_output(['node', '-p', "require('./web-page.cjs').page()"]).decode()
 
@@ -499,6 +500,87 @@ def check_history(t):
     assert not errors and set(ops)=={'session','read'}, (errors,ops)
 
 
+def check_insights(t):
+    """Suggestions come from the history on the page and never send a command."""
+    ops, errors = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    day = 86400000
+    now = int(time.time() * 1000) - 1000
+    names = ['Hall', 'Kitchen', 'Hallway', 'Office']
+    rooms = [dict(id=str(i), name=n, links=['1', '2', '3'] if i == 0 else ['0']) for i, n in enumerate(names)]
+    outlines = [dict(room=str(i), closed=True, name=n, points=[[x, 0], [x + 3000, 0], [x + 3000, 3000], [x, 3000], [x, 0]]) for i, n in enumerate(names) for x in [i * 3000]]
+
+    def run(days, ids, minutes=9, area=8, **more):
+        return dict(dict(at=now - days * day, seconds=minutes * 60, area=area, rooms=ids, partial=False, observed=False), **more)
+    history = [run(0, ['0'], 8), run(9, ['1', '2'], 16, 15), run(12, ['1'], 10), run(15, ['1', '2'], 17, 15), run(21, ['1', '2'], 15, 15), run(7, [], 30, 34)]
+    frame = dict(at=200, state=dict(clean='idle', battery=80, dock='charging'), ticket='fake', history=history,
+                 floor=dict(revision=1, rooms=outlines, walls=[], edits={}, at=99),
+                 coverage=dict(revision=1, graph=1, floorVersion=1, rooms=rooms))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        ops.append(q['op'])
+        if q['op'] == 'diagnostics':
+            rows = [dict(key='Consumables', status='reported', values={'Filter': 62, 'Main brush': 4, 'Side brush': 30})]
+            return r.fulfill(json=dict(rows=rows, more=False))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    def fits():
+        assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#today')
+    card = t.inner_text('#today')
+    assert 'Kitchen and Hallway are due.' in card and 'based on 6 runs' in card and 'missing' in card, card
+    assert t.locator('#cleanPane > *').first.get_attribute('id') == 'today'
+    assert t.locator('#todayRooms li').count() == 2
+    assert t.locator('#planDue').bounding_box()['height'] >= 44
+    fits()
+    t.click('#planDue')
+    assert t.is_visible('#routeView') and t.evaluate('chosen.join()') in ['1,2', '2,1']
+    assert t.locator('#targets button[aria-pressed=true]').count() == 2
+    chips = t.locator('#targets button').all_inner_texts()
+    assert 'Last run today' in chips[0] and 'Last run 7 days ago' in chips[1], chips
+    assert 'minutes, based on 6 runs' in t.inner_text('#routeTime')
+    fits()
+    t.locator('#tabs button', has_text='Rooms').click()
+    listed = t.locator('#list .room').all_inner_texts()
+    assert 'Last run today' in listed[0] and 'whole home, rooms not reported' in listed[3], listed
+    fits()
+    t.locator('#tabs button', has_text='Checks').click()
+    totals = t.inner_text('#weekTotals')
+    assert 'This week' in totals and ' min · ' in totals and 'Last week' in totals, totals
+    assert t.get_attribute('#weekChart', 'role') == 'img' and 'Week of' in t.get_attribute('#weekChart', 'aria-label')
+    assert t.locator('#weekChart .bar').count() >= 3 and t.locator('#weekList li').count() == 8
+    assert t.inner_text('#weekSummary').count('asleep') == 1
+    fits()
+    assert t.is_hidden('#care')
+    t.click('#runChecks')
+    t.wait_for_selector('#care li')
+    parts = t.locator('#careList li').all_inner_texts()
+    assert parts[0].startswith('Main brush') and 'Replace soon' in parts[0] and parts[1].startswith('Side brush')
+    fits()
+    assert set(ops) == {'session', 'read', 'diagnostics'}, ops
+    # An unconfirmed floor has no history to speak from.
+    frame.update(floor=dict(previous=True, revision=2, rooms=outlines, walls=[], edits={}, at=12))
+    t.evaluate('sync()')
+    t.locator('#tabs button', has_text='Clean').click()
+    assert 'Waiting' in t.inner_text('#today') and t.is_hidden('#planDue')
+    assert t.is_hidden('#weekSummary') and not t.locator('.lastRun').count()
+    frame.update(floor=dict(revision=3, rooms=outlines, walls=[], edits={}, at=13), history=[])
+    t.evaluate('sync()')
+    assert 'Not enough history yet' in t.inner_text('#today') and t.is_hidden('#planDue')
+    t.evaluate('promptUser()')
+    assert not t.locator('#todayRooms li').count() and not t.text_content('#weekList') and t.text_content('#careList') == ''
+    assert not errors, errors
+
+
 def check_settings(t):
     """A successful write response alone must never mark a setting as selected."""
     t.set_default_timeout(5000)
@@ -923,10 +1005,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_settings, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_settings, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

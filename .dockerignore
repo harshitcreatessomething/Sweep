@@ -31,4 +31,6 @@
 !coverage.cjs
 !lane-preview.cjs
 !web-lanes.js
+!insights.cjs
+!web-insights.js
 !start-result.js

@@ -109,7 +109,7 @@ header{background:#f0f4fb;border:none}
 #tabs button[aria-pressed=true]{color:#2455db;box-shadow:inset 0 -3px #2455db}
 #overview h2{font-size:19px;letter-spacing:-.65px}
 #cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
-#cleanPane #preferences{grid-row:1;margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
+#cleanPane #preferences{margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
 #preferences summary{position:relative;padding:0 0 16px;font-size:16px;list-style:none}
 #preferences summary::-webkit-details-marker{display:none}
 #preferences summary:after{content:"⌄";position:absolute;top:5px;right:0;transform:translateY(-4px);font-size:19px}
@@ -237,6 +237,36 @@ header{background:#f0f4fb;border:none}
 #avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:#2455db}
 #avoidPanel small{display:block;line-height:1.45;margin-bottom:6px}
 #plan polygon.avoided[role=button][data-room]{fill:#9ba7bb;fill-opacity:.65}
+#today{margin:0 0 16px;padding:14px 16px;background:#edf3ff;border-radius:16px}
+#today h2{font-size:19px;letter-spacing:-.65px;margin:0}
+#todayText{margin:6px 0 0;font-size:16px;line-height:1.45;color:#141f36;overflow-wrap:anywhere}
+#todayRooms{list-style:none;margin:8px 0 0;padding:0}
+#todayRooms:empty{display:none}
+#todayRooms li{padding:7px 0;border-top:1px solid #d3def5;font-size:14px;overflow-wrap:anywhere}
+#todayRooms small,#today>small{display:block;font-size:13px;line-height:1.4;color:#52627a}
+#planDue{width:100%;min-height:44px;margin-top:10px;background:#2455db}
+#todayNote{margin-top:8px}
+#todayNote:empty{display:none}
+#targets .lastRun{color:#52627a}
+#routeView #routeTime{margin:10px 0 0}
+#weekSummary,#care{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #dbe3f0}
+#weekSummary h2,#care h2{margin:0 0 8px}
+#weekSummary h3{font-size:14px;margin:12px 0 6px}
+#weekTotals{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+#weekTotals dt{font-weight:650}
+#weekTotals dd{margin:0}
+#weekChart{display:block;width:100%;max-width:440px}
+#weekChart .bar{fill:#2455db}
+#weekChart .axis{stroke:#c5d0e4}
+#weekChart text{font-size:11px;fill:#52627a;text-anchor:middle}
+#weekChart .value{font-weight:650;fill:#141f36}
+#weekSummary summary{min-height:44px;padding:12px 0;cursor:pointer;color:#1740ac;font-size:14px}
+#weekList{margin:0 0 8px;padding-left:18px;font-size:14px;line-height:1.5}
+#weekSummary>small,#care>small{display:block;font-size:13px;line-height:1.45;color:#52627a}
+#careList{list-style:none;margin:0 0 8px;padding:0}
+#careList li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;border-top:1px solid #dbe3f0;font-size:14px}
+#careList li p{flex-basis:100%;margin:0;line-height:1.45}
+#careList li[data-soon] span{color:#9b390c;font-weight:650}
 /* Touch targets: the narrow map tools and the steering confirmation. */
 .tools button,#arm{min-height:44px}
 #targets button:disabled{color:#52627a;opacity:1}
@@ -648,7 +678,8 @@ function routes(reset){
   const i=chosen.indexOf(r.id)
   b.setAttribute('aria-pressed',String(i>=0))
   const order=document.createElement('span');order.className='swatch';order.textContent=b.disabled?'−':i<0?'+':i+1
-  b.append(order,document.createTextNode(names(r.id)+(b.disabled?' · Avoid':'')))
+  const title=document.createElement('b');title.textContent=names(r.id)+(b.disabled?' · Avoid':'')
+  b.append(order,title)
   b.onclick=()=>{
    if(i>=0)chosen.splice(i,1)
    else if(chosen.length<12)chosen.push(r.id)
@@ -782,7 +813,7 @@ $('runChecks').onclick=async()=>{
  const button=$('runChecks')
  if(button.dataset.running){scan++;button.textContent='Run checks';delete button.dataset.running;$('progress').textContent='Stopped';return}
  const token=++scan
- button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren();filterChecks('all')
+ button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren();filterChecks('all');showCare(null)
  let count=0,reported=0
  try{
   for(let batch=0;batch<12;batch++){
@@ -796,6 +827,7 @@ $('runChecks').onclick=async()=>{
     el.dataset.kind=checkKind(row)
     val.textContent=describe(row)
     el.append(key,val);reportSection(row.key).append(el)
+    if(row.key==='Consumables'&&row.status==='reported')showCare(row.values)
    }
    filterChecks($('checkFilters').querySelector('[aria-pressed=true]').dataset.filter)
    if(!data.more)break
@@ -1389,9 +1421,12 @@ function positionView(){
  marker.classList.toggle('stale',age>=15)
  marker.hidden=false
 }
+/*INSIGHTS*/
 let renderedHistory
 function showHistory(rows){
  const panel=$('cleaningHistory'),list=$('runHistory')
+ // Day labels and room sizes can change while the history does not.
+ runLog=rows;showInsights()
  const key=JSON.stringify(rows)
  if(key===renderedHistory)return
  renderedHistory=key
@@ -1486,7 +1521,7 @@ function promptUser(){
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
  cacheKey=backupVersion=undefined;$('backupStatus').textContent='';resetErase();$('eraseData').open=false
- floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
+ floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');showCare(null);$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function requestFloor(q,binding){
