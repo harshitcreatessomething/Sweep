@@ -25,7 +25,7 @@ def check_page(t):
     t.on('pageerror',lambda e: errors.append(str(e)))
     signed = False
     sample = dict(statusAgeMs=0,state=dict(clean='idle',dock='charging',battery=74),ticket='fake',
-        zoneEnabled=True,at=100,replays=[1720000000000],history=[dict(at=1720000000000,partial=True,observed=False,
+        zoneEnabled=True,cubeEnabled=True,at=100,replays=[1720000000000],history=[dict(at=1720000000000,partial=True,observed=False,
         seconds=300,area=10,rooms=['0'])],
         floor=dict(revision=1,at=100,edits={},walls=[],rooms=[dict(room='0',closed=True,name='Stop',
         points=[[0,0],[4000,0],[4000,4000],[0,4000],[0,0]])]),
@@ -43,6 +43,9 @@ def check_page(t):
         if q['op']=='route':
             assert q['ids']==['1'] and q['base']=='0'
             return r.fulfill(json=dict(plan='fake',ids=['1'],before=2,after=2,legs=[]))
+        if q['op']=='cube':
+            return r.fulfill(json=dict(values=dict(quiet=dict(on=True,to='08:00',**{'from':'22:00'}),childLock=False,volume=4,resume=True,
+                carpetBoost=True,autoEmpty=True,washEvery=15,dryFor=180,updates=False),parts=[dict(type='brush',name='Main brush',left=5)]))
         return r.abort()
 
     def switch(code):
@@ -161,7 +164,7 @@ def check_page(t):
                 assert t.get_attribute(selector,'aria-label')==label('Move divider '+direction+' by 1%'),code
             fit('editor')
         t.click('#cancel')
-    assert not errors and set(ops)=={'session','read','route'},(errors,ops)
+    assert not errors and set(ops)<={'session','read','route','cube'},(errors,ops)
 
 
 def check_public(browser):

@@ -347,7 +347,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubeNote[data-bad=true]{color:var(--bad)}
 .cubeRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
 .cubeRow>span:first-child{flex:1 1 150px}
-.cubeRow select,.cubeRow input[type=time]{min-height:44px;width:auto;margin:0}
+.cubeRow select,.cubeRow input[type=time]{min-height:44px;width:auto;margin:0;padding:6px 10px;font:inherit;font-size:16px;font-weight:450;background:var(--field);color:inherit;border:1px solid var(--edge);border-radius:12px}
 .cubeRow .slide,.cubeRow .times{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cubeRow .times{flex:1 0 100%}
 .cubeRow output{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
@@ -357,8 +357,10 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 .flip::after{content:"";position:absolute;top:11px;left:6px;width:22px;height:22px;border-radius:50%;background:var(--paper);box-shadow:0 1px 3px #0005;transition:left .15s}
 .flip[aria-checked=true]::before{background:var(--brand)}
 .flip[aria-checked=true]::after{left:30px}
-#cubePart .choices{display:flex;flex-wrap:wrap;gap:8px}
-#cubePart .choices button{width:auto;min-height:44px}
+#cubePart h3{margin:20px 0 8px}
+#cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+#cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
+#cubeRead{min-height:44px;margin-top:10px}
 #cubeAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
 #cubeAsk[hidden],#cubeJobs[hidden],#cubeParts[hidden],#cubeRows[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.flip::after{transition:none}}

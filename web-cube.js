@@ -33,6 +33,7 @@ const cubePanel=(()=>{
  function lock(on){busy=on;for(const el of part.querySelectorAll('button,input,select'))el.disabled=on}
  function question(text,yes,go){
   ask.hidden=!text;agreed=text?go:null
+  if(text)tell('')
   if(text){ask.firstChild.textContent=text;ask.querySelector('[data-yes]').textContent=yes;ask.querySelector('[data-yes]').focus()}
  }
  ask.querySelector('[data-no]').onclick=()=>{question('');draw()}
@@ -92,7 +93,7 @@ const cubePanel=(()=>{
    const keep=make('button',{type:'button',className:'link',textContent:'Save times',hidden:true})
    from.oninput=to.oninput=()=>{keep.hidden=!value.on||from.value===value.from&&to.value===value.to}
    keep.onclick=()=>save(true)
-   row.append(make('span',{textContent:label}),toggle(label,value.on,save),make('span',{className:'times'},from,make('span',{textContent:'to'}),to,keep))
+   row.append(make('span',{textContent:label}),toggle(label,value.on,save),make('span',{className:'times'},from,make('span',{textContent:'–'}),to,keep))
   }
   return row
  }
@@ -125,7 +126,7 @@ const cubePanel=(()=>{
   const missing=list.filter(([key])=>values[key]===null).length
   tell(missing===list.length?'Your Cube did not report any of these settings.':missing?'Your Cube does not report every setting. Only the ones it reported are shown.':'')
  })
- box.addEventListener('toggle',()=>{if(box.open&&!values)load()})
+ box.addEventListener('toggle',()=>{if(box.open&&!values&&!part.hidden)load()})
  $('cubeRead').onclick=load
  return {
   read(result){part.hidden=result.cubeEnabled!==true||!ownsMap();if(part.hidden&&values)this.reset()},
