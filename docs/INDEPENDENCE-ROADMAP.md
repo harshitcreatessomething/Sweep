@@ -23,7 +23,7 @@ Sweep replaces the app for daily use. It does not replace the cloud: **every liv
 
 **Unverified for this Cube.** Two newer Bumper repositories list the black Cube in their catalogs. The MQTT attribute format matches. A working local connection and raw sensor access remain unconfirmed. See the [Sweep Local lab](SWEEP-LOCAL.md) for pinned source versions, an offline Windows test and the separate passive receiver.
 
-The candidate examined here is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. The official app loses its normal connection while redirected. No report of any Yeedi model working with it was found in its compatibility table.
+The candidate examined here is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. The official app loses its normal connection while redirected. Its compatibility table names no Yeedi model. Another project reports a yeedi vac max on it, see [LOCAL-VALIDATION.md](LOCAL-VALIDATION.md), section 10.
 
 It should stay a separate, reversible experiment on a spare network, and only if the owner asks for it.
 
@@ -39,7 +39,7 @@ With no additional home server and no router changes, a supported direct path wo
 2. **Built, not yet tried with the real server:** pushed outlines with a verified connection, in the read-only pilot. See [MAPPING-RESEARCH.md](MAPPING-RESEARCH.md).
 3. **Then:** compare the learned floor with a measured outline, and measure how far off it is.
 4. **Then:** suggest rooms or repeat jobs from missed floor. The owner confirms every start.
-5. **Optional experiment:** a local server, as described above.
+5. **Built and simulated, not tried with the Cube:** a local server on the PC's own hotspot. The [Windows experiment](LOCAL-TEN-MINUTES.md) is on hold pending [recovery checks](INDEPENDENCE-REVIEW.md). See the [permanent server design](INDEPENDENCE-DESIGN.md).
 
 ## The same map, different sources
 

@@ -150,12 +150,35 @@ test('the container gets every file the hosted server and its page load, and the
  const allowed=text('.dockerignore').split('\n').filter(l=>l.startsWith('!')).map(l=>l.slice(1))
  const needed=new Set(['hosted.cjs'])
  for(const file of needed){
-  const code=text(file)
+  // Only this guarded desktop startup may reference the local listener.
+  // Any other import of it still counts as a hosted dependency.
+  const desktop="if(require.main===module){\n const ready=localMode?require('./local-server.cjs').open():Promise.resolve(null)"
+  const code=file==='server.cjs'?text(file).replace(desktop,''):text(file)
   for(const m of code.matchAll(/require\('\.\/([\w-]+\.cjs)'\)|(?:__dirname,|read\()'([\w-]+\.(?:cjs|js|html))'/g))needed.add(m[1]||m[2])
  }
  assert.ok(['web-insights.js','coverage.cjs','connection-doctor.js','view3d.cjs'].every(f=>needed.has(f)),'the scan follows the page')
  assert.deepEqual([...needed].filter(f=>!copied.includes(f)),[])
  assert.deepEqual(copied.filter(f=>!allowed.includes(f)),[])
+ assert.deepEqual([...copied,...allowed].filter(f=>f.startsWith('local-')),[])
+})
+
+test('the hosted app starts with only the container files and no local lab',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-hosted-image-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const docker=fs.readFileSync(path.join(__dirname,'Dockerfile'),'utf8')
+ for(const [,files] of docker.matchAll(/^COPY (.+) \.\/.*$/gm)){
+  for(const name of files.split(' ')){
+   const dest=path.join(dir,name)
+   fs.mkdirSync(path.dirname(dest),{recursive:true})
+   fs.copyFileSync(path.join(__dirname,name),dest)
+  }
+ }
+ const script=`const {create}=require('./hosted.cjs')
+ const app=create({origin:'https://test.example',dir:process.cwd(),key:Buffer.alloc(32,1)})
+ app.close()`
+ require('node:child_process').execFileSync(process.execPath,['-e',script],{
+  cwd:dir,env:{...process.env,NODE_PATH:path.join(__dirname,'node_modules')},timeout:15000
+ })
 })
 
 test('every browser check starts the browser that the machine has',()=>{

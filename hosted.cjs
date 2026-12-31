@@ -9,8 +9,14 @@ const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
 const notifier=require('./notices.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,cubeSettings=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,cubeSettings=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[],local=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
+ // A partially configured local session must never inherit a cloud account or feed.
+ const account=local?.account
+ if(local!==null){
+  if(typeof account!=='function'||typeof local.listen!=='function')throw Error('Incomplete local link')
+  listen=local.listen
+ }
  if(testEmail!=null)testEmail=testEmail.trim().toLowerCase()
  const invited=new Map()
  for(const [role,emails] of [['viewer',guests],['controller',controllers]]){
@@ -107,7 +113,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    mapStore=boxes.cache(alias,floorStore(country,uid,alias))
    return book(mapStore,Date.now)
   }}
-  return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
+  return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted,account),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
  // Each browser brings its own authenticated backup, even when another
  // connection already owns the receiver. Only the shared live book may merge it.
@@ -805,6 +811,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    if(q.op==='cubeLog'){
     if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    if(local)return send(503,{error:'Cleaning history from Yeedi is unavailable on a local link.'})
     if(!limit(hash('cube-log',r.gate.id),12))return send(429)
     const rows=await r.client.log().catch(()=>null)
     if(sessions.get(token)!==s||s.until<=now())return send(401)

@@ -1,6 +1,7 @@
 """Real browser input on an intercepted Sweep page. Run from the repository root."""
 import os
 from playwright.sync_api import sync_playwright
+from browser_checks import until
 from schedule_page_browser import fixture, SITE
 from stop_panels_browser import HIT
 
@@ -21,7 +22,7 @@ def check(browser, width):
 
     page.route(SITE + 'floor', fake)
     page.evaluate('sync()')
-    page.wait_for_function("remoteState.clean==='cleaning'")
+    until(page, "remoteState.clean==='cleaning'")
     session = page.context.new_cdp_session(page)
 
     def touch(kind, *points):
@@ -97,9 +98,9 @@ def check(browser, width):
 
     page.route(SITE + 'floor', change)
     page.evaluate('sync()')
-    page.wait_for_function("tabBinding==='new'&&!reading")
+    until(page, "tabBinding==='new'&&!reading")
     page.evaluate('sync()')
-    page.wait_for_function("remoteState?.clean==='cleaning'&&!reading")
+    until(page, "remoteState?.clean==='cleaning'&&!reading")
     touch('End')
     expect('release after selected Cube changed', 0)
 

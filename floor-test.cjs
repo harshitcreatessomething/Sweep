@@ -218,7 +218,15 @@ test('shapes carry no private values',()=>{
  const text=JSON.stringify(shape({mid:'88231',ssid:'HomeWifi',ip:'10.0.0.7',name:'Den',x:4321,state:'idle',subsets:[['1','Den',4321]],'aa:bb:cc':1,nested:{did:'E0001',enable:1}}))
  assert.doesNotMatch(text,/88231|HomeWifi|10\.0|Den|4321|aa:bb|E0001/);assert.match(text,/"state":"idle"/);assert.match(text,/"enable":1/)
 })
-test('the read-only report sends no command and leaks nothing',async()=>{
+test('the read-only report sends no command and leaks nothing',async t=>{
+ // The account mock can still supply a vendor push address. Simulate that probe too.
+ const probe=t.mock.method(require('node:tls'),'connect',options=>{
+  assert.equal(options.port,8883)
+  const socket=new (require('node:events').EventEmitter)()
+  socket.setTimeout=()=>{}
+  queueMicrotask(()=>socket.emit('error',Object.assign(Error(),{code:'SIMULATED_OFFLINE'})))
+  return socket
+ })
  const home=simulation({robot:[1234,2345]});for(const [n,a] of Object.entries(home.answers))mock.data[n]=a
  mock.data.getNetInfo={ip:'10.0.0.7',ssid:'HomeWifi',mac:'aa:bb'}
  const {EcovacsAPI}=require('ecovacs-deebot'),{exchange,request}=require('./server.cjs'),original=EcovacsAPI.prototype.restoreAccountSession
@@ -227,6 +235,8 @@ test('the read-only report sends no command and leaks nothing',async()=>{
   const api=controller({read:()=>({country:'ca'}),clear(){assert.fail('cleared the session')},save(){assert.fail('saved a session')},crypt},undefined,true)
   const report=await inspect({api,exchange,request,wait:0}),text=JSON.stringify(report)
   assert.ok(Object.values(report.steps).every(s=>s.ok),text.slice(0,400))
+  assert.equal(probe.mock.callCount(),1)
+  assert.equal(report.steps['Push server'].value,'SIMULATED_OFFLINE')
   assert.equal(report.steps['Automatic map'].value.level,'floor plan')
   assert.doesNotMatch(text,/Living|Kitchen|HomeWifi|10\.0\.0|1234|2345|"100"|fake/);assert.deepEqual(mock.writes(),[])
  }finally{EcovacsAPI.prototype.restoreAccountSession=original}

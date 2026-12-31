@@ -143,3 +143,60 @@ No way was found for the listener or the dashboard to command the robot: it send
 ## 9. Repeat it
 
 On Windows, `powershell -ExecutionPolicy RemoteSigned -File local-lab\windows-check.ps1`. It works inside `local-lab`, tests this branch and `main`, and opens the demo. When Docker Desktop is running it also builds the pinned Bumper, connects the made-up robot, and removes the containers and their data again.
+
+## 10. Update, 31 December 2026: Sweep's own local server
+
+Software and simulation only. No robot, account or vendor server was contacted. The [hotspot procedure](LOCAL-TEN-MINUTES.md) is on hold. See the [independent review](INDEPENDENCE-REVIEW.md) and [new panel matrix](INDEPENDENCE-DESIGN.md#which-features-can-use-the-link).
+
+### New public evidence
+
+- **A Yeedi robot has worked with Bumper.** [ha-yeedi](https://github.com/ciscouf-ops/ha-yeedi/pull/10) reports a yeedi vac max (class `04z443`, firmware 1.2.9) on two setups. It refused EC certificates and accepted RSA ones, sent its messages to port **443**, and asked for `mq-ww.ecouser.net` or names such as `jmq-ngiot-fr.area.ww.ecouser.net`. Section 2 said that no Yeedi model was reported. That was true for Bumper's own page only.
+- The same project had a yeedi cube tested by a user, but only through the cloud. **No report of any Cube on a local server was found.**
+- Against it: the vendor closed a gap in certificate checks for several Deebot X1, X2, X5 and T10 models ([advisory](https://www.ecovacs.com/global/userhelp/dsa20241217001)). Yeedi is not named there. Bumper lists the T10 Plus as working on 1.7.2 and as needing changed files on the robot on 1.7.5. A Cube on 6.2.7 may have the same fix.
+
+### What exists now
+
+| Part | File |
+| --- | --- |
+| Transport: the controller talks to the cloud or to the local link. `--local` chooses, the cloud is the default | `server.cjs`, `local-link.cjs` |
+| Broker for one claimed robot. Only Sweep’s internal operator stream forwards requests. The loopback browser has a separate control API | `local-broker.cjs` |
+| Address, certificate, name and time service on the hotspot address only | `local-server.cjs`, `local-cert.cjs` |
+| Simulated Cube, also through the real Bumper | `local-lab/cube.cjs`, `local-lab/bumper-link.cjs` |
+| Check and test for Windows | `local-lab/ready.ps1`, `ready-admin.ps1`, `ready-test.ps1` |
+
+Bumper is used for comparison only. Its open command access (section 2) is why a real Cube never connects to it.
+
+### The five blockers
+
+| Blocker | Now |
+| --- | --- |
+| 1. No path to a local server | A possible path without router or hardware: the PC's hotspot. **Untested.** Windows may keep port 53, see below |
+| 2. Certificate | Still unknown. The test answers it first |
+| 3. Anyone can command the robot | The broker checks direction. Independent device authentication remains open |
+| 4. Clock | The local server offers the time if the Cube asks. Sweep also measures the Cube's clock from its answers, so a wrong clock no longer hides map messages. Nothing is written to the robot |
+| 5. What the Cube pushes locally | Still unknown. The report of the test counts the message names |
+
+### Over the simulated local link
+
+The earlier comparison covered status, faults, rooms, map outline, saved maps, positions, trips, 23 checks, settings, routines, every button, room and rectangle jobs, Drive with its automatic brake, Stop, Pause, room routes, history. The test compares every answer and every command with the cloud path.
+
+Not the same, or not there:
+
+- Yeedi sign-in, email code and "keep me signed in". Local mode has no account.
+- Firmware updates. The server never names an update server, so the Cube cannot find one while it is local.
+- The Yeedi app, its notifications and voice assistants, while the Cube is local.
+- Drive is only on the hosted page. `--local` opens the desktop page, which has no Drive. The hosted page was tested over the link, but there is no ready start for it.
+- The read-only test page refuses Stop like every other command. The Cube stands on its dock then.
+- Installed releases do not contain local mode. It needs the repository folder.
+
+### Known limits
+
+- **Port 53.** Windows runs a name service for its hotspot. Whether a second program may use the hotspot address next to it differs between reports and was not tried. The check finds out. The hosts file is the second way, and whether the hotspot uses it is checked before the Cube is touched.
+- The name service leads all vendor names to the PC and answers nothing else. With the hosts file, names that are missing from the list still lead to Yeedi.
+- The hotspot shares the internet. A fixed number address inside the firmware would still reach the outside.
+- A robot's own password cannot be checked, because only the vendor knows it. The hotspot password is what keeps strangers out. A stranger could pretend to be the Cube and show wrong readings, but could not command it.
+- A start that was not answered may have reached the Cube. If the Cube then stays silent for ten seconds, the connection is cut so that the start cannot arrive later. If it still talks, the connection stays open for Stop.
+
+### Repeat it
+
+`npm run local:test`, `npm run local:simulate` for the page with a simulated Cube, and `pwsh -NoProfile -File local-lab/ready-test.ps1` for the decisions of the Windows script.
