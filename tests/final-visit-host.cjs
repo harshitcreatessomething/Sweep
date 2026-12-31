@@ -426,3 +426,70 @@ test('renewal: a distinct account on this Cube cannot supply the owner connectio
  assert.equal((await b(copy)).on,true)
  assert.deepEqual(w.delivered,['stop','stop'])
 })
+
+for(const late of [false,true])test('handoff: fresh owner Stop after an expired Stop, Start reply '+(late?'last':'first'),async t=>{
+ const w=await rig(t),a=await w.phone()
+ // Hold only the answer. The simulated Cube has already received Start.
+ const fetch=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers()
+ global.fetch=async(url,opts)=>{
+  const q=JSON.parse(opts.body),answer=await fetch(url,opts)
+  if(q.cmdName==='clean_V2'&&q.payload.body.data.act==='start'){
+   entered.resolve()
+   await release.promise
+  }
+  return answer
+ }
+ const first=w.start(a)
+ let b
+ try{
+  await Promise.race([entered.promise,first.then(()=>assert.fail('Start never sent'))])
+  assert.equal(w.moving,true)
+  if(!late){release.resolve();assert.equal((await first).ack,true)}
+  w.expired.add('mock-1')
+  assert.equal((await a(stop)).status,400)
+  b=await w.phone()
+  assert.deepEqual(w.delivered,['start'])
+ }finally{release.resolve()}
+ if(late)assert.equal((await first).status,400)
+ await w.advance(1000)
+ if(late)assert.equal((await b(read)).late,'Start')
+ const next=await b(stop)
+ assert.deepEqual(w.attempts,['start','stop','stop'])
+ assert.deepEqual([next.status,w.moving,w.delivered],[200,false,['start','stop']])
+})
+
+test('handoff: one owner, whole-home, fast Stop, Start, Pause, Resume, Stop and Dock',async t=>{
+ const w=await rig(t),a=await w.phone()
+ let motion='idle',charging=1
+ cloud.data.getCleanInfo_V2=()=>({state:motion==='idle'?'idle':'clean',cleanState:{motionState:motion}})
+ cloud.data.getChargeState=()=>({isCharging:charging})
+ cloud.data.clean_V2=({act,content})=>{
+  if(act==='start')assert.equal(content.type,'auto')
+  w.delivered.push(act)
+  motion=({start:'working',pause:'pause',resume:'working',stop:'idle'})[act]
+  charging=0
+  return {}
+ }
+ cloud.data.charge=({act})=>{w.delivered.push(act);motion='goCharging';return {}}
+ const press=async(action,expected)=>{
+  const {ticket}=await a(read)
+  assert.equal((await a({op:'control',action,ticket})).ack,true,action)
+  await w.advance(1000)
+  const {state}=await a(read)
+  assert.deepEqual([state.clean,state.dock],[expected,'not charging'],action)
+ }
+ await a(record)
+ await press('Start','clean')
+ await press('Stop','idle')
+ await press('Start','clean')
+ await press('Pause','paused')
+ await w.advance(5000)
+ await press('Resume','clean')
+ await press('Stop','idle')
+ await press('Dock','goCharging')
+ motion='idle';charging=1
+ await w.advance(6500)
+ const {state}=await a(read)
+ assert.deepEqual([state.clean,state.dock],['idle','charging'])
+ assert.deepEqual(w.delivered,['start','stop','start','pause','resume','stop','go'])
+})

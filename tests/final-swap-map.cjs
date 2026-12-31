@@ -124,12 +124,13 @@ test('a waiting connection closes when its phone or everybody signs out',async t
  const held=a({op:'control',action:'Stop'})
  await entered.promise
  const b=await w.phone(),c=await w.phone()
- // The third sign-in takes the place of the second one that was still waiting.
- assert.deepEqual(w.closed,[2])
+ assert.deepEqual(w.closed,[])
  assert.equal((await c({op:'logout'})).status,200)
+ assert.deepEqual(w.closed,[3])
  release.resolve();await held
+ // That Stop went through, so the first connection works and nobody takes its place.
  assert.equal((await b(read)).receiver,'feed-1')
- assert.deepEqual(w.closed,[2,3])
+ assert.deepEqual(w.closed,[3,2])
  for(const phone of [a,b])await phone({op:'logout'})
- assert.deepEqual(w.closed,[2,3,1])
+ assert.deepEqual(w.closed,[3,2,1])
 })

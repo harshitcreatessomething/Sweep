@@ -103,15 +103,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  // million, so an old room choice can never match a newer map by accident.
  let connections=0
  function start(country,saved,member){
-  let mapStore
+  let mapStore,waiting=false
   const first=connections++%1e6*1e6
   const hosted={first,remote,zones,cubeSettings:cubed,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
-   mapStore=boxes.cache(alias,floorStore(country,uid,alias))
+   const cache=boxes.cache(alias,floorStore(country,uid,alias))
+   // One writer at a time. A connection that still waits for its turn must not save its
+   // older copy over a name that was just given.
+   mapStore={...cache,write(...args){if(!waiting)return cache.write(...args)}}
    return book(mapStore,Date.now,first)
   }}
-  return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
+  return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since),wait:on=>{waiting=on}}
  }
  // Each browser brings its own authenticated backup, even when another
  // connection already owns the receiver. Only the shared live book may merge it.
@@ -382,18 +385,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  // Take the connection of a newer sign-in to the same account and Cube when the old one no
  // longer works. Never while a command or a reading is open on the old one.
  function renewed(r){
-  const {spare}=r
-  if(!spare||r.busy||r.gate.pending)return
-  r.spare=null
-  if(r.state&&!r.failed||spare.s.closed||r.erasing||!r.users.size)return spare.client.disconnect()
+  if(!r.spares.length||r.busy||r.gate.pending)return
+  const spares=r.spares.splice(0),spare=r.state&&!r.failed||r.erasing||!r.users.size?null:spares.at(-1)
+  for(const other of spares)if(other!==spare)other.client.disconnect()
+  if(!spare)return
   // Names, dividers and tracks saved while the new connection was waiting go with it.
   let kept
   try{
    r.client.floor()?.finishHistory()
    kept=boxes.unpack(hash('map',r.country,r.client.identity(),r.client.device()),r.archive()?.value)
   }catch{}
-  r.client.disconnect()
-  Object.assign(r,{client:spare.client,archive:spare.archive,state:spare.state,at:spare.at,cloud:null,startWatch:null,failed:false})
+  r.client.disconnect();spare.s.wait(false)
+  Object.assign(r,{client:spare.client,archive:spare.archive,state:spare.state,at:spare.at,cloud:null,startWatch:null,failed:false,failedOrder:0})
   for(const peer of r.users){peer.client=r.client;peer.plan=peer.schedules=peer.cubePass=null;peer.tickets?.clear()}
   if(r.visit)r.client.note(r.visit.wire)
   try{
@@ -407,14 +410,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(s.robot){
    const r=s.robot
    r.users.delete(s)
-   if(!r.users.size)r.client.floor()?.finishHistory()
+   r.spares=r.spares.filter(spare=>{if(spare.s===s)spare.client.disconnect();return spare.s!==s})
+   // The last sign-out ends a test record, also while the map is still being saved.
+   if(!r.users.size){r.client.floor()?.finishHistory();r.visit=null;r.client.note?.(null)}
    const end=()=>{
     if(r.users.size||active.get(r.id)!==r)return
     // A start that may still arrive outlives the last session. See select.
     const gate=r.gate
     gate.peers.delete(r)
     if(!gate.peers.size&&gate.startUntil>now())starts.set(gate.id,gate.startUntil)
-    active.delete(r.id);r.client.disconnect();r.spare?.client.disconnect();r.spare=null
+    active.delete(r.id);r.client.disconnect()
    }
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
@@ -740,12 +745,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      // A new verified login can renew a stale backend connection for all tabs.
      // So can one whose last command failed: an expired account cannot stop the Cube.
      // While a command or reading is still open, the new connection waits for its end.
-     robot.spare?.client.disconnect()
-     robot.spare={s,client:s.client,archive:s.archive,state,at:now()}
+     s.wait(true)
+     robot.spares.push({s,client:s.client,archive:s.archive,state,at:now()})
+     if(robot.spares.length>4)robot.spares.shift().client.disconnect()
      s.client=robot.client
+     // Everybody had signed out and only the last save is still open. Never stop the Cube
+     // through a sign-in that has ended.
+     if(!robot.users.size)robot.failed=true
     }
     else{
-     robot={id,gate:interlock(s.client.device()),settled(){renewed(this)},country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
+     robot={id,gate:interlock(s.client.device()),settled(){renewed(this)},spares:[],country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
      const gate=robot.gate
      if(starts.has(gate.id)){gate.startUntil=starts.get(gate.id);starts.delete(gate.id)}
      gate.peers.add(robot)
