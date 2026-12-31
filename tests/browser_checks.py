@@ -268,6 +268,8 @@ def check_controls(t):
     state['dock'] = 'not charging'
     t.evaluate('sync()')
     t.locator('#tabs button', has_text='Drive').click()
+    heights = t.eval_on_selector_all('#minus, #fit, #plus, #arm', 'all => all.map(e => e.getBoundingClientRect().height)')
+    assert len(heights) == 4 and min(heights) >= 44, heights
     t.check('#nearby')
     assert t.is_enabled('[data-cmd=Forward]')
     t.evaluate("window.dispatchEvent(new Event('blur'))")
