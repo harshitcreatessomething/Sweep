@@ -3,7 +3,8 @@
 const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
-const {create}=require('./hosted.cjs')
+const {create,switched}=require('./hosted.cjs')
+const noticeFiles=require('./notice-files.cjs')
 const {publicPageRequest}=require('./public-pages.cjs')
 function customHost(value){
  if(value==null||value==='')return null
@@ -25,7 +26,7 @@ function setup(env){
  }catch{fs.rmSync(dir,{recursive:true,force:true});throw Error('Verified Yeedi CA required')}
  return {host,port,dir,ca,email}
 }
-function proxy(host,target,alias){
+function proxy(host,target,alias,notices=false){
  const extra=customHost(alias)
  return http.createServer((req,res)=>{
   const fail=status=>{if(!res.headersSent)res.writeHead(status);res.end()}
@@ -33,7 +34,8 @@ function proxy(host,target,alias){
   const incoming=req.headers.host
   if(!incoming||(incoming!==host&&incoming!==extra)||req.headers['x-forwarded-proto']!=='https')return fail(403)
   const post=req.method==='POST'&&req.url==='/floor'
-  const info=publicPageRequest(req.method,req.url)
+  // Files of the service itself, never of a session. No cookie goes along.
+  const info=publicPageRequest(req.method,req.url)||notices&&noticeFiles.known(req.method,req.url)
   if(!post&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
   if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
@@ -55,12 +57,13 @@ if(require.main===module){
  process.env.SWEEP_MQTT_CA=ca
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
  const archive=require('./cloud-store.cjs').storage(process.env)
- const app=create({archive,supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
+ const notices=switched(process.env),alias=customHost(process.env.SWEEP_CUSTOM_HOST)
+ const app=create({archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
   enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{
-  const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
+  const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST,!!notices)
   edge.listen(port,'0.0.0.0')
   process.once('SIGTERM',()=>app.sync().catch(()=>{}).finally(()=>edge.close(()=>app.close(()=>fs.rmSync(dir,{recursive:true,force:true})))))
  })

@@ -187,3 +187,19 @@ A run with a **Replay** button in **Checks → Cleaning history** keeps its repo
 The dots are reported positions. Sweep joins only readings that follow each other closely and never draws across a gap. Longer silences show as "No readings for 2 minutes". **Not seen here** shades floor more than about 15 cm from the reported path. It can be furniture or a missed reading, and it does not measure dirt. **Plan these rooms again** opens **Route** with rooms that are at least 30% not seen. It sends no command.
 
 **Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.
+
+### Notices when the page is closed
+
+Off by default. Set `SWEEP_NOTICES=1` and redeploy to offer them, and remove the variable to stop. While it is off, the page, its content policy and the public files are the same as before. No other service, account, secret or package is needed. **Checks → Notices** then turns them on per browser, for up to five devices per Yeedi account.
+
+A notice is sent when a cleaning ends, on a fault, when the battery is below 20% as the Cube stops, when a start from Sweep did not work, and when a part has 5% or less left. Each event is written to the encrypted storage before it is sent, so a crash can lose a notice and does not repeat one. An event older than ten minutes, or one between two readings more than five minutes apart, is not sent.
+
+- **The server must be awake.** A free Render service sleeps after about 15 minutes without a visitor. Then no cleaning is watched and nothing is sent. An open Sweep page that is on screen keeps it awake. After a restart, open Sweep once.
+- **Reading.** Notices use the status that Sweep already reads once a minute while a session is active. By itself that status holds no fault number, and part life is only read by **Run checks**. `SWEEP_NOTICE_READS=1` allows two more reads per event: the fault number once when a fault begins, and part life once after a cleaning, at most every 20 hours. It is off by default.
+- **Key.** The VAPID signing key is derived with HKDF-SHA256 from SWEEP_KEY and the label `sweep/web-push/vapid-p256/v1`. It is the same after each restart. A new SWEEP_KEY ends every subscription, and each device must turn notices on again. The hostname is sent to the push services as the contact address.
+- **Outgoing traffic.** The server needs outgoing TCP 443 to `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. Every other address, private IP addresses and redirects are refused.
+- **Storage.** With cloud map storage, each account can have five sealed device rows and one sealed row with what the Cube was last seen doing and which notices were sent. The Worker needs no change. Without it, they are in the server's data directory. On Render without cloud map storage a restart loses them, and a browser that had them on registers again when Sweep is opened.
+- **Removal.** Turning off, signing out on that device, a 404 or 410 from the push service and **Delete my Sweep data** remove the rows and their recovery copies. Switching the server off leaves the sealed rows in place until then.
+- **iPhone and iPad.** Web Push needs iOS 16.4 or later and Sweep on the Home Screen. The Sweep iOS app does not show these notices.
+
+Run `node --test web-push-test.cjs notices-test.cjs` and `python tests/notice_browser.py`. The push services, the archive and the Cube are simulated. A real push service, a real iPhone and a real Cube need a separate check.

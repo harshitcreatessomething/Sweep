@@ -28,6 +28,7 @@ async function sampleStatus(r,now,current){
   if(watch.alert)state.startAlert=true
  }
  r.state=state;r.at=now()
+ r.observed?.(state)
 }
 async function control(r,q,current,now,plan){
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)

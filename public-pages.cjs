@@ -35,7 +35,7 @@ details p{margin-top:0;padding-bottom:1.25rem}
 #delete{background:var(--paper);border:1px solid var(--line);padding:1.25rem;border-radius:1rem;margin-bottom:1.3rem;scroll-margin-top:1rem}
 footer{border-top:1px solid var(--line);font-size:.94rem;padding-block:1rem 2rem}
 `
-function documents({supportEmail,archive,render}){
+function documents({supportEmail,archive,render,notices}){
  // Only the separately configured PUBLIC address may be printed. No query
  // parameters, whitespace, HTML or mail headers, and no fallback to testEmail.
  const email=typeof supportEmail==='string'&&supportEmail.length<=254&&
@@ -70,7 +70,8 @@ ${nav('/privacy','Privacy')}${nav('/support','Support')}</nav></header>
 <p><strong>On the server.</strong> ${render?'Render hosts this pilot. Its temporary disk can be cleared when the service stops.':'This Sweep server can retain floor files until deletion.'} Floor files are encrypted. The operator can decrypt them with the server key.</p>
 ${archive?`<p><strong>Cloud backup is on.</strong> Cloudflare D1 stores encrypted floors and their history until deletion. Sweep can keep recovery copies from up to 14 previous days with activity. Those copies can be older than two weeks. Cloudflare’s own database recovery window is 7 days on its free plan or 30 days on its paid plan.</p>`:
  '<p><strong>Cloud backup is off.</strong> This server does not send new backups to Cloudflare D1. A previous host or another browser may still hold copies.</p>'}
-<p><strong>Service records.</strong> Sweep uses short-lived counters based on account and connection details to limit repeated requests. The counters reset after ten minutes. Pilot invitations can keep an email address on the access list until the operator removes it. ${archive?'Encrypted sign-out and deletion records have no automatic expiry. They help block old sign-ins and copies. ':''}Hosting providers and Yeedi manage their own service records under their own policies.</p></section>
+${notices?`<p><strong>Notices.</strong> They are off until you turn them on for a device. Sweep then stores the address that your browser’s notice service gave it, its keys, your room-name choice and the time, encrypted, for up to 5 devices. It also stores what your Cube was last seen doing and which notices were sent. The text goes encrypted through the service of your browser’s maker (Apple, Google, Mozilla or Microsoft), which can see when a notice is sent. It holds no email, account details or map, and room names only if you allow them. Turning notices off or signing out on a device removes that device. <strong>Delete my Sweep data</strong> removes them all.</p>
+`:''}<p><strong>Service records.</strong> Sweep uses short-lived counters based on account and connection details to limit repeated requests. The counters reset after ten minutes. Pilot invitations can keep an email address on the access list until the operator removes it. ${archive?'Encrypted sign-out and deletion records have no automatic expiry. They help block old sign-ins and copies. ':''}Hosting providers and Yeedi manage their own service records under their own policies.</p></section>
 
 <section id="delete"><h2>Delete your Sweep data</h2>
 <ol><li>Wait until the Cube is idle. Close other Sweep tabs and sign in to the right account.</li>
