@@ -33,7 +33,7 @@ jobs:
         run: |
           $env:PYTHONUTF8 = '1'
           $env:CHROMIUM_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
-          foreach ($f in 'browser_checks.py','zone_browser.py','store_browser.py','areas_browser.py','doctor_browser.py','views_browser.py','nogo_browser.py') { python tests/$f; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          foreach ($f in 'browser_checks.py','zone_browser.py','store_browser.py','areas_browser.py','doctor_browser.py','views_browser.py','nogo_browser.py','stop_browser.py','profile_browser.py','shortcut_browser.py','first_use_controls_browser.py','first_use_login_browser.py','native_browser.py','notice_browser.py') { python tests/$f; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
   webkit:
     runs-on: macos-15
     timeout-minutes: 15
