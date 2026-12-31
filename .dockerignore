@@ -31,4 +31,5 @@
 !coverage.cjs
 !lane-preview.cjs
 !web-lanes.js
+!web-zone.js
 !start-result.js

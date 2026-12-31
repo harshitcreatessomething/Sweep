@@ -55,7 +55,8 @@ if(require.main===module){
  const archive=require('./cloud-store.cjs').storage(process.env)
  const app=create({archive,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
-  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
+  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
+  enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
   edge.listen(port,'0.0.0.0')
