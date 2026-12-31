@@ -1,0 +1,27 @@
+name: Windows helper, disposable machine
+on:
+  push:
+    branches: [claude/local-windows]
+permissions:
+  contents: read
+concurrency:
+  group: local-windows
+  cancel-in-progress: true
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Decisions, with a made-up Windows
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy RemoteSigned -File local-lab\ready-test.ps1; exit $LASTEXITCODE
+      - name: Recovery, with the real firewall and hosts file
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy RemoteSigned -File local-lab\recovery-windows.ps1; exit $LASTEXITCODE
