@@ -112,12 +112,14 @@ Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-f
 
 ### Rolling back to a version before cleaning history
 
-Room names, dividers and several areas survive a rollback and the way forward again. Two things do not:
+In a rehearsal with `2ad3b6f`, remembered logins, room names, dividers, multiple areas and accumulated coverage survived rollback and the next upgrade. The old editor cannot display a split into more than two areas. Leave those rooms untouched until the upgrade. Two losses matter.
 
-- **Cleaning history and replays are lost.** The older version merges a cloud map without its history and saves it like that, also into the browser copy. Save a map file first, or put an earlier day back with the statement above.
-- **A deletion does not hold.** The older version does not know the record of a deletion. A second phone or browser with an old copy brings the deleted map back into the cloud. After going forward again, open Sweep once on every device and delete again.
+- **Cleaning history and replay access disappear.** The old version merges the cloud and browser copies without the run list. After upgrading again, Replay has no entry for that cleaning. The recorded path can still be in both copies and retrievable by run ID. Recording a new cleaning under the old version also drops those stored paths. Save a map file before rolling back, or restore an earlier day with the statement above.
+- **A deletion does not hold.** The old version ignores the deletion record. It can accept a second device’s pre-deletion remembered login and restore its old map to the cloud. Upgrading again rejects that login but can leave the restored map visible after a fresh sign-in. Avoid rolling back after a deletion. If it happened, upgrade, open Sweep once on every device and delete again.
 
 Reload every open page after a rollback or a deploy.
+
+Run `python tests/upgrade_rehearsal.py` from the repository root with Node 24, `npm ci --ignore-scripts`, Playwright Chromium and the Git history containing `2ad3b6f`. It loads the old release from Git and the candidate from the checkout. It uses two isolated browser profiles, fresh server directories, a single simulated Cube and the current Worker on local SQLite. The test also keeps an old page open during the upgrade and checks that its Save button cannot overwrite a newer split. No live account or deployment is involved.
 
 ### Repeat the touch and route checks
 
