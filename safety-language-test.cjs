@@ -39,6 +39,7 @@ for(const [index,language] of codes.entries()){
   for(const action of ['Start','Resume','Dock','room cleaning','spot cleaning']){
    assert.ok(tr(late(action)).includes(t('Stop')))
   }
+  if(index)assert.notEqual(t(consent),consent)
   assert.equal(tr(consent),t(consent))
   const check=(watch,state,...sentences)=>{
    const {text}=startResult(watch,state,true)
@@ -55,6 +56,35 @@ for(const [index,language] of codes.entries()){
     'With the Cube switched off, check the brush for tangles.':'Open Checks to review the fault.'
    assert.equal(tr(result.text),t('The Cube did not start.')+' '+t('The Cube reported a fault')+' — '+t(name)+' ('+code+'). '+t(step))
   }
+ })
+ test(language+' translates the new Today, map and diagnostic labels as displayed',()=>{
+  page.window.sweepLanguage(language)
+  const tr=page.window.sweepText
+  if(index)assert.notEqual(t('Why these rooms'),'Why these rooms')
+  for(const key of ['Why these rooms','No supported Cube was found for this account.',
+   'Checking for a fresh status.','Waiting for a fresh control check.',
+   'Dock status unknown. Start and steering are unavailable.','The Cube reported a fault. Open Checks for details.',
+   'Waiting for an idle or cleaning status.',
+   'Quiet','Normal','Max','Low','Mid','High','Once','Twice','Vac + mop','Vacuum','On','Off']){
+   assert.equal(tr(key),t(key))
+  }
+  assert.equal(tr('Care ↑'),t('Care')+' ↑')
+  const snapshot='checks returned data. Snapshot taken at'
+  const missing='Missing readings can mean this model does not share them.'
+  assert.equal(tr('12 of 20 '+snapshot+' 11:35:40. '+missing),
+   t('{0} of {1}').replace('{0}','12').replace('{1}','20')+' '+t(snapshot)+' 11:35:40. '+t(missing))
+  assert.equal(tr('Position · Outside this view'),t('Position')+' '+t('· Outside this view'))
+  for(const suffix of ['· Outside this view','· Reported walls']){
+   const tail=suffix==='· Outside this view'?t(suffix):'· '+t('Reported walls')
+   assert.equal(tr('Last seen 25s ago '+suffix),t('Last seen {0}s ago').replace('{0}','25')+' '+tail)
+  }
+  for(const [key,values] of [['{0} s',[37]],['{0} min {1} s',[12,53]],['{0} hours',[3]]]){
+   const fill=template=>template.replace(/\{(\d+)\}/g,(_,i)=>values[i])
+   const count=t('{0} runs').replace('{0}','2')
+   assert.equal(tr(fill(key)+' · 2 runs'),fill(t(key))+' · '+count)
+  }
+  const stop='Stop was not sent. Use the button on the Cube.'
+  assert.equal(tr(stop+' Sign in again.'),t(stop)+' '+t('Sign in again.'))
  })
  test(language+' keeps a setting that the Cube did not take a full warning before a start',()=>{
   page.window.sweepLanguage(language)

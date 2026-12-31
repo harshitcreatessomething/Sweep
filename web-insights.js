@@ -78,7 +78,7 @@ function firstWeekday(){
   return day?day%7:1
  }catch{return 1}
 }
-function shortDate(t){return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})}
+function shortDate(t){return new Date(t).toLocaleDateString(document.documentElement.lang,{month:'short',day:'numeric'})}
 function chartShape(tag,attrs,text){
  const el=document.createElementNS('http://www.w3.org/2000/svg',tag)
  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
@@ -89,7 +89,7 @@ function showWeeks(){
  weekCard.hidden=!runLog
  if(!runLog){shownWeeks=undefined;$('weekTotals').replaceChildren();$('weekChart').replaceChildren();$('weekList').replaceChildren();return}
  const all=insights.weeks(runLog,Date.now(),firstWeekday())
- const view=JSON.stringify(all)
+ const view=JSON.stringify([document.documentElement.lang,all])
  if(view===shownWeeks)return
  shownWeeks=view
  $('weekTotals').replaceChildren(...[['This week',all.at(-1)],['Last week',all.at(-2)]].flatMap(([label,week])=>{
@@ -115,7 +115,7 @@ function showWeeks(){
   if(tallest)labelled=true
   if(!week.known)chartShape('text',{x,y:98},'–')
   else if(tallest||i>=all.length-2)chartShape('text',{x,y:98-height,class:'value'},week.noTime&&week.noTime===week.runs?'?':value)
-  chartShape('text',{x,y:120},new Date(week.start).toLocaleDateString(undefined,{month:'numeric',day:'numeric'}))
+  chartShape('text',{x,y:120},new Date(week.start).toLocaleDateString(document.documentElement.lang,{month:'numeric',day:'numeric'}))
  })
 }
 function showCare(values){

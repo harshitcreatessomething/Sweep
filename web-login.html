@@ -107,7 +107,7 @@ html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden
 #household :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #deck:has(#go[hidden]){grid-template-columns:1fr}
 #deck:has(#go[hidden]) button{flex-direction:row;font-size:17px;gap:8px}
-#list .room:disabled{opacity:1}
+#list .room:disabled{opacity:1;color:inherit}
 #plan polygon[aria-disabled=true]{cursor:default}
 #deck button{background:var(--fill);border-radius:17px;min-height:59px;letter-spacing:-.15px}
 #deck #go{background:var(--brand);border-radius:18px}
@@ -1178,7 +1178,7 @@ $('runChecks').onclick=async()=>{
    filterChecks($('checkFilters').querySelector('[aria-pressed=true]').dataset.filter)
    if(!data.more)break
   }
-  $('progress').textContent=reported+' of '+count+' checks returned data. Snapshot taken at '+new Date().toLocaleTimeString().replace(/\.$/,'')+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
+  $('progress').textContent=reported+' of '+count+' checks returned data. Snapshot taken at '+new Date().toLocaleTimeString(document.documentElement?.lang||undefined).replace(/\.$/,'')+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
  }catch(e){if(scan===token)$('progress').textContent=e.message}
  finally{if(scan===token){button.textContent='Run checks';delete button.dataset.running}}
 }
@@ -1359,7 +1359,7 @@ function floorImage(map,includeNames){
  c.fillStyle='#141f36';c.font='bold 46px sans-serif'
  c.fillText((document.documentElement.dataset.demo?'Demo · ':'')+window.sweepText('Sweep / Saved floor plan'),64,74,1312)
  c.font='27px sans-serif';c.fillStyle='#52627a'
- c.fillText(window.sweepText((map.previous?'Previous map':'Map snapshot')+'  ·  '+new Date().toLocaleDateString()+'  ·  '+(walls.length?'Dark lines are reported walls':'No reported walls')),64,120,1312)
+ c.fillText(window.sweepText((map.previous?'Previous map':'Map snapshot')+'  ·  '+new Date().toLocaleDateString(document.documentElement.lang)+'  ·  '+(walls.length?'Dark lines are reported walls':'No reported walls')),64,120,1312)
  function path(points){
   c.beginPath()
   points.forEach((point,i)=>{const [x,y]=project(point);if(i)c.lineTo(x,y);else c.moveTo(x,y)})
@@ -1982,8 +1982,18 @@ function positionView(){
 /*INSIGHTS*/
 let renderedHistory
 const runFacts=run=>(run.seconds===null?'Time unknown':
- (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported'))+
+ (run.seconds>0&&run.seconds<60?'Under 1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported'))+
  ' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+function historyDate(time){
+ time.textContent=new Date(time.dateTime).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})
+ time.parentElement.querySelector('.replayRun')?.setAttribute('aria-label','Replay the cleaning of '+time.textContent)
+}
+// Reformat cached dates in place so switching languages keeps the focused replay button.
+function historyLanguage(){
+ for(const time of $('runHistory').querySelectorAll('time'))historyDate(time)
+ if(runLog)showWeeks()
+ window.sweepReplay?.language?.()
+}
 function showHistory(rows,replays=[]){
  const panel=$('cleaningHistory'),list=$('runHistory')
  // Day labels and room sizes can change while the history does not.
@@ -1998,9 +2008,7 @@ function showHistory(rows,replays=[]){
  for(const run of rows||[]){
   const item=document.createElement('li'),time=document.createElement('time')
   const details=document.createElement('span'),rooms=document.createElement('small')
-  const date=new Date(run.at)
-  time.dateTime=date.toISOString()
-  time.textContent=date.toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})
+  time.dateTime=new Date(run.at).toISOString()
   details.textContent=runFacts(run)
   rooms.textContent=run.rooms.length?run.rooms.map(id=>cover.rooms?.some(r=>r.id===id)?names(id):'#'+id).join(', '):run.spot?'One spot':'Rooms unknown'
   rooms.translate=!run.rooms.length // Never translate a room's name.
@@ -2009,10 +2017,10 @@ function showHistory(rows,replays=[]){
    const again=document.createElement('button')
    again.type='button';again.className='replayRun';again.dataset.run=run.at
    again.innerHTML=glyph('M7 4L20 12 7 20Z')+'Replay'
-   again.setAttribute('aria-label','Replay the cleaning of '+time.textContent)
    again.onclick=()=>window.sweepReplay.open(run,again)
    item.append(again)
   }
+  historyDate(time)
   list.append(item)
  }
 }
@@ -2252,7 +2260,7 @@ async function sync(){
    $('charge').style.setProperty('--level',power+'%')
    $('charge').setAttribute('aria-label',power+'% battery')
   }
-  $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
+  $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString(document.documentElement?.lang||undefined)
  }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 /*LIVE_ONLY*/
