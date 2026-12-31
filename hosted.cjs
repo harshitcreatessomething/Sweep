@@ -282,6 +282,24 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(!s||q.binding!==s.binding)return send(401)
+   if(q.op==='settings'){
+    const r=s.robot
+    if(!remote||s.guest||s.verify||!r||!r.users.has(s))return send(403)
+    if(Object.keys(q).some(k=>k!=='op'&&k!=='binding'))return send(400)
+    // Serialize only these reads. A slow reply must never hold up controls.
+    if(r.pending||r.readingSettings)return send(409)
+    if(!limit(hash('settings',r.id),24))return send(429)
+    const client=r.client,epoch=r.epoch
+    const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.epoch===epoch
+    r.readingSettings=true
+    try{
+     const result=await client.handle({op:'settings',current})
+     if(s.closed||s.until<=now())return send(401)
+     if(!current())return send(409)
+     return send(200,result)
+    }catch{return send(503,{error:'Settings unavailable. Check your Cube.'})}
+    finally{r.readingSettings=false}
+   }
    if(q.op==='control'){
     const r=s.robot
     if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
