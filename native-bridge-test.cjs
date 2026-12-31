@@ -105,11 +105,13 @@ test('a failed read signals reconnection without signing out or repeating a comm
  const run=new Function('window','api',`
  let main={hidden:false},saving=false,reading=false,importing=false,document={hidden:false},
      fwSession=1,fileEpoch=1,floor=null,cover={},backupVersion,controlTicket='old',recovering=false
- const $=()=>({hidden:true}),disarm=()=>{}
+ let settingsKnown=true
+ const $=()=>({hidden:true}),disarm=()=>{},resetSettings=()=>{settingsKnown=false}
  ${code}
- return async()=>{await sync();return controlTicket}
+ return async()=>{await sync();return {controlTicket,settingsKnown}}
  `)(window,async q=>{requests.push(q.op);throw Error('offline')})
- assert.equal(await run(),null)
+ // Neither an old ticket nor old settings may look current while the Cube is out of reach.
+ assert.deepEqual(await run(),{controlTicket:null,settingsKnown:false})
  assert.deepEqual(events,['reconnecting'])
  assert.deepEqual(requests,['read'])
 })

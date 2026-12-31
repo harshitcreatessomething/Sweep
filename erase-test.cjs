@@ -253,3 +253,15 @@ test('a start is refused during a deletion, a deletion is refused right after a 
  const r=await b.call(proc,erase)
  assert.equal(r.status,409);assert.match(r.error,/busy/)
 })
+test('history of a floor that was left behind is deleted too, also when another server still holds it',async t=>{
+ const {net,proc,b,start}=await home(t),second=await start(),other=browser()
+ const tick=async clean=>{cloud.data.getCleanInfo_V2={state:clean};second.tick();for(let i=0;i<60&&(await other.read(second)).state?.clean!==clean;i++)await new Promise(done=>setTimeout(done,20))}
+ await other.open(second);second.draw(rooms);await other.read(second)
+ // A run on this floor ends with the switch to another one, before its record is saved.
+ await tick('clean');net.gate=body=>{if(body.op==='save')throw Error('offline')}
+ cloud.data.getCleanInfo_V2={state:'idle'};await second.floor('4');second.draw([square('1')]);await other.read(second)
+ net.gate=null;cloud.data.getMapInfo_V2={mid:'1',using:1}
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await second.server.sync();await second.stop()
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
