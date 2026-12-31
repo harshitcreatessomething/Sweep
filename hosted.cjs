@@ -55,7 +55,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    await r.syncing
    if(!current()||r.syncing)return 'pending'
   }
-  const task=async()=>{
+  const task=async again=>{
    const alias=hash('map',r.country,client.identity(),client.device())
    const id=hash('archive-v1',alias,mid)
    if(r.cloud?.id!==id)r.cloud={id,mid}
@@ -83,8 +83,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    // Coalesce position samples. A room edit bypasses this delay.
    if(!urgent&&c.next>now())return 'pending'
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
-    c.expected=undefined
-    return 'conflict'
+    // Another process saved first. Merge its row and try once more now, because
+    // this process may be the one that a deploy is about to end.
+    c.expected=undefined;c.next=0
+    return again?'conflict':task(true)
    }
    c.saved=c.expected=packet.version
    c.next=now()+60000

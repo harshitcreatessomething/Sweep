@@ -81,3 +81,13 @@ test('a browser copy of another floor stays protected but does not lock names on
  await b.open(off);off.draw([square('1')]);await b.read(off)
  assert.equal((await b.name(off,'1',['Attic'])).status,400)
 })
+test('an edit that meets a newer cloud row merges and saves in the same request',async t=>{
+ const {net,proc,b,start}=await home(t),old=await start(),a=browser(custom)
+ await a.open(old);old.draw(rooms);await a.read(old)
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'saved')
+ // The process that a deploy is about to end holds a stale version.
+ assert.equal((await a.name(old,'2',['Hall'])).cloud,'saved')
+ await old.stop()
+ assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+ assert.deepEqual(row(net).floor.edits['2'].names,['Hall'])
+})
