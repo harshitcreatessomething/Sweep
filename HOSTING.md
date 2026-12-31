@@ -234,3 +234,35 @@ Each browser subscription records the language selected when notices are enabled
 The shared source is `ios/Sweep.swiftpm/SweepText.json`. English is the key. Each row contains French, Spanish, German, Hindi and Gujarati in that order. Keep numbered placeholders intact. The browser uses Intl.PluralRules. The iOS app selects the corresponding integer forms. Unknown firmware fields or messages that Sweep does not recognize retain their original text.
 
 Run `python tests/language_browser.py` with Playwright Chromium and `node --test public-language-test.cjs safety-language-test.cjs notices-test.cjs`. The browser check covers a 320 × 568 phone and desktop, including the sign-in form, all five tabs, review consent and room editing. The iOS workflow checks localized resources and an offline simulator matrix.
+
+### Cleaning schedules
+
+Schedules are off by default. A schedule starts the Cube with nobody at the screen, so the owner of the service has to switch them on. While they are off, the page has only the calendar reminder, `/wake` answers 404, and every start of the server removes any sign-in that an earlier setting stored. They have been tested only with simulated robots.
+
+**How a start happens.** The free server sleeps, so the archive Worker carries the clock. Sweep stores the next time in `sweep_wake`. A cron trigger looks at it once a minute. From six minutes before that time it sends an empty, authenticated `POST /wake` to the server, which wakes up, reads the schedules and waits for the exact time. The call names no schedule and starts nothing that is not due. A server that missed its time is called twice an hour until it answers.
+
+- One sealed record holds the schedules and, for each physical Cube, the last Stop, the last attempt to start it and a number that grows with every cancellation. Each due time is claimed there with one conditional write before anything else. A second server, a double cron, a restart or a clock set back finds the claim and does nothing.
+- The last conditional write comes after the last question to the Cube and directly before the one command. It fails if a Stop, a Pause, the off switch, a sign-out, new settings, a deletion or another start came first, or if room runs are switched off or the stored sign-in has expired. If its answer takes longer than two seconds, nothing is sent. A crash after it is reported as not confirmed. Sweep never sends a start again.
+- With schedules on, a start by hand also notes its time in that record before it is sent. No server then starts the same Cube within 25 seconds, also if nothing confirmed the first start. Deleting a schedule does not remove the note. If the archive does not answer within 2.5 seconds, a start by hand goes ahead, because somebody is there.
+- A start may be up to 10 minutes late. After that it is a miss. It is reported and not caught up.
+- The rules of a room run apply to rooms and to the whole home: idle, charging on the dock, at least 20% battery, no paused or unfinished job, and the same floor, rooms, names and doorways as when the schedule was saved. Anything unknown means that the run is skipped with a reason.
+- **Stop** by anyone in the household cancels a start that has not been sent and holds the schedules of that Cube for 6 hours, on every server. The command itself never waits for the archive. Its answer waits up to 2.5 seconds, so that it can say if the hold is not stored yet or if another server had already sent its start. In that case the page asks to watch the Cube and press Stop again. The owner can lift the hold. The button on the Cube and the Yeedi app cannot tell Sweep about a stop.
+- Times follow the owner's time zone. A time that happens twice in autumn runs once, at the first one. A time that is left out in spring runs one hour later.
+- Two scheduled starts of a Cube are at least 10 minutes apart. An account can keep ten schedules.
+- Sweep looks at the Cube for about 20 seconds after a start and then lets go. The history shows such a run as partial. The Cube finishes on its own.
+
+**What is stored, and what a leak means.** Without schedules, a remembered Yeedi session exists only in the browser's cookie. Each schedule that is on adds one encrypted copy to D1. The copy has its own key, derived from `SWEEP_KEY` for this purpose, fits only its schedule and expires after 30 days. It is removed when the schedule or the main switch is turned off, when the owner signs out on any device, and by **Delete my Sweep data**. The record names the place before the copy is written, so a server that stops halfway leaves nothing that the next one does not remove. It is never logged and never sent to a browser. It holds no password.
+
+The derived key protects against mistakes, not against a leak of `SWEEP_KEY`. Render holds both `SWEEP_KEY` and `SWEEP_ARCHIVE_TOKEN`. Somebody who gets both can read the stored session, act as the owner towards Yeedi, see the home map and move the Cube at any time. The 30 days are Sweep's own rule and do not stop them. Without schedules, the same leak would expose the saved maps, but no Yeedi session unless they also had a cookie. After a leak, turn all schedules off, change the Yeedi password, sign out all devices in Yeedi, and replace both values. Whether Yeedi ends old sessions after a password change has not been checked. Cloudflare's point-in-time recovery can bring back a removed copy for 7 days on the free plan and 30 days on the paid plan. The next start time is the only part of this that Cloudflare can read.
+
+**Switching them on**
+
+1. Test a supervised whole-home start and, for room schedules, a supervised room run first. Room schedules also need `SWEEP_ROOM_RUNS=1`.
+2. Apply `cloud/schema.sql` to the D1 database again. It adds `sweep_wake` and changes nothing else.
+3. Deploy the current `cloud/worker.mjs`. Set the variable `WAKE_URL` to the `https://….onrender.com` origin without a trailing slash and the secret `WAKE_TOKEN` to 64 new random lowercase hex characters. Do not reuse the archive token. Add the cron trigger `* * * * *`.
+4. In Render set `SWEEP_WAKE_TOKEN` to the same value and `SWEEP_SCHEDULES=1`. The owner controls (`SWEEP_REMOTE_ENABLED=1`) and the archive must be set too. If something is missing, schedules stay off and the log names the setting.
+5. Open **Clean → Schedule**. Choose a time when you are at home for the first run.
+
+To switch the feature off, remove `SWEEP_SCHEDULES` and redeploy once. The server then deletes the stored sign-ins and the wake-up time. The cron trigger can stay.
+
+Run `node schedule-test.cjs`, `node schedule-runner-test.cjs`, `node schedule-review-test.cjs` and `python tests/schedule_browser.py`. They use a synthetic account, a simulated Cube and a local database.

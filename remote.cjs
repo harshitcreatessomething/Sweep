@@ -39,8 +39,10 @@ async function sampleStatus(r,now,current){
 async function control(r,q,current,now,plan,authorize){
  const gate=r.gate||r
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
- const zoneRun=a==='ZoneRun',planned=a==='RoomRun'||zoneRun,starting=planned||a==='Start'||a==='Resume'
- if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>12||
+ // HomeRun is a scheduled clean of the whole home. It has a plan and keeps the rules of
+ // a room run. No browser can name it, because only the scheduler hands over its plan.
+ const zoneRun=a==='ZoneRun',homeRun=a==='HomeRun',planned=a==='RoomRun'||zoneRun||homeRun,starting=planned||a==='Start'||a==='Resume'
+ if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>(homeRun?80:12)||
   new Set(plan.ids).size!==plan.ids.length||!plan.ids.every(i=>typeof i==='string'&&/^\d{1,8}$/.test(i))))reject('Compare your route again.')
  if(zoneRun&&(plan.action!==a||plan.ids.length!==1||require('./zone.cjs').hostedBox(plan.box).some((v,i)=>v!==plan.box[i])))reject('Review the rectangle again.')
  if(!planned&&!allowed.includes(a))reject('Unknown control.')
@@ -108,15 +110,24 @@ async function control(r,q,current,now,plan,authorize){
     return {ack:true}
    }
   }
+  // Nothing is read from the Cube after this. The record that all servers share gets the
+  // last word: a start by hand notes its time there, a scheduled one asks for permission.
+  const last=plan?.final||starting&&gate.announce
+  if(last){
+   const asked=now(),agreed=await last()
+   if(agreed!==true)reject(plan?.final?'This scheduled start was withdrawn.':'A start was already sent. Check the Cube before trying again.')
+   if(!valid()||now()<asked||now()-asked>3000||planned&&plan.until<=now())reject(planned?'Plan or status expired. Compare again.':'Command cancelled. Check robot status.')
+  }
   const began=now()
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(starting)gate.startUntil=began+25000
+  if(planned)plan.sentAt=began
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
   const late=(starting||a==='Dock')&&gate.halted>id
-  if(late)gate.late={action:a,at:now()}
+  if(late)gate.late={action:homeRun?'Start':a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
   if(['Pause','Stop','StopAll'].includes(a)&&valid())gate.startUntil=0

@@ -35,3 +35,9 @@ BEGIN
   DELETE FROM sweep_history WHERE id = OLD.id AND day NOT IN
     (SELECT day FROM sweep_history WHERE id = OLD.id ORDER BY day DESC LIMIT 14);
 END;
+-- Only for cleaning schedules. The next time, in Unix seconds, at which the Worker's cron
+-- trigger should wake the Sweep server. The id is opaque and nothing else is readable.
+CREATE TABLE IF NOT EXISTS sweep_wake (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);

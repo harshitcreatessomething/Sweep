@@ -1863,6 +1863,7 @@ function updateRemote(result,sent){
  if(activeView===4&&driveTab.hidden||activeView===3&&cleanTab.hidden)view(0)
  if(panel.hidden){placeStop();return}
  if(first&&controls)view(3)
+ window.sweepSchedule?.(result)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
  $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':floor?'Map a new run':'Map your home'
@@ -1920,6 +1921,7 @@ async function operate(e){
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
+  if(response.hold)window.sweepScheduleHold?.()
   const start=['Start','Resume','RoomRun','ZoneRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(start||states)expect={action,start,states,roomIds,box,at:response.at,time:Date.now()}
@@ -2147,7 +2149,7 @@ function promptUser(){
  resetSettings()
  resetFiles()
  clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()
- fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
+ fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null);window.sweepSchedule?.(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
@@ -2327,7 +2329,7 @@ for(const form of [login,verification])form.onsubmit=async e=>{
 out.onclick=$('back').onclick=async()=>{
  clearFamily(true)
  leaving=true
- try{await api({op:'logout'});promptUser();forgetNative();location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+ try{const left=await api({op:'logout'});promptUser();forgetNative();if(left.schedules){history.replaceState(null,'','/#schedules-pending');location.reload()}else location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }
 
 /*END_LIVE*/

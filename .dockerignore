@@ -58,3 +58,6 @@
 !web-demo-api.js
 !web-demo-launch.html
 !web-demo.html
+!schedule.cjs
+!schedule-runner.cjs
+!web-schedule.html

@@ -9,7 +9,7 @@ const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
 const notifier=require('./notices.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[],schedules=false,wakeToken=null,scheduleTiming={}}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  if(testEmail!=null)testEmail=testEmail.trim().toLowerCase()
  const invited=new Map()
@@ -35,14 +35,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const gates=new Map()
  function interlock(did){
   const id=hash('controls',did)
-  if(!gates.has(id))gates.set(id,{id,peers:new Set()})
+  if(!gates.has(id))gates.set(id,{id,peers:new Set(),announce:scheduling?()=>scheduler.announce(id):undefined})
   return gates.get(id)
  }
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map(),starts=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
+ // Starts without anybody at the screen. Everything must be configured, or it stays off.
+ const scheduling=schedules===true&&remote&&!!archive&&/^[0-9a-f]{64}$/.test(wakeToken||'')
  const pages=new Map()
- const basePage=page({notices:!!notices})
+ const basePage=page({notices:!!notices,schedules:scheduling})
  const plain=testEmail?basePage.replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):basePage
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  // What this server itself keeps for an account: the list of its floor files, and the
@@ -297,6 +299,19 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
  const listFloor=(r,client,alias,mid)=>update(indexId(r.country,client.identity()),old=>
   old?.floors?.some(f=>f.alias===alias&&f.mid===mid)?null:{floors:[...(old?.floors||[]),{alias,mid}]})
+ // One object per account and Cube, for browsers and for a scheduled start alike.
+ function admit(client,country,archive,state,since){
+  const id=hash('live',country,client.identity(),client.device())
+  const robot={id,gate:interlock(client.device()),country,archive,users:new Set(),client,state,at:now(),since},gate=robot.gate
+  if(starts.has(gate.id)){gate.startUntil=starts.get(gate.id);starts.delete(gate.id)}
+  gate.peers.add(robot)
+  active.set(id,robot)
+  alerts?.watch(robot)
+  return robot
+ }
+ // Also without the switch: a deletion must find schedules that an earlier setting left.
+ const scheduler=archive&&testEmail?require('./schedule-runner.cjs').scheduler({enabled:scheduling,roomRuns,wakeToken,archive,key,origin,owner:testEmail,
+  hash,boxes,now,start,active,admit,ordered:(r,action)=>alerts?.ordered(r,action),forget:s=>forget(s),sync:syncCloud,control,sampleStatus,erasedAt,...scheduleTiming}):null
  // Another server deleted this account's data. End its sessions here as well.
  function retire(r){
   r.erasing=true
@@ -312,7 +327,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const onItsWay=r=>r.gate.pending||r.gate.startUntil>now()||moving.includes(r.state?.clean)
   const release=error=>{for(const r of robots)r.erasing=false;alerts?.release(country,uid);return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(onItsWay))return {error:busy}
+  if(robots.some(onItsWay)||scheduler?.busy())return {error:busy}
   // Other accounts retain access to their own data and Stop. Nobody can
   // start this Cube until deletion finishes, even with a previous ticket.
   if(robots.some(r=>r.gate.erasing))return {error:busy}
@@ -342,11 +357,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(archive){
      await archive.erase([])
      await update(marker,()=>({at}))
+     const planned=!s.guest&&await scheduler?.erase(country,uid)||[]
      const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
      // Without a readable list, nobody can say that everything is gone.
      if(row&&!list)throw Error('Unreadable index')
      for(const {alias,mid} of list?.floors||[])add(alias,mid)
-     await archive.erase([index,...notifier.archiveIds(hash,country,uid),...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
+     await archive.erase([index,...planned,...notifier.archiveIds(hash,country,uid),...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
     }
     if(roster&&!s.guest){
      const result=await roster.manage({op:'clear'},()=>!s.closed)
@@ -405,6 +421,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
   for(const [k,v] of starts)if(v<=now())starts.delete(k)
   void resend()
+  void scheduler?.tick()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const [id,g] of gates)if(!g.peers.size&&!g.pending&&!(g.cool>now()||g.startUntil>now()))gates.delete(id)
   for(const r of active.values()){
@@ -448,7 +465,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
   if(publicPageRequest(req.method,req.url)){
    const language=publicLanguage(req.headers)
-   if(!pages.has(language))pages.set(language,documents({language,notices:!!notices,supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')}))
+   if(!pages.has(language))pages.set(language,documents({language,notices:!!notices,schedules:scheduling,supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')}))
    res.setHeader('Content-Security-Policy',req.url==='/about'?aboutPolicy:policy)
    res.setHeader('Content-Language',language)
    res.setHeader('Vary','Accept-Language, Cookie')
@@ -460,6 +477,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   // Plain text, so that a browser never runs it outside the sandbox of the demo window.
   if(req.method==='GET'&&req.url==='/demo')return deliver(req,res,'text/plain',sample)
   if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true})
+  if(req.method==='POST'&&req.url==='/wake'){
+   if(!scheduling)return send(404)
+   if(!scheduler.wakes(req.headers.authorization))return send(403)
+   void scheduler.tick()
+   return send(202)
+  }
   if(req.method!=='POST'||req.url!=='/floor'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return send(403)
   let s,locked=false
   try{
@@ -499,6 +522,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='logout'){
     if(s&&s.binding!==q.binding)return send(401)
     const t=ticket()
+    // Signing out also takes away what a schedule stored. Ask before the session is gone.
+    const known=s||t,cleared=scheduling&&known&&!known.guest&&!s?.verify?
+     scheduler.signedOut(s?s.country:t.saved.country.toLowerCase(),s?.client.identity(),s?s.client.session():t.saved):null
     // Also reject a racing session restore in this process. The browser
     // cookie is deleted even when Render just lost all in-memory sessions.
     if(t||s?.resumable){
@@ -512,9 +538,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(s)forget(s)
      await revoke(family,until)
     }else if(s)forget(s)
+    const kept=cleared&&!await cleared
     if(alerts&&(s||t))await alerts.leave(s?.family||t.family||t.token,s)
     else if(s)dropNotices(s)
-    issue('',0);return send(200)
+    issue('',0);return send(200,kept?{schedules:'pending'}:{})
    }
    const unavailable=()=>send(503,{error:'Unable to confirm household access.'})
    // Interrupts on an open session cannot wait for the archive. The usual
@@ -653,9 +680,31 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       alerts?.ordered(peer,q.action)
      }
     }else alerts?.ordered(r,q.action)
+    // Any family member's Stop holds the schedules of this Cube, on every server. The
+    // command itself never waits. Only the answer does, briefly, so that it can say so.
+    const stops=q.action==='Stop'||q.action==='StopAll',pressed=now()
+    const held=scheduling&&(stops||q.action==='Pause')?scheduler.stopped(r.gate.id,stops):null
     const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
      s.guest?()=>entitled(s).catch(()=>false):null)
-    return send(200,{...result,at:now()})
+    const at=now()
+    if(held){
+     const {saved,late}=await held
+     scheduler.settled(r.gate.id,pressed)
+     // Another server had already sent its start. Say so, and never stop again by itself.
+     if(late)r.gate.late={action:'Start',at:now()}
+     if(stops&&!saved)result.hold='pending'
+    }
+    return send(200,{...result,at})
+   }
+   if(q.op==='schedule'){
+    if(!scheduling||s.guest||s.verify)return send(403)
+    // Nothing may hold back the switch that turns every schedule off.
+    if(q.do!=='off'){
+     if(!s.robot?.users.has(s)||s.robot.erasing)return send(403)
+     if(!limit(hash(q.do==='list'?'schedule-list':'schedule',s.robot.id),q.do==='list'?300:60))return send(429)
+    }
+    const {status,body}=await scheduler.handle(s,q)
+    return s.closed?send(401):send(status,body)
    }
    if(q.op!=='read'){
     if(s.lock)return send(409)
@@ -707,14 +756,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }
-    else{
-     robot={id,gate:interlock(s.client.device()),country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
-     const gate=robot.gate
-     if(starts.has(gate.id)){gate.startUntil=starts.get(gate.id);starts.delete(gate.id)}
-     gate.peers.add(robot)
-     active.set(id,robot)
-     alerts?.watch(robot)
-    }
+    else robot=admit(s.client,s.country,s.archive,state,since)
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
     if(asked){
      await asked
@@ -763,6 +805,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const enabled=remote&&s.role!=='viewer'
     if(enabled)info.remoteEnabled=true
     if(zones&&!s.guest)info.zoneEnabled=true
+    if(scheduling&&!s.guest)info.scheduleEnabled=true
     if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
     if(remote&&r.gate.late&&now()-r.gate.late.at<60000)info.late=r.gate.late.action
     if(enabled&&!r.gate.pending){
@@ -848,11 +891,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),alerts?.sync([...active.values()]),...[...active.values()].map(r=>{
+ server.sync=()=>Promise.all([resend(),scheduler?.flush(),alerts?.sync([...active.values()]),...[...active.values()].map(r=>{
   r.client.floor()?.finishHistory()
   return syncCloud(r,true,true)
  })])
- server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
+ // Call once at start. With the switch off, no stored sign-in may outlive it.
+ server.dropSchedules=()=>scheduling?undefined:scheduler?.purge()
+ server.on('close',()=>{stopping=true;scheduler?.close();clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
 // Off by default. The second switch allows one extra read after a fault or a cleaning.

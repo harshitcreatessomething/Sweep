@@ -1,4 +1,5 @@
 'use strict'
+const {createHash}=require('node:crypto')
 const {isDeepStrictEqual}=require('node:util')
 const {footprint,learn}=require('./map-engine.cjs')
 const {recorder}=require('./recorder.cjs')
@@ -202,6 +203,9 @@ function coverage(read,store,clock={}){
    return !closed&&version===graph&&catalog.length>0&&map.mid===mid&&
     JSON.stringify(catalog)===JSON.stringify(map.rooms)
   },
+  // One floor with exactly these rooms, names, doorways and positions. A schedule keeps
+  // this instead of the rooms themselves.
+  signature:()=>closed||!mid||mid==='0'||!catalog.length?null:createHash('sha256').update(JSON.stringify([mid,catalog])).digest('hex'),
   profiles,
   confirmProfiles(map,ids,reviewed){
    const latest=map.roomSettings||{}

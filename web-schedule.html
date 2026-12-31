@@ -1,0 +1,302 @@
+<style>
+#schedule{margin:0 0 18px;padding:14px 16px;border:1px solid var(--line);border-radius:16px}
+#schedule h2{margin:0}
+#schedule>.between{gap:8px;flex-wrap:wrap}
+@media(max-width:375px){#schedule #schSwitch{font-size:13px;gap:6px}}
+#schedule p{margin:6px 0 0;font-size:14px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}
+#schedule p:empty{display:none}
+#schedule p b{color:var(--ink)}
+#schedule small{display:block;font-size:13px;line-height:1.45;color:var(--muted)}
+#schSwitch{display:flex;align-items:center;gap:8px;padding:0;font-size:14px;color:var(--ink)}
+#schSwitch i{width:48px;height:28px;border-radius:28px;background:var(--edge);position:relative;flex:none}
+#schSwitch i:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff}
+#schSwitch[aria-checked=true] i{background:var(--brand)}
+#schSwitch[aria-checked=true] i:after{left:23px}
+#schSwitch:disabled{cursor:default;color:var(--muted);opacity:1}
+#schSwitch:disabled i{background:var(--track)}
+#schSwitch:focus-visible,#schedule :is(button,summary,input):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#schedule #schNotice{color:var(--info);font-weight:600}
+#schedule #schNotice[data-alert=true],#schedule .schAlert{color:var(--bad)}
+#schList{list-style:none;margin:10px 0 0;padding:0}
+#schList li{padding:12px 0 6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#schList .between{align-items:baseline;gap:10px}
+#schList h3{font-size:16px;margin:0}
+#schList .schState{font-size:13px;font-weight:650;color:var(--muted);white-space:nowrap}
+#schList [data-on=true] .schState{color:var(--link)}
+#schList .schKeys{display:flex;flex-wrap:wrap;gap:0 18px}
+#schedule .schKeys button{min-height:44px;padding:0;font-size:14px;color:var(--link)}
+#schedule :is(#schAdd,#schRelease){width:100%;margin-top:10px;min-height:46px;color:var(--link)}
+#schForm,#schRules{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+#schForm h3{font-size:16px;margin:0}
+#schedule :is(#schTitle,#schFormTitle):focus{outline:none}
+#schedule fieldset{border:0;margin:12px 0 0;padding:0;min-width:0}
+#schedule legend{font-size:14px;font-weight:600;padding:0}
+#schRooms{padding-left:32px}
+#schDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:6px}
+#schDays label{position:relative;margin:0;min-height:44px;display:grid;place-items:center;border-radius:12px;background:var(--fill);font-size:13px;cursor:pointer}
+#schDays input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#schDays label:has(:checked){background:var(--brand);color:var(--on-brand)}
+#schDays label:has(:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
+#schedule .schTick{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;font-weight:500;overflow-wrap:anywhere}
+#schedule .schTick input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--brand)}
+#schedule input:is([type=time],[type=date]){box-sizing:border-box;max-width:100%;min-height:46px;padding:8px 10px}
+#schedule .schPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#schConsent{margin-top:12px;padding:12px;border-radius:14px;background:var(--fill);border:1px solid var(--warn)}
+#schConsent p{margin:0;color:var(--ink)}
+#schedule summary{min-height:44px;padding:12px 0;cursor:pointer;color:var(--link);font-size:14px;font-weight:600}
+#schedule .actions{margin-top:12px}
+#schRulesPanel{margin-top:6px}
+</style>
+<script>
+;(()=>{
+ // Cleaning schedules. The server keeps them, decides and starts. This part only shows
+ // them and asks for changes. It is not in the page at all while the server switch is off.
+ const box=document.createElement('section')
+ box.id='schedule';box.hidden=true;box.setAttribute('aria-labelledby','schTitle')
+ box.innerHTML=`<div class="between"><h2 id="schTitle" tabindex="-1">Schedule</h2>
+<button type="button" role="switch" id="schSwitch" aria-checked="false" aria-labelledby="schSwitchName" aria-describedby="schSwitchHelp" disabled><span id="schSwitchName">Automatic starts</span><i aria-hidden="true"></i></button></div>
+<small id="schSwitchHelp"></small>
+<p id="schNext"></p><p id="schLast"></p><p id="schNotice" role="status"></p>
+<button type="button" class="secondary" id="schRelease" hidden>Let schedules start again</button>
+<ul id="schList" aria-label="Your schedules"></ul>
+<button type="button" class="secondary" id="schAdd">Add a schedule</button>
+<form id="schForm" hidden novalidate><h3 id="schFormTitle" tabindex="-1"></h3>
+<fieldset><legend>Days of the week</legend><div id="schDays"></div></fieldset>
+<label>Scheduled time<input type="time" id="schTime" aria-describedby="schZone"></label><small id="schZone"></small>
+<fieldset id="schWhat"><legend>Clean</legend>
+<label class="schTick"><input type="radio" name="schWhat" value="home">Whole home</label>
+<label class="schTick" id="schPick"><input type="radio" name="schWhat" value="rooms">Chosen rooms</label>
+<div id="schRooms" role="group" aria-label="Rooms to clean" hidden></div></fieldset>
+<label class="schTick"><input type="checkbox" id="schDue">Only if a room is due</label>
+<small>Uses the runs Sweep saw. A room it has never seen counts as due.</small>
+<div id="schConsent"><p>The Cube will start with nobody at the screen. Keep the floor clear at these times, and make sure that people and pets are safe.</p>
+<label class="schTick"><input type="checkbox" id="schStore"><span>Turn on, and store my Yeedi sign-in for this schedule</span></label>
+<details><summary>What Sweep stores</summary><p>An encrypted copy of your Yeedi session, not your password. The Sweep server needs it to start the Cube without your browser. It expires after 30 days. Turning the schedule off, signing out on any device or deleting your Sweep data removes it. Anyone who gets the server’s key and the stored copy could see your map and control your Cube.</p></details></div>
+<div class="actions"><button type="button" class="secondary" id="schCancel">Cancel</button><button class="primary" id="schSave">Save, leave off</button></div></form>
+<details id="schRulesPanel"><summary>Quiet hours and pause</summary><form id="schRules" novalidate>
+<label class="schTick"><input type="checkbox" id="schQuiet">Quiet hours for schedules</label>
+<div class="schPair" id="schQuietTimes" hidden><label>Quiet from<input type="time" id="schFrom"></label><label>Quiet until<input type="time" id="schTo"></label></div>
+<small>No schedule starts in quiet hours. A cleaning that began earlier can still be running.</small>
+<label class="schTick"><input type="checkbox" id="schPause">Pause all schedules</label>
+<div id="schPauseDate" hidden><label>Start schedules again on<input type="date" id="schUntil"></label></div>
+<label class="schTick" id="schMove" hidden><input type="checkbox" id="schHere"><span></span></label>
+<div class="actions"><button class="primary" id="schRulesSave">Save these rules</button></div></form></details>
+<details><summary>How schedules work</summary><p>Sweep checks the Cube just before each start. It must be idle and charging on its dock, with at least 20% battery, no unfinished job and the same rooms as when you saved. If anything is unknown, Sweep skips the run and says why. It sends one start per time and never repeats it. After 10 minutes, a missed time is skipped. Stop keeps all schedules quiet for 6 hours. Signing out on any device turns all of them off. Schedules in the Yeedi app are separate.</p></details>`
+ cleanPane.append(box)
+ // Room names, dates and finished sentences are written in the chosen language here. The
+ // page's translator leaves them alone and only handles the fixed text above.
+ const lang=()=>document.documentElement.lang||undefined
+ const t=(key,...args)=>window.sweepPhrase?.(key,...args)??key.replace(/\{(\d+)\}/g,(_,i)=>args[i])
+ for(const id of ['schNext','schLast','schNotice','schList','schSwitchHelp','schFormTitle','schSave','schDays','schRooms','schZone','schMove'])$(id).setAttribute('translate','no')
+ const order=[1,2,3,4,5,6,0]
+ const dayName=(d,weekday)=>new Date(Date.UTC(2026,0,4+d,12)).toLocaleDateString(lang(),{timeZone:'UTC',weekday})
+ for(const d of order){
+  const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span')
+  input.type='checkbox';input.value=d;text.setAttribute('aria-hidden','true');label.append(input,text);$('schDays').append(label)
+ }
+ const deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone
+ const kinds={started:'Run started',unclear:'Run not confirmed',failed:'Run did not start',stopped:'Stopped',skipped:'Run skipped',missed:'Run missed',off:'Schedule turned off'}
+ let data=null,loadedAt=0,loading=false,busyNow=false,editing=null,shown,session=0,said=['']
+ const zone=()=>data?.zone||deviceZone
+ const when=(at,date=false)=>new Date(at).toLocaleString(lang(),{timeZone:zone(),weekday:'short',month:'short',day:'numeric',...(!date&&{hour:'numeric',minute:'2-digit'})})
+ const onDate=text=>new Date(text+'T12:00Z').toLocaleDateString(lang(),{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})
+ const hour=text=>new Date('2026-01-05T'+text+':00Z').toLocaleTimeString(lang(),{timeZone:'UTC',hour:'numeric',minute:'2-digit'})
+ const daysText=days=>days.length===7?t('Every day'):order.filter(d=>days.includes(d)).map(d=>dayName(d,'short')).join(', ')
+ const title=item=>daysText(item.days)+' · '+hour(item.time)
+ const what=item=>(item.rooms?item.here?item.rooms.map(names).join(', '):t('Rooms: {0}',item.rooms.length):t('Whole home'))+(item.due?' · '+t('Only if a room is due'):'')
+ // Keep the sentence, not its translation, so that another language can say it again.
+ function notice(key,alert=false,...args){said=[key,...args];$('schNotice').textContent=key?t(key,...args):'';$('schNotice').dataset.alert=String(alert)}
+ const lastText=({last:l})=>t(kinds[l.kind])+' · '+when(l.slot??l.at)+'. '+t(l.text,...l.args||[])
+ function line(el,label,text){
+  el.replaceChildren()
+  if(!text)return
+  const b=document.createElement('b');b.textContent=t(label)+' ';el.append(b,text)
+ }
+ function key(text,label,act){
+  const b=document.createElement('button');b.type='button';b.textContent=t(text);b.setAttribute('aria-label',t(text)+': '+label)
+  b.dataset.act=act;b.disabled=busyNow;return b
+ }
+ // Where the keyboard is. Rows are drawn again, and controls rest while a change is sent.
+ const spot=()=>{const el=document.activeElement;return box.contains(el)?{el,row:el.closest('#schList li')?.dataset.id,act:el.dataset.act}:null}
+ function land({el,row,act}){
+  const li=row&&[...$('schList').children].find(x=>x.dataset.id===row)
+  const to=row?li?.querySelector('[data-act="'+act+'"]:not(:disabled)')||li?.querySelector('button:not(:disabled)'):el.getClientRects().length&&!el.disabled&&el
+  ;(to||$('schTitle')).focus({preventScroll:true})
+ }
+ function words(){
+  $('schSave').textContent=t($('schStore').checked?'Save and turn on':'Save, leave off')
+  $('schZone').textContent=t('Time zone: {0}',zone().replaceAll('_',' '))
+  $('schFormTitle').textContent=editing?.id?t('Edit schedule')+': '+title(editing):t('New schedule')
+  $('schMove').querySelector('span').textContent=t('Use this device’s time zone, {0}, instead of {1}',deviceZone.replaceAll('_',' '),zone().replaceAll('_',' '))
+  for(const input of $('schDays').querySelectorAll('input')){input.setAttribute('aria-label',dayName(Number(input.value),'long'));input.nextSibling.textContent=dayName(Number(input.value),'short')}
+ }
+ function render(){
+  const view=JSON.stringify([data,busyNow,lang(),data?.items.map(what)])
+  if(view===shown)return
+  shown=view;words()
+  const items=data?.items||[],on=items.filter(x=>x.on),master=$('schSwitch')
+  master.setAttribute('aria-checked',String(!!on.length));master.disabled=busyNow||!on.length&&!data?.other
+  $('schSwitchHelp').textContent=t(!data?'Loading…':on.length?'Switch off to stop every schedule at once.':items.length?'All off. Turn on a schedule below.':'Off. Sweep starts nothing by itself.')
+  const next=on.filter(x=>x.next).sort((a,b)=>a.next-b.next)[0]
+  const last=items.filter(x=>x.last).sort((a,b)=>b.last.at-a.last.at)[0]
+  line($('schNext'),'Next run:',on.length?next?when(next.next)+' · '+what(next):t('None planned.'):'')
+  line($('schLast'),'Last result:',last?lastText(last):'')
+  if(data?.pause)notice('Paused. Schedules start again on {0}.',false,onDate(data.pause))
+  else if(data?.heldUntil&&on.length)notice('Stop was pressed. Schedules wait until {0}.',false,when(data.heldUntil))
+  else if(data?.other)notice('Another Yeedi account of yours has schedules. Use the switch above to stop them.')
+  else if(said[0])$('schNotice').textContent=t(...said)
+  $('schRelease').hidden=!(data?.heldUntil&&on.length);$('schRelease').disabled=busyNow
+  const focus=spot()
+  $('schList').replaceChildren(...items.map(item=>{
+   const li=document.createElement('li'),top=document.createElement('div'),h=document.createElement('h3'),state=document.createElement('span'),about=document.createElement('p'),keys=document.createElement('div')
+   li.dataset.id=item.id;li.dataset.on=String(item.on);top.className='between';state.className='schState';keys.className='schKeys'
+   h.textContent=title(item);state.textContent=t(item.starting?'Starting now':item.on?'On':'Off')
+   about.textContent=what(item);top.append(h,state);li.append(top,about)
+   const add=(text,alert)=>{const p=document.createElement('p');p.textContent=text;if(alert)p.className='schAlert';li.append(p)}
+   if(item.on&&item.skip)add(t('Left out: {0}',when(item.skip)))
+   if(item.on&&(items.length>1||item.skip))add(item.next?t('Next run:')+' '+when(item.next):t('None planned.'))
+   if(item.roomsOff)add(t('Room cleaning is switched off on this server.'),true)
+   if(item.quiet)add(t('This time is inside your quiet hours, so it will not start.'),true)
+   if(item.changed)add(t('Your rooms changed since you saved this. It will not start until you edit and save it.'),true)
+   if(items.length>1&&item.last&&item!==last)add(t('Last result:')+' '+lastText(item))
+   if(item.on)add(t('Stored sign-in expires: {0}',when(item.until,true)),item.until-Date.now()<3*86400000)
+   const label=title(item)
+   if(item.here)keys.append(key(item.on?'Edit schedule':'Turn schedule on',label,item.on?'edit':'on'))
+   if(item.on){
+    keys.append(item.skip?key('Undo skip',label,'unskip'):key('Skip next run',label,'skip'))
+    if(!item.skip&&!item.next)keys.lastChild.disabled=true
+    if(item.here&&item.until-Date.now()<7*86400000)keys.append(key('Store sign-in for 30 more days',label,'renew'))
+    keys.append(key('Turn schedule off',label,'off'))
+   }else{
+    if(item.here)keys.append(key('Edit schedule',label,'edit'))
+    keys.append(key('Delete schedule',label,'remove'))
+   }
+   li.append(keys);return li
+  }))
+  $('schList').hidden=!items.length
+  $('schAdd').hidden=!!editing;$('schAdd').disabled=busyNow||!data
+  $('schSave').disabled=$('schRulesSave').disabled=busyNow
+  if(focus?.row&&!busyNow)land(focus)
+ }
+ async function load(){
+  if(loading||busyNow)return
+  loading=true
+  const mine=session
+  try{const got=await api({op:'schedule',do:'list'});if(mine===session&&!busyNow){data=got;if($('schNotice').dataset.alert==='true'||!got.pause&&!got.heldUntil&&!got.other)notice('');render();fillRules()}}
+  catch(e){if(mine===session&&!data)notice(e.name==='Error'?e.message:'Schedules did not load. Sweep tries again.',true)}
+  finally{loading=false;if(mine===session)loadedAt=Date.now()}
+ }
+ async function send(q,done){
+  if(busyNow)return false
+  const mine=session,from=spot()
+  const settle=()=>{shown=undefined;render();if(from&&(document.activeElement===document.body||!document.activeElement))land(from)}
+  busyNow=true;notice('Saving…');render()
+  try{
+   const got=await api({op:'schedule',...q})
+   if(mine!==session)return false
+   data=got;busyNow=false;loadedAt=Date.now()
+   notice(got.kept?'It is off. The stored sign-in could not be removed yet. Sweep keeps trying.':
+    got.wake===false&&got.items.some(x=>x.on)?'Saved, but the wake-up is not set yet. Keep Sweep open for a few minutes and check again.':done||'',got.kept||got.wake===false&&got.items.some(x=>x.on))
+   settle();fillRules();return true
+  }catch(e){
+   if(mine!==session)return false
+   busyNow=false;loadedAt=0
+   notice(e.name==='Error'?e.message:'Connection lost. Sweep could not confirm this change. Check it again.',true);settle();return false
+  }
+ }
+ const store=$('schStore')
+ store.onchange=words
+ const whatOf=()=>box.querySelector('[name=schWhat]:checked')?.value
+ $('schWhat').onchange=()=>{$('schRooms').hidden=whatOf()!=='rooms'}
+ function closeForm(focus){editing=null;$('schLast').after($('schNotice'));$('schForm').hidden=true;store.checked=false;$('schAdd').hidden=false;if(focus)$('schAdd').focus()}
+ function openForm(item,consent){
+  editing=item||{}
+  $('schForm').hidden=false;$('schAdd').hidden=true
+  // A long form on a small screen: say what is missing next to the button.
+  $('schForm').querySelector('.actions').before($('schNotice'))
+  for(const el of $('schDays').querySelectorAll('input'))el.checked=!!item?.days.includes(Number(el.value))
+  $('schTime').value=item?.time||'10:00';$('schDue').checked=!!item?.due
+  $('schPick').hidden=!data?.roomRuns
+  box.querySelector('[value='+(item?.rooms&&data?.roomRuns?'rooms':'home')+'][name=schWhat]').checked=true
+  $('schRooms').hidden=whatOf()!=='rooms'
+  $('schRooms').replaceChildren(...(cover.rooms||[]).map(({id})=>{
+   const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span')
+   label.className='schTick';input.type='checkbox';input.value=id;input.checked=!!item?.rooms?.includes(id);text.textContent=names(id)
+   label.append(input,text);return label
+  }))
+  // Never ticked in advance, also not for a schedule that is already on.
+  store.checked=false;words();notice('')
+  ;(consent?store:$('schFormTitle')).focus()
+ }
+ $('schForm').addEventListener('input',()=>{if($('schNotice').dataset.alert==='true')notice('')})
+ $('schAdd').onclick=()=>openForm(null)
+ $('schCancel').onclick=()=>closeForm(true)
+ $('schForm').onsubmit=async e=>{
+  e.preventDefault()
+  const days=[...$('schDays').querySelectorAll(':checked')].map(x=>Number(x.value))
+  const rooms=whatOf()==='rooms'?[...$('schRooms').querySelectorAll(':checked')].map(x=>x.value):null
+  const on=store.checked
+  if(!days.length){notice('Choose at least one day.',true);$('schDays').querySelector('input').focus();return}
+  if(!$('schTime').value){notice('Choose a time.',true);$('schTime').focus();return}
+  if(rooms&&(!rooms.length||rooms.length>12)){notice('Choose 1 to 12 rooms.',true);$('schRooms').querySelector('input')?.focus();return}
+  if(await send({do:'save',...(editing?.id&&{id:editing.id}),days,time:$('schTime').value.slice(0,5),rooms,due:$('schDue').checked,store:on,zone:deviceZone},on?'Saved and turned on.':'Saved. This schedule is off.'))closeForm(true)
+ }
+ $('schList').onclick=e=>{
+  const button=e.target.closest('button'),item=data?.items.find(x=>x.id===button?.closest('li').dataset.id)
+  if(!item||button.disabled)return
+  const act=button.dataset.act
+  if(act==='edit'||act==='on')return openForm(item,act==='on')
+  if(editing?.id===item.id)closeForm()
+  if(act==='skip')return void send({do:'skip',id:item.id,slot:item.next},'The next run is skipped.')
+  if(act==='unskip')return void send({do:'skip',id:item.id,slot:null},'The run is planned again.')
+  if(act==='renew')return void send({do:'on',id:item.id,store:true},'Your sign-in is stored for 30 more days.')
+  if(act==='off')return void send({do:'pauseItem',id:item.id},'This schedule is off. Its stored sign-in is removed.')
+  if(act==='remove')return void send({do:'remove',id:item.id},'Schedule deleted.')
+ }
+ $('schSwitch').onclick=()=>{closeForm();void send({do:'off'},'All schedules are off. The stored sign-ins are removed.')}
+ $('schRelease').onclick=()=>void send({do:'release'},'Schedules can start again.')
+ $('schQuiet').onchange=()=>{$('schQuietTimes').hidden=!$('schQuiet').checked}
+ $('schPause').onchange=()=>{$('schPauseDate').hidden=!$('schPause').checked}
+ let filled
+ function fillRules(force=false){
+  const state=JSON.stringify([data?.quiet,data?.pause,data?.zone,data?.items.length>0])
+  // Never overwrite what somebody is typing.
+  if(!force&&(state===filled||$('schRulesPanel').open&&filled!==undefined&&$('schRules').contains(document.activeElement)))return
+  filled=state
+  $('schRulesPanel').hidden=!data?.zone||!data.items.length
+  $('schQuiet').checked=!!data?.quiet;$('schQuietTimes').hidden=!data?.quiet
+  $('schFrom').value=data?.quiet?.from||'22:00';$('schTo').value=data?.quiet?.to||'07:00'
+  $('schPause').checked=!!data?.pause;$('schPauseDate').hidden=!data?.pause;$('schUntil').value=data?.pause||''
+  $('schHere').checked=false;$('schMove').hidden=!data?.zone||data.zone===deviceZone
+  words()
+ }
+ $('schRules').onsubmit=async e=>{
+  e.preventDefault()
+  const quiet=$('schQuiet').checked?{from:$('schFrom').value.slice(0,5),to:$('schTo').value.slice(0,5)}:null
+  const pause=$('schPause').checked?$('schUntil').value||'':null
+  if(await send({do:'settings',quiet,pause,...($('schHere').checked&&{zone:deviceZone})},'Rules saved.')){fillRules(true);if(data.pause){shown=undefined;render()}}
+ }
+ render()
+ new MutationObserver(()=>{shown=undefined;render()}).observe(document.documentElement,{attributeFilter:['lang']})
+ // A Stop changes when schedules may start. Look again soon.
+ document.addEventListener('click',e=>{if(e.target.closest?.('[data-cmd=Stop]'))loadedAt=Math.min(loadedAt,Date.now()-57000)})
+ // The main script calls this with every reading, and with nothing after a sign-out.
+ window.sweepSchedule=result=>{
+  const visible=result?.scheduleEnabled===true
+  if(!visible){
+   if(!result){session++;data=null;shown=filled=undefined;loadedAt=0;busyNow=false;closeForm();notice('');render()}
+   box.hidden=true;return
+  }
+  box.hidden=false
+  // Today moves between tabs with the role. The schedule stays in Clean, right below it.
+  if(box.parentNode!==cleanPane||todayCard.parentNode===cleanPane&&todayCard.nextElementSibling!==box)todayCard.parentNode===cleanPane?todayCard.after(box):cleanPane.prepend(box)
+  if(activeView===3&&!document.hidden&&Date.now()-loadedAt>60000)void load();else if(data)render()
+ }
+ window.sweepScheduleHold=()=>{loadedAt=0;notice('Stop was sent, but Sweep could not hold the schedules on every server yet. It keeps trying. To be sure, switch them off.',true)}
+ if(location.hash==='#schedules-pending'){
+  history.replaceState(null,'','/')
+  $('erasedNote').textContent='You are signed out. Sweep could not confirm yet that your schedules are off and the stored sign-ins are removed. Sign in again in a few minutes and check Schedule.'
+  $('erasedNote').hidden=false
+ }
+})()
+</script>

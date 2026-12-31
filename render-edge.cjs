@@ -34,16 +34,19 @@ function proxy(host,target,alias,notices=false){
   const incoming=req.headers.host
   if(!incoming||(incoming!==host&&incoming!==extra)||req.headers['x-forwarded-proto']!=='https')return fail(403)
   const post=req.method==='POST'&&req.url==='/floor'
+  // The archive Worker asks a sleeping server to look at its schedules. It has its own token.
+  const wake=req.method==='POST'&&req.url==='/wake'&&incoming===host
   // Files of the service itself, never of a session. No cookie goes along.
   const info=publicPageRequest(req.method,req.url)||req.method==='GET'&&req.url==='/demo'||notices&&noticeFiles.known(req.method,req.url)
-  if(!post&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
+  if(!post&&!wake&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
   if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
   // Keep one canonical internal origin after checking the external host and exact origin.
   if(post)headers.origin='https://'+host
   if(info)headers['accept-language']=publicLanguage(req.headers)
   if(!post&&typeof req.headers['accept-encoding']==='string')headers['accept-encoding']=req.headers['accept-encoding'].slice(0,200)
-  if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
+  if(wake)headers.authorization=req.headers.authorization||''
+  else if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{
    res.writeHead(r.statusCode,r.headers);r.pipe(res)
   })
@@ -64,7 +67,14 @@ if(require.main===module){
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   controllers:(process.env.SWEEP_CONTROLLER_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
+  schedules:process.env.SWEEP_SCHEDULES==='1',wakeToken:process.env.SWEEP_WAKE_TOKEN,
   enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
+ // Says only which setting is missing. The values never reach a log.
+ if(process.env.SWEEP_SCHEDULES==='1'){
+  const missing=[process.env.SWEEP_REMOTE_ENABLED!=='1'&&'SWEEP_REMOTE_ENABLED',!archive&&'SWEEP_ARCHIVE_URL',!/^[0-9a-f]{64}$/.test(process.env.SWEEP_WAKE_TOKEN||'')&&'SWEEP_WAKE_TOKEN'].filter(Boolean)
+  if(missing.length)console.error('Schedules stay off. Check '+missing.join(', ')+'.')
+ }
+ void app.dropSchedules()
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST,!!notices)
   edge.listen(port,'0.0.0.0')
