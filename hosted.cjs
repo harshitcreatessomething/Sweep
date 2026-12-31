@@ -25,6 +25,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const remote=enableRemote===true&&!!testEmail
  const zones=remote&&zoneRuns===true
  const cubed=remote&&cubeSettings===true
+ const schedules=require('./cube-schedule.cjs')
  const {control,interrupt,sampleStatus,familyAction}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  // Keep the owner's envelope. Older guest tickets lack a grant ID, and
@@ -810,6 +811,46 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(sessions.get(token)!==s)return send(401)
      return send(200,result)
     }catch(e){return send(400,{error:e.userMessage||'No answer from your Cube. Check that it is online.'})}
+    finally{r.gate.cubeBusy=false}
+   }
+   // Schedules that the Cube keeps and starts by itself. The page never sends a stored row or
+   // an ID of its own: it names one entry of the list it was shown, and that list is used up.
+   if(q.op==='cubeSchedule'){
+    if(!cubed||s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    const shown=s.schedules,listing=q.do==='list'
+    s.schedules=null
+    const {op,binding,...change}=q
+    if(listing&&Object.keys(change).length!==1)return send(400)
+    if(!listing&&(!shown||shown.robot!==r||shown.client!==r.client||q.version!==shown.token))return send(400,{error:'This list is out of date. Read the schedules again.'})
+    if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.'})
+    if(!limit(hash(listing?'cube-read':'cube-write',r.gate.id),listing?20:40))return send(429)
+    const client=r.client,epoch=r.gate.epoch,{direct}=client.cube
+    const open=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&!r.erasing
+    // An answer without content is an empty list. No answer at all throws before this.
+    const rows=async()=>{const {name,data}=schedules.read(),got=await direct.read(name,data);return got&&typeof got==='object'&&!Object.keys(got).length?[]:got}
+    const present=view=>{
+     if(!view.version)return view
+     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client}
+     return {...view,version:s.schedules.token}
+    }
+    r.gate.cubeBusy=true
+    try{
+     const [before,map]=await Promise.all([rows(),direct.map()])
+     if(!open())return send(401)
+     if(listing)return send(200,present(schedules.list(before,map)))
+     let command
+     try{command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
+     catch(e){
+      if(e.code!=='STALE')throw e
+      return send(200,present({...schedules.list(before,map),outcome:'stale'}))
+     }
+     if(r.gate.epoch!==epoch||retired)return send(400,{error:'Cancelled. Nothing was sent.'})
+     // A lost acknowledgement does not tell whether the Cube kept it. Only the next reading does.
+     await direct.send(command.name,command.data).catch(()=>{})
+     const after=await rows().catch(()=>null)
+     if(!open())return send(401)
+     return send(200,present(schedules.result(command,after,map)))
+    }catch(e){return send(400,{error:e.code==='INVALID'?'Check the time, days and rooms. Nothing was sent.':e.code==='UNREADABLE'?'Sweep can’t read the schedules on this Cube. Nothing was changed.':'No answer from your Cube. Check that it is online.'})}
     finally{r.gate.cubeBusy=false}
    }
    if(q.op==='diagnostics'){

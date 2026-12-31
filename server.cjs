@@ -626,7 +626,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
  // Settings on the Cube itself. The rules are in cube-settings.cjs.
- const settingsClient=hosted?.cubeSettings?require('./cube-settings.cjs').cube({
+ const direct={
   read(name,args={}){
    if(!bot||!verified)fail('Select your Cube first.')
    return request(bot,name,args,AbortSignal.timeout(6500))
@@ -634,8 +634,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   async send(name,data){
    if(!bot||!verified)fail('Select your Cube first.')
    return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
+  },
+  // The floor in use and its rooms, fresh from the Cube. Null while it does not report them.
+  async map(){
+   const found=await planner.rooms((name,data)=>direct.read(name,data),true).catch(()=>null)
+   return found&&{mid:String(found.mid),rooms:found.rooms.map(({id,name})=>({id,name:String(name??'')}))}
   }
- }):null
+ }
+ const settingsClient=hosted?.cubeSettings?{...require('./cube-settings.cjs').cube(direct),direct}:null
  return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}

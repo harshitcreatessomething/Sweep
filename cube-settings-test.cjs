@@ -53,6 +53,96 @@ function stores(){
 }
 const start={quiet:{on:false,from:'22:00',to:'08:00'},childLock:false,volume:4,resume:true,carpetBoost:true,autoEmpty:true,washEvery:15,dryFor:180,updates:false}
 
+// Schedules, through the real server. The fake Cube keeps the rows it is given.
+function keepsSchedules(rows=[]){
+ const writes=[]
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ cloud.data.getSched_V2=d=>{assert.equal(d.type,1);return rows.length?structuredClone(rows):{}}
+ cloud.data.setSched_V2=({id,...d})=>{
+  writes.push(structuredClone(d))
+  const {act,...row}=d,at=rows.findIndex(x=>x.sid===row.sid)
+  if(act==='add')rows.push({...row,index:rows.length,mapNickName:'Sample'});else if(act==='mod')rows[at]=row;else rows.splice(at,1)
+  return {}
+ }
+ return {rows,writes}
+}
+const plan={do:'add',time:'09:30',days:[1,3,5],rooms:['1'],confirm:true}
+
+test('a schedule is added, changed, switched off and deleted on the Cube itself',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com');rests();const {rows,writes}=keepsSchedules()
+ let view=await ask({op:'cubeSchedule',do:'list'})
+ assert.deepEqual([view.items,view.canAdd,view.rooms],[[],true,[{id:'0',name:'Den'},{id:'1',name:'Hall'}]])
+ view=await ask({op:'cubeSchedule',...plan,version:view.version})
+ assert.equal(view.outcome,'confirmed')
+ const [{sid}]=view.items
+ assert.match(sid,/^\d{14}$/)
+ assert.deepEqual(writes.splice(0),[{act:'add',sid,mid:'1',enable:1,state:0,trigger:'app',hour:9,minute:30,repeat:'0101010',content:{name:'clean',jsonStr:JSON.stringify({router:'plan',content:{type:'spotArea',value:'1',subtype:'0',areaName:''}})}}])
+ view=await ask({op:'cubeSchedule',do:'toggle',sid,enabled:false,confirm:true,version:view.version})
+ assert.deepEqual([view.outcome,view.items[0].enabled,rows[0].enable],['confirmed',false,0])
+ view=await ask({op:'cubeSchedule',do:'edit',sid,time:'18:00',days:[0],rooms:null,confirm:true,version:view.version})
+ assert.deepEqual([view.outcome,view.items[0].time,view.items[0].rooms,rows[0].mapNickName],['confirmed','18:00',null,'Sample'])
+ view=await ask({op:'cubeSchedule',do:'delete',sid,confirm:true,version:view.version})
+ assert.deepEqual([view.outcome,view.items,rows],['confirmed',[],[]])
+ assert.deepEqual(cloud.writes(),['setSched_V2','setSched_V2','setSched_V2','setSched_V2'])
+})
+
+test('a schedule list is used once, and a list that changed on the Cube is shown again',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com'),again=await person('one@example.com');rests();const {rows,writes}=keepsSchedules()
+ await ask({op:'cubeSchedule',...plan},400)
+ const first=await ask({op:'cubeSchedule',do:'list'})
+ await again({op:'cubeSchedule',...plan,version:first.version},400)
+ const saved=await ask({op:'cubeSchedule',...plan,version:first.version}),other=await again({op:'cubeSchedule',do:'list'})
+ await ask({op:'cubeSchedule',...plan,version:first.version},400)
+ writes.length=0;rows[0].minute=45
+ const stale=await again({op:'cubeSchedule',do:'delete',sid:saved.items[0].sid,confirm:true,version:other.version})
+ assert.deepEqual([stale.outcome,stale.items[0].time,writes],['stale','09:45',[]])
+ for(const bad of [{time:'24:00'},{days:[]},{days:[7]},{rooms:['9']},{confirm:false},{extra:1},{do:'start'}]){
+  const {version}=await ask({op:'cubeSchedule',do:'list'})
+  await ask({op:'cubeSchedule',...plan,...bad,version},400)
+ }
+ assert.deepEqual(writes,[])
+})
+
+test('a silent Cube, a lost answer and a refusal are told apart and never repeated',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com');rests();const {rows,writes}=keepsSchedules()
+ cloud.silent.add('getSched_V2')
+ await ask({op:'cubeSchedule',do:'list'},400)
+ cloud.silent.clear();cloud.data.getSched_V2={error:'private'}
+ assert.match((await ask({op:'cubeSchedule',do:'list'},400)).error,/can’t read the schedules/)
+ const kept=keepsSchedules(rows)
+ let {version}=await ask({op:'cubeSchedule',do:'list'})
+ cloud.data.setSched_V2=()=>({})
+ let view=await ask({op:'cubeSchedule',...plan,version})
+ assert.deepEqual([view.outcome,view.items],['different',[]])
+ cloud.sent.length=0
+ cloud.data.setSched_V2=()=>{cloud.silent.add('getSched_V2');return {}}
+ view=await ask({op:'cubeSchedule',...plan,version:view.version})
+ assert.deepEqual(view,{outcome:'unknown'})
+ assert.deepEqual(cloud.writes(),['setSched_V2'])
+ assert.deepEqual([writes,kept.writes],[[],[]])
+})
+
+test('Stop cancels a schedule change that was not sent yet, and only the owner has schedules',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com'),member=await person('two@example.com');rests();const {writes}=keepsSchedules()
+ await member({op:'cubeSchedule',do:'list'},403)
+ const {version}=await ask({op:'cubeSchedule',do:'list'})
+ const mockFetch=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{release.resolve();global.fetch=mockFetch})
+ global.fetch=async(url,o)=>{
+  if(JSON.parse(o.body).cmdName==='getSched_V2'){global.fetch=mockFetch;entered.resolve();await release.promise}
+  return mockFetch(url,o)
+ }
+ const pending=ask({op:'cubeSchedule',...plan,version},400)
+ await entered.promise
+ assert.equal((await ask({op:'control',action:'Stop'})).ack,true)
+ release.resolve()
+ assert.match((await pending).error,/Cancelled/)
+ assert.deepEqual(writes,[])
+ const closed=await home(t,{cubeSettings:false}),off=await closed.person('one@example.com')
+ await off({op:'cubeSchedule',do:'list'},403)
+})
+
 test('the page and every reading carry the same label, which changes only with the page',async t=>{
  const {person,page}=await home(t),label=/const pageBuild='([0-9a-f]{12})'/
  const [,mine]=label.exec(await page())
