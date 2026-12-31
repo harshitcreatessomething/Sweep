@@ -20,10 +20,11 @@ function trustedCA(file=require('node:path').join(__dirname,'ca.pem'),pin=PIN){
 
 function subscribe(session,activeFloor,options={}){
  const {vacuum:v,serverAddress:host,resource,username,secret}=session
- const {connect=require('mqtt').connect,trust=trustedCA,decode=isolated}=options
+ // `local` is Sweep's own connection to a robot on this PC. It replaces the vendor broker only.
+ const {connect=require('mqtt').connect,trust=trustedCA,decode=isolated,local}=options
  let client,timer,dead=false,queued=null,processing=false,inflight=null,lastRun=0
  let nextRead=0,polling=false,brokerIssue=''
- let status='Connecting',revision=0,latest,previous,stamp=0,accepted=0
+ let leave,status='Connecting',revision=0,latest,previous,stamp=0,accepted=0
  const result={
   snapshot(since){
    // The browser checks this local snapshot. Only an open inspection asks for
@@ -38,14 +39,14 @@ function subscribe(session,activeFloor,options={}){
    }
    return {status:brokerIssue||status,revision,...(latest&&since!==revision?{drawing:latest}:{})}
   },
-  close(){dead=true;clearTimeout(timer);queued=latest=previous=null;client?.end(true)}
+  close(){dead=true;clearTimeout(timer);queued=latest=previous=null;client?.end(true);leave?.()}
  }
- if(!/^mq(?:-[a-z]{2})?\.ecouser\.net$/.test(host)||session.serverPort!==8883||
-    !username||!secret||![resource,v?.did,v?.class,v?.resource].every(x=>typeof x==='string'&&/^[a-zA-Z0-9_.:-]{1,160}$/.test(x))){
+ if(!local&&(!/^mq(?:-[a-z]{2})?\.ecouser\.net$/.test(host)||session.serverPort!==8883||!username||!secret||!resource)||
+    ![resource??'local',v?.did,v?.class,v?.resource].every(x=>typeof x==='string'&&/^[a-zA-Z0-9_.:-]{1,160}$/.test(x))){
   status='Unsupported broker or device';return result
  }
  let ca
- try{ca=trust(process.env.SWEEP_MQTT_CA,PIN)}
+ if(!local)try{ca=trust(process.env.SWEEP_MQTT_CA,PIN)}
  catch{brokerIssue='MQTT needs a verified CA · Checking map responses';return result}
  const topic='iot/atr/onMapInfo_V2/'+v.did+'/'+v.class+'/'+v.resource+'/j'
  function schedule(){
@@ -77,7 +78,7 @@ function subscribe(session,activeFloor,options={}){
   try{
    const msg=JSON.parse(bytes.toString('utf8')),data=msg.body?.data??msg.body
    if(msg.body?.code!=null&&String(msg.body.code)!=='0')return
-   const t=Number(msg.header?.ts)
+   const t=local?local.time(msg.header?.ts):Number(msg.header?.ts)
    const time=t>1e12?t:t>1e9?t*1000:0
    if(time&&(time<stamp||time>Date.now()+300000||time<Date.now()-600000))return
    accept(data,time,'Push')
@@ -96,6 +97,10 @@ function subscribe(session,activeFloor,options={}){
    if(hash===inflight||hash===previous&&!processing){queued=null;return}
    queued={mid,hash,info:data.info,time,source}
    schedule()
+ }
+ if(local){
+  leave=local.listen({message:receive,state(online){if(!dead)status=online?'Listening for outlines':'Disconnected'}})
+  return result
  }
  try{
   client=connect('mqtts://'+host+':8883',{
