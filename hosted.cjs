@@ -135,7 +135,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
-   if(!r.users.size&&archive&&!stopping)void syncCloud(r,true,true).finally(end)
+   if(!r.users.size&&archive&&!stopping)void syncCloud(r,true,true).catch(()=>{}).then(end).catch(()=>{})
    else end()
   }else s.client.disconnect()
   s.closed=true
@@ -228,7 +228,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(archive){
      let row
      // Unknown is not permission. Keep the cookie so the browser can retry.
-     try{row=await archive.get(revocation(t.family||token))}catch{attempts.get(hash('resume',token)).n--;return send(503)}
+     try{row=await archive.get(revocation(t.family||token))}catch{const tries=attempts.get(hash('resume',token));if(tries)tries.n--;return send(503)}
      if(row){issue('',0);return send(200,{login:true,expired:true})}
     }
     s=start(t.saved.country.toLowerCase(),t.saved)
