@@ -1752,10 +1752,19 @@ async function requestFloor(q,binding){
 async function api(q){
  const binding=tabBinding,epoch=fileEpoch
  const result=await doctor.watch(q.op,requestFloor(q,binding))
- if(result.status===401&&q.op==='read'&&!recovering&&binding===tabBinding){
-  recovering=true
-  try{promptUser();await boot()}finally{recovering=false}
-  return {reconnected:true}
+ if(result.status===401&&(q.op==='control'||q.op==='read'&&!recovering&&binding===tabBinding)){
+  // A status read may have noticed first. Then wait for its reconnection.
+  if(recovering)await recovering
+  else if(binding===tabBinding){
+   promptUser()
+   recovering=boot()
+   try{await recovering}finally{recovering=false}
+  }
+  if(q.op==='read')return {reconnected:true}
+  // A restarted server refused this command before it reached the Cube. Bring the
+  // controls back and ask for a new press. Never repeat a command by itself.
+  if(!main.hidden)feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+  throw Error('Nothing was sent.')
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')

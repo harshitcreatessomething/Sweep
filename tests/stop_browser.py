@@ -98,10 +98,34 @@ def check_reach(b, width, height):
     t.close()
 
 
+def check_restart(b, width, height):
+    # A restarted server knows no session. The remembered login brings the controls back.
+    t = open_page(b, width, height)
+    t.state.update(clean='cleaning', dock='not charging')
+    t.evaluate('sync()')
+    t.refuse.add('control')
+    t.click('#deck [data-cmd="Stop"]')
+    until(t, "document.querySelector('#feedback').textContent.includes('Nothing was sent')")
+    assert t.is_visible('#deck [data-cmd="Stop"]') and t.is_hidden('#signin')
+    assert t.ops.count('control') == 1 and not t.writes
+    t.click('#deck [data-cmd="Stop"]')
+    until(t, '!!expect')
+    assert t.writes == ['Stop'] and not t.errors, (t.writes, t.errors)
+    # Also when the status read finds out in the same moment.
+    t.writes.clear()
+    t.refuse.update(['control', 'read'])
+    t.evaluate("expect=null;feedback('');document.querySelector('#deck [data-cmd=\\'Stop\\']').click();sync()")
+    until(t, "document.querySelector('#feedback').textContent.includes('Nothing was sent')")
+    assert not t.writes and t.is_visible('#deck [data-cmd="Stop"]') and not t.errors, (t.writes, t.errors)
+    t.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for size in [(320, 568), (390, 844), (667, 375), (844, 390), (1366, 768)]:
             check_reach(b, *size)
             print('Stop in reach', *size, 'passed', flush=True)
+        check_restart(b, 390, 844)
+        print('Stop after a server restart passed', flush=True)
         b.close()
