@@ -33,6 +33,15 @@ async function request(bot,name,data={},signal){
 function versionLabel(value){
  return typeof value==='string'&&/^v?\d{1,4}(?:[.]\d{1,5}){1,4}$/.test(value)?value:null
 }
+// Compares two version labels. Null when either one is missing, so nobody guesses.
+function newerVersion(installed,reported){
+ if(!installed||!reported)return null
+ const [a,b]=[installed,reported].map(v=>v.replace(/^v/,'').split('.').map(Number))
+ for(let i=0;i<Math.max(a.length,b.length);i++)if((a[i]||0)!==(b[i]||0))return (b[i]||0)>(a[i]||0)
+ return false
+}
+const automaticUpdates=data=>data.supportAuto===true||data.supportAuto===1?
+ ([true,1].includes(data.autoSwitch)?true:[false,0].includes(data.autoSwitch)?false:null):null
 function reply(msg){
  const body=msg.resp?.body
  // The cloud says "ok" with no response when the robot does not know a request.
@@ -465,9 +474,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(!bot||!verified)fail('Select your robot and verify battery first.')
    const msg=await exchange(bot,'getOta',{},AbortSignal.timeout(7000))
    const data=reply(msg)
-   return {installed:versionLabel(msg.resp?.header?.fwVer),reported:versionLabel(data.ver),
-    automatic:data.supportAuto===true||data.supportAuto===1?
-     ([true,1].includes(data.autoSwitch)?true:[false,0].includes(data.autoSwitch)?false:null):null}
+   const installed=versionLabel(msg.resp?.header?.fwVer),reported=versionLabel(data.ver)
+   return {installed,reported,newer:newerVersion(installed,reported),automatic:automaticUpdates(data)}
   }else if(q.op==='sensors'){
    if(!bot||!verified)fail('Select your robot and verify battery first.')
    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')
@@ -617,7 +625,18 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ // Settings on the Cube itself. The rules are in cube-settings.cjs.
+ const settingsClient=hosted?.cubeSettings?require('./cube-settings.cjs').cube({
+  read(name,args={}){
+   if(!bot||!verified)fail('Select your Cube first.')
+   return request(bot,name,args,AbortSignal.timeout(6500))
+  },
+  async send(name,data){
+   if(!bot||!verified)fail('Select your Cube first.')
+   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
+  }
+ }):null
+ return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

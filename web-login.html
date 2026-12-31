@@ -342,6 +342,30 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #care{margin:20px 0 4px}
 #firmware{margin-top:22px}
 #firmware .between{flex-wrap:wrap}
+#cubeSettings .hint{color:var(--info)}
+#cubeNote:empty{display:none}
+#cubeNote[data-bad=true]{color:var(--bad)}
+.cubeRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.cubeRow>span:first-child{flex:1 1 150px}
+.cubeRow select,.cubeRow input[type=time]{min-height:44px;width:auto;margin:0}
+.cubeRow .slide,.cubeRow .times{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cubeRow .times{flex:1 0 100%}
+.cubeRow output{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+.cubeRow input[type=range]{width:150px;min-height:44px;accent-color:var(--brand)}
+.flip{position:relative;flex:none;width:58px;height:44px;background:none;padding:0}
+.flip::before{content:"";position:absolute;inset:8px 3px;border-radius:14px;background:var(--track);border:1px solid var(--line)}
+.flip::after{content:"";position:absolute;top:11px;left:6px;width:22px;height:22px;border-radius:50%;background:var(--paper);box-shadow:0 1px 3px #0005;transition:left .15s}
+.flip[aria-checked=true]::before{background:var(--brand)}
+.flip[aria-checked=true]::after{left:30px}
+#cubePart .choices{display:flex;flex-wrap:wrap;gap:8px}
+#cubePart .choices button{width:auto;min-height:44px}
+#cubeAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
+#cubeAsk[hidden],#cubeJobs[hidden],#cubeParts[hidden],#cubeRows[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.flip::after{transition:none}}
+#newVersion{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:10px 16px;padding:8px 14px;background:var(--tint);border-radius:14px;font-size:15px}
+#newVersion[hidden]{display:none}
+#newVersion span{flex:1 1 200px}
+#newVersion button{min-height:44px;color:var(--link);font-weight:600}
 #fwInstalled{font-size:14px}
 #weekSummary h2{margin-bottom:8px}
 #weekSummary h3{margin:16px 0 6px}
@@ -2118,6 +2142,21 @@ function forgetNative(){
  window.webkit?.messageHandlers?.sweepFrame?.postMessage('signedOut')
 }
 /*END_LIVE*/
+/*LIVE_ONLY*/
+// The server puts its own page label here. A reading with another label means that Sweep was
+// updated while this page stayed open. Never reload by itself: Stop has to stay on the screen.
+const pageBuild='SWEEP_BUILD',newVersion=document.createElement('div')
+newVersion.id='newVersion';newVersion.hidden=true;newVersion.setAttribute('role','status')
+newVersion.innerHTML='<span>A new version of Sweep is ready.</span><button type="button" id="getVersion">Update now</button>'
+main.before(newVersion)
+function noticeVersion(build){
+ newVersion.hidden=!/^[0-9a-f]{12}$/.test(pageBuild)||!/^[0-9a-f]{12}$/.test(build||'')||build===pageBuild
+}
+$('getVersion').onclick=()=>{
+ if(selected||saving||importing){newVersion.firstChild.textContent='Save or cancel your map edit first. Then press Update now.';return}
+ location.reload()
+}
+/*END_LIVE*/
 setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
 new MutationObserver(positionView).observe($('plan'),{childList:true})
 let fwSession=0
@@ -2133,12 +2172,14 @@ $('fwCheck').onclick=async()=>{
   if(session!==fwSession)return
   if(data.installed)showInstalled(data.installed)
   const rows=[]
-  if(data.reported)rows.push('OTA version '+data.reported)
+  if(data.reported)rows.push((data.newer===true?'Newer version offered · ':'OTA version ')+data.reported)
+  if(data.newer===false)rows.push('No newer version offered')
   if(typeof data.automatic==='boolean')rows.push('Automatic updates '+(data.automatic?'on':'off'))
   message.textContent=rows.length?rows.join(' · '):'Your Cube returned no update details.'
  }catch(e){if(session===fwSession)message.textContent=e.message}
  finally{if(session===fwSession)button.disabled=false}
 }
+/*CUBE_PANEL*/
 /*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
@@ -2150,6 +2191,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
+ newVersion.hidden=true;cubePanel.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -2199,6 +2241,7 @@ async function api(q){
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
+ if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){
@@ -2227,7 +2270,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result)
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result)/*END_LIVE*/
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
