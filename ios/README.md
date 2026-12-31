@@ -31,8 +31,10 @@ Recent positions shows up to 100 reported samples from the past five minutes of 
 Run the offline checks on a machine with Swift 5.9 or newer from the repository root.
 
 ```sh
-swiftc ios/Sweep.swiftpm/FloorFrame.swift ios/Tests/TrackingChecks.swift -o /tmp/sweep-checks
-/tmp/sweep-checks
+work="$(mktemp -d)"
+cp ios/Sweep.swiftpm/SweepText.json "$work/"
+swiftc ios/Sweep.swiftpm/{SweepLanguage,SweepLinks,FloorFrame}.swift ios/Tests/TrackingChecks.swift -o "$work/checks"
+"$work/checks"
 ```
 
 ## Inspect a room
@@ -68,6 +70,10 @@ Play at 10× or move through the samples with the slider or VoiceOver. A hollow 
 For offline checks run `python tests/native_replay_browser.py` with Chromium and Playwright. On a Mac run `bash ios/check.sh` and `bash ios/layout-check.sh`. These use synthetic frames and never open the hosted app.
 
 ## First launch and connection changes
+
+Choose **Language** on the welcome screen or in the map layers menu. Sweep uses the first supported device language until you make a choice, with English as the fallback. The app and its embedded controls share a preference for English, French, Spanish, German, Hindi or Gujarati. Changing language leaves the current page open. Room names stay as entered.
+
+The shared `SweepText.json` resource maps English text to translations in French, Spanish, German, Hindi and Gujarati, in that order. The simulator fixture defines 108 cases. It keeps 48 English cases and adds 60 narrow-phone checks across the other five languages for the dashboard, 3D and replay in both appearances and two text sizes.
 
 On first launch, Sweep explains sign-in, the map and supervision before loading the hosted page. Continue opens the page once. Only the onboarding preference is stored by this step.
 

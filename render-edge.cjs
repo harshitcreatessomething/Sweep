@@ -5,7 +5,7 @@ const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
 const {create,switched}=require('./hosted.cjs')
 const noticeFiles=require('./notice-files.cjs')
-const {publicPageRequest}=require('./public-pages.cjs')
+const {publicPageRequest,publicLanguage}=require('./public-pages.cjs')
 function customHost(value){
  if(value==null||value==='')return null
  if(typeof value!=='string'||value.length>253||!value.includes('.')||
@@ -41,6 +41,7 @@ function proxy(host,target,alias,notices=false){
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
   // Keep one canonical internal origin after checking the external host and exact origin.
   if(post)headers.origin='https://'+host
+  if(info)headers['accept-language']=publicLanguage(req.headers)
   if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{
    res.writeHead(r.statusCode,r.headers);r.pipe(res)

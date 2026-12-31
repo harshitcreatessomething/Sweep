@@ -12,7 +12,14 @@ function laneWorker(){
 function insightRules(){
  return 'const insights=(()=>{const module={exports:{}};\n'+source(path.join(__dirname,'insights.cjs'))+'\nreturn module.exports})()\n'
 }
-function page(){
+function language(notices){
+ const table=require('./ios/Sweep.swiftpm/SweepText.json')
+ // Do not advertise the optional notices feature when it is switched off.
+ const visible=notices?table:Object.fromEntries(Object.entries(table).filter(([key])=>!/\bnotices?\b/i.test(key)))
+ const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
+ return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
+}
+function page({notices=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
@@ -32,6 +39,6 @@ function page(){
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
- source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+'</html>'
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices)+'</html>'
 }
 module.exports={page}

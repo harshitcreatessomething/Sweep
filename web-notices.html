@@ -67,7 +67,7 @@
   draw()
  }
  async function save(sub){
-  const r=await call({do:'on',subscription:sub.toJSON(),names})
+  const r=await call({do:'on',subscription:sub.toJSON(),names,language:document.documentElement.lang})
   mark({account:r.account,at:r.at,names:r.names});names=r.names;on=true
  }
  async function open(){

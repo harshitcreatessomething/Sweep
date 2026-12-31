@@ -21,9 +21,11 @@ class ShortcutPolicy(unittest.TestCase):
 
     def test_only_fixed_scripts(self):
         source = (app / "Sweep.swift").read_text().split("private extension Color")[0]
-        self.assertEqual(source.count("callAsyncJavaScript("), 2)
+        self.assertEqual(source.count("callAsyncJavaScript("), 3)
         self.assertRegex(source, r'callAsyncJavaScript\(\s*"return await window\.sweepNativeReplay\(run, version\)",'
                                  r'\s*arguments: \["run": NSNumber\(value: run\), "version": version\], in: nil, in: \.page')
+        self.assertRegex(source, r'callAsyncJavaScript\(\s*"window\.sweepLanguage\?\.\(code\)",'
+                                 r'\s*arguments: \["code": owner.language.rawValue\],\s*in: nil, in: \.page\)')
         self.assertRegex(source, r'callAsyncJavaScript\(\s*"return await window\.sweepShortcut\(action,room\)",'
                                  r'\s*arguments: request\.arguments, in: nil, contentWorld: \.page\)')
         self.assertNotIn("evaluateJavaScript", source)

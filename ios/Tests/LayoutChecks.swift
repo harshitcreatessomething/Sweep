@@ -28,10 +28,10 @@ final class LayoutScene: UIResponder, UIWindowSceneDelegate {
     }
 
     @ViewBuilder
-    private func fixture(_ kind: Screen, frame: FloorFrame, replay: RunReplay, phase: ScenePhase) -> some View {
+    private func fixture(_ kind: Screen, frame: FloorFrame, replay: RunReplay, phase: ScenePhase, language: SweepLanguage) -> some View {
         switch kind {
         case .map, .welcome, .empty, .disconnected:
-            Home(sample: kind == .welcome ? nil : frame, disconnected: kind == .disconnected)
+            Home(sample: kind == .welcome ? nil : frame, disconnected: kind == .disconnected, language: language)
         case .home3D: Home3D(frame: frame, date: frame.received)
         case .replay: RunReplayView(frame: frame, replay: replay, phase: phase)
         }
@@ -124,19 +124,24 @@ final class LayoutScene: UIResponder, UIWindowSceneDelegate {
             let replay = try! JSONDecoder().decode(RunReplay.self, from: Data(recording.utf8))
             let sizes = [(320,568),(390,844),(844,390),(820,1180)]
             var results = ""
-            for (w,h) in sizes {
+            let cases = sizes.map { ($0.0, $0.1, SweepLanguage.en) } +
+                SweepLanguage.allCases.dropFirst().map { (320, 568, $0) }
+            for (w,h,language) in cases {
+                precondition(language == .en || language("Open controls") != "Open controls")
                 let textSizes: [DynamicTypeSize] = (w == 320 || w == 844) ? [.large, .accessibility1] : [.large]
                 for size in textSizes {
                     for dark in [false, true] {
                       for kind in Screen.allCases {
-                        if w != 320 && [.welcome, .empty, .disconnected].contains(kind) { continue }
+                        if (w != 320 || language != .en) && [.welcome, .empty, .disconnected].contains(kind) { continue }
                         let json = kind == .empty ? empty : populated
                         // Start a fresh clock per case so the synthetic fix never ages out.
                         let frame = try! JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
                         // A UIKit child hosting controller is not a SwiftUI WindowGroup.
                         // Use the actual host scene for the same phase input as History.
                         let phase: ScenePhase = scene.activationState == .foregroundActive ? .active : .inactive
-                        let view = fixture(kind, frame: frame, replay: replay, phase: phase)
+                        let view = fixture(kind, frame: frame, replay: replay, phase: phase, language: language)
+                            .environment(\.sweepLanguage, language)
+                            .environment(\.locale, language.locale)
                             .environment(\.colorScheme, dark ? .dark : .light)
                             .environment(\.dynamicTypeSize, size)
                         let screen = UIHostingController(rootView: view)
@@ -159,9 +164,11 @@ final class LayoutScene: UIResponder, UIWindowSceneDelegate {
                         let style = dark ? "dark" : "light"
                         let text = size.isAccessibilitySize ? "accessibility1" : "large"
                         let detail = kind == .home3D ? "wall" : kind == .replay ? "marker" : "canvas"
-                        results += "\(w)x\(h) room pixels \(top.room) action pixels \(action) \(detail) pixels \(top.detail) \(style) \(text) \(kind.rawValue)\n"
+                        results += "\(w)x\(h) room pixels \(top.room) action pixels \(action) \(detail) pixels \(top.detail) \(style) \(text) \(kind.rawValue) \(language.rawValue)\n"
                         if kind == .replay && w == 390 {
-                            screen.rootView = fixture(kind, frame: frame, replay: replay, phase: .inactive)
+                            screen.rootView = fixture(kind, frame: frame, replay: replay, phase: .inactive, language: language)
+                                .environment(\.sweepLanguage, language)
+                                .environment(\.locale, language.locale)
                                 .environment(\.colorScheme, dark ? .dark : .light)
                                 .environment(\.dynamicTypeSize, size)
                             try? await Task.sleep(nanoseconds: 300_000_000)

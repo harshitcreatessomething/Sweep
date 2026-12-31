@@ -4,7 +4,7 @@ const http=require('node:http'),crypto=require('node:crypto'),path=require('node
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
-const {documents,publicPageRequest,policy}=require('./public-pages.cjs')
+const {documents,publicPageRequest,publicLanguage,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
@@ -41,8 +41,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map(),starts=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
- const pages=documents({supportEmail,archive:!!archive,notices:!!notices,render:origin.endsWith('.onrender.com')})
- const plain=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
+ const pages=new Map()
+ const basePage=page({notices:!!notices})
+ const plain=testEmail?basePage.replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):basePage
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  // What this server itself keeps for an account: the list of its floor files, and the
  // time of a deletion. A server without a cloud archive has no other place for either.
@@ -422,8 +423,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
   if(publicPageRequest(req.method,req.url)){
+   const language=publicLanguage(req.headers)
+   if(!pages.has(language))pages.set(language,documents({language,notices:!!notices,supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')}))
    res.setHeader('Content-Security-Policy',policy)
-   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages[req.url])
+   res.setHeader('Content-Language',language)
+   res.setHeader('Vary','Accept-Language, Cookie')
+   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get(language)[req.url])
   }
   if(alerts?.known(req.method,req.url))return alerts.serve(req.url,res)
   if(alerts&&req.url==='/')res.setHeader('Content-Security-Policy',alerts.policy(res.getHeader('Content-Security-Policy')))

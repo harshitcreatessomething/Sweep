@@ -21,6 +21,8 @@ struct FloorFrame: Decodable {
     let mapState: String?
     let state: String
     let activity: String?
+    // Current hosts identify the status separately from any user-named rooms.
+    let stateLabel: String?
     let battery: Int?
     let location: Fix?
     let walls: [[[Double]]]
@@ -28,7 +30,7 @@ struct FloorFrame: Decodable {
     let statusAgeMs: Double?
     private var disconnected = false
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, history, replays, floorVersion, mapState, state, activity, battery, location, walls, rooms, statusAgeMs }
+    enum CodingKeys: String, CodingKey { case trail, history, replays, floorVersion, mapState, state, activity, stateLabel, battery, location, walls, rooms, statusAgeMs }
     // A bad or legacy catalog must never suppress a useful live floor.
     struct ReplayCatalog: Decodable {
         let ids: [Int64]
@@ -53,10 +55,10 @@ struct FloorFrame: Decodable {
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
     }
 
-    var mapSummary: String {
+    func mapSummary(in language: SweepLanguage) -> String {
         let count = rooms.count
-        let label = count == 1 ? "1 room" : "\(count) rooms"
-        let wallsLabel = walls.isEmpty ? "No wall data" : "Reported walls"
+        let label = language.counted(count, "{0} room", "{0} rooms")
+        let wallsLabel = walls.isEmpty ? language("No wall data") : language("Reported walls")
         return count == 0 ? wallsLabel : label + " · " + wallsLabel
     }
 

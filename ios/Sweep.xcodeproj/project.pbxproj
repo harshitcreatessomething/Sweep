@@ -14,6 +14,7 @@
 		B00000000000000000000006 /* LiveUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000006 /* LiveUpdates.swift */; };
 		B00000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000007 /* Assets.xcassets */; };
 		B00000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* PrivacyInfo.xcprivacy */; };
+		B00000000000000000000032 /* SweepText.json in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000032 /* SweepText.json */; };
 		B00000000000000000000009 /* SweepWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000009 /* SweepWidgets.swift */; };
 		B00000000000000000000010 /* CubeSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000005 /* CubeSnapshot.swift */; };
 		B00000000000000000000011 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* PrivacyInfo.xcprivacy */; };
@@ -31,6 +32,7 @@
 		B00000000000000000000015 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000017 /* Shortcuts.swift */; };
 		B00000000000000000000021 /* Home3D.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* Home3D.swift */; };
 		B00000000000000000000022 /* RunReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000022 /* RunReplay.swift */; };
+		B00000000000000000000031 /* SweepLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000031 /* SweepLanguage.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +68,7 @@
 		F00000000000000000000006 /* LiveUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveUpdates.swift; sourceTree = "<group>"; };
 		F00000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F00000000000000000000008 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F00000000000000000000032 /* SweepText.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = SweepText.json; sourceTree = "<group>"; };
 		F00000000000000000000009 /* SweepWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepWidgets.swift; sourceTree = "<group>"; };
 		F00000000000000000000010 /* Sweep-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Sweep-Info.plist; sourceTree = "<group>"; };
 		F00000000000000000000011 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widgets-Info.plist; sourceTree = "<group>"; };
@@ -77,6 +80,7 @@
 		F00000000000000000000017 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		F00000000000000000000021 /* Home3D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Home3D.swift; sourceTree = "<group>"; };
 		F00000000000000000000022 /* RunReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunReplay.swift; sourceTree = "<group>"; };
+		F00000000000000000000031 /* SweepLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepLanguage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -110,8 +114,10 @@
 				F00000000000000000000017 /* Shortcuts.swift */,
 				F00000000000000000000021 /* Home3D.swift */,
 				F00000000000000000000022 /* RunReplay.swift */,
+				F00000000000000000000031 /* SweepLanguage.swift */,
 				F00000000000000000000007 /* Assets.xcassets */,
 				F00000000000000000000008 /* PrivacyInfo.xcprivacy */,
+				F00000000000000000000032 /* SweepText.json */,
 			);
 			path = Sweep.swiftpm;
 			sourceTree = "<group>";
@@ -253,6 +259,7 @@
 			files = (
 				B00000000000000000000007 /* Assets.xcassets in Resources */,
 				B00000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */,
+				B00000000000000000000032 /* SweepText.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -280,6 +287,7 @@
 				B00000000000000000000015 /* Shortcuts.swift in Sources */,
 				B00000000000000000000021 /* Home3D.swift in Sources */,
 				B00000000000000000000022 /* RunReplay.swift in Sources */,
+				B00000000000000000000031 /* SweepLanguage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

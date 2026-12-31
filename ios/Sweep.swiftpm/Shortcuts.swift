@@ -24,10 +24,11 @@ enum CubeRequest: Equatable {
     }
 
     var unavailable: String {
+        let language = SweepLanguage.selection
         if self == .stop {
-            return "I couldn’t confirm a stop. Use the button on the Cube to stop it."
+            return language("I couldn’t confirm a stop. Use the button on the Cube to stop it.")
         }
-        return "Open Sweep and check that you’re signed in and connected."
+        return language("Open Sweep and check that you’re signed in and connected.")
     }
 }
 

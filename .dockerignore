@@ -51,3 +51,6 @@
 !notices.cjs
 !notice-worker.js
 !web-notices.html
+
+!web-language.js
+!ios/Sweep.swiftpm/SweepText.json

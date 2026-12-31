@@ -222,3 +222,13 @@ A notice is sent when a cleaning ends, on a fault, when the battery is below 20%
 - **iPhone and iPad.** Web Push needs iOS 16.4 or later and Sweep on the Home Screen. The Sweep iOS app does not show these notices.
 
 Run `node --test web-push-test.cjs notices-test.cjs` and `python tests/notice_browser.py`. The push services, the archive and the Cube are simulated. A real push service, a real iPhone and a real Cube need a separate check.
+
+### Languages
+
+The header language selector switches English, French, Spanish, German, Hindi and Gujarati without reloading the form or starting a new session. The browser remembers the code in local storage and a language-only cookie for the public help pages. A first visit uses the browser’s preferred supported language. The edge forwards only a validated language on public routes. Sign-in and control values stay unchanged. Names supplied by a household stay in the original language.
+
+Each browser subscription records the language selected when notices are enabled or their room-name setting is saved. Push events and test notices use that device’s sealed preference, including after a server restart. Unrecognized or legacy codes use English. With notices disabled there is no subscription prompt or worker registration.
+
+The shared source is `ios/Sweep.swiftpm/SweepText.json`. English is the key. Each row contains French, Spanish, German, Hindi and Gujarati in that order. Keep numbered placeholders intact. The browser uses Intl.PluralRules. The iOS app selects the corresponding integer forms. Unknown firmware fields or messages that Sweep does not recognize retain their original text.
+
+Run `python tests/language_browser.py` with Playwright Chromium and `node --test public-language-test.cjs safety-language-test.cjs notices-test.cjs`. The browser check covers a 320 × 568 phone and desktop, including the sign-in form, all five tabs, review consent and room editing. The iOS workflow checks localized resources and an offline simulator matrix.

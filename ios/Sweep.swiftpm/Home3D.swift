@@ -90,6 +90,7 @@ import SwiftUI
 
 struct Home3D: View {
     let frame: FloorFrame
+    @Environment(\.sweepLanguage) private var language
     let date: Date
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     @Environment(\.colorScheme) private var scheme
@@ -103,9 +104,9 @@ struct Home3D: View {
     private var marker: Home3DCamera.Marker { Home3DCamera.marker(frame, at: date) }
     private var position: String {
         switch marker {
-        case .recent: return frame.room(at: date).map { "Cube in " + $0.name } ?? "Position received"
-        case .lastKnown: return "Last known position"
-        case .hidden: return "Position unavailable"
+        case .recent: return frame.room(at: date).map { language("Cube in {0}", $0.name) } ?? language("Position received")
+        case .lastKnown: return language("Last known position")
+        case .hidden: return language("Position unavailable")
         }
     }
 
@@ -190,7 +191,7 @@ struct Home3D: View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.accessibilityLabel(title)
+        }.accessibilityLabel(language(title))
     }
 
     private var map: some View {
@@ -203,9 +204,9 @@ struct Home3D: View {
                 state = Double(value.magnification)
             }.onEnded { changeZoom(zoom * Double($0.magnification)) })
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("3D floor plan. Wall heights are illustrative.")
-            .accessibilityValue(position + ". Zoom \(Int(zoom * 100)) percent.")
-            .accessibilityHint("Swipe up or down to rotate. Choose Rooms for names and sizes.")
+            .accessibilityLabel(language("3D floor plan. Wall heights are illustrative."))
+            .accessibilityValue(position + ". " + language("Zoom {0} percent", Int(zoom * 100).formatted(.number.locale(language.locale))))
+            .accessibilityHint(language("Swipe up or down to rotate. Choose Rooms for names and sizes."))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: angle += 30
@@ -227,7 +228,7 @@ struct Home3D: View {
                     }
                     .overlay(alignment: .bottom) {
                         if marker == .lastKnown {
-                            Text("Last known position").font(.caption.bold())
+                            Text(language("Last known position")).font(.caption.bold())
                                 .foregroundStyle(palette.ink).padding(5)
                                 .background(palette.surface, in: Capsule()).accessibilityHidden(true)
                         }
@@ -241,7 +242,7 @@ struct Home3D: View {
                 }
                 .background(palette.surface, in: Capsule()).padding(.bottom, 4)
             } else {
-                Text("Waiting for a confirmed floor.").foregroundStyle(palette.muted)
+                Text(language("Waiting for a confirmed floor.")).foregroundStyle(palette.muted)
             }
         }
         .foregroundStyle(palette.accent)

@@ -103,6 +103,7 @@ import SwiftUI
 
 struct RunReplayView: View {
     let frame: FloorFrame
+    @Environment(\.sweepLanguage) private var language
     let replay: RunReplay
     @Environment(\.dismiss) private var dismiss
     let phase: ScenePhase
@@ -174,23 +175,25 @@ struct RunReplayView: View {
 
     private func status(index: Int, missing: Int) -> String {
         if missing > 0 {
-            let span = missing < 1000 ? "less than a second" : duration(missing)
-            return "Gap of " + span + " in saved positions. Showing the last recorded position."
+            let span = missing < 1000 ? language("less than a second") : duration(missing)
+            return language("Gap of {0} in saved positions. Showing the last recorded position.", span)
         }
         let sample = replay.samples[index]
         let fix = CGPoint(x: Double(sample.x), y: Double(sample.y))
         let room = frame.room(containing: fix)?.name
-        let number = "Position \(index + 1) of \(replay.samples.count)"
-        return room.map { number + " · " + $0 + " on the current map" } ?? number
+        let number = language("Position {0} of {1}", (index + 1).formatted(.number.locale(language.locale)))
+            .replacingOccurrences(of: "{1}", with: replay.samples.count.formatted(.number.locale(language.locale)))
+        return room.map { number + " · " + language("{0} on the current map", $0) } ?? number
     }
 
     private func controls(index: Int, description: String) -> some View {
-        let time = duration(ms - replay.first) + " of " + duration(replay.end - replay.first)
+        let time = language("{0} of {1}", duration(ms - replay.first))
+            .replacingOccurrences(of: "{1}", with: duration(replay.end - replay.first))
         return VStack(spacing: 8) {
             Slider(value: Binding(get: { Double(ms) }, set: { playing = false; position = Int($0) }),
                    in: Double(replay.first)...Double(replay.end))
                 .frame(minHeight: 44)
-                .accessibilityLabel("Time in this recording")
+                .accessibilityLabel(language("Time in this recording"))
                 .accessibilityValue(time + ". " + description)
                 .accessibilityAdjustableAction { direction in
                     playing = false
@@ -207,7 +210,7 @@ struct RunReplayView: View {
                 if ms == replay.end { position = replay.first }
                 playing.toggle()
             } label: {
-                Label(playing ? "Pause replay" : "Play replay", systemImage: playing ? "pause.fill" : "play.fill")
+                Label(language(playing ? "Pause replay" : "Play replay"), systemImage: playing ? "pause.fill" : "play.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
@@ -222,7 +225,7 @@ struct RunReplayView: View {
             GeometryReader { viewport in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(date.formatted(date: .abbreviated, time: .standard))
+                        Text(date.formatted(.dateTime.year().month().day().hour().minute().second().locale(language.locale)))
                             .font(.headline).monospacedDigit()
                         chart(index: cursor.index, missing: cursor.missing > 0)
                             .frame(height: min(420, max(180, viewport.size.height * 0.40)))
@@ -230,16 +233,16 @@ struct RunReplayView: View {
                             controls(index: cursor.index, description: detail)
                             Text(detail).font(.body.weight(.medium))
                             if replay.gaps > 0 {
-                                Text(replay.gaps == 1 ? "1 gap in this recording." : "\(replay.gaps) gaps in this recording.")
-                                Text("10× playback. Long gaps pass in about two seconds.")
+                                Text(replay.gaps == 1 ? language("1 gap in this recording.") : language("{0} gaps in this recording.", replay.gaps.formatted(.number.locale(language.locale))))
+                                Text(language("10× playback. Long gaps pass in about two seconds."))
                             } else {
-                                Text("10× playback")
+                                Text(language("10× playback"))
                             }
                         } else {
-                            Text("Only one position was recorded.")
+                            Text(language("Only one position was recorded."))
                             Text(detail).font(.body.weight(.medium))
                         }
-                        Text("Dots show reported positions on the current map. They can’t confirm which areas were cleaned.")
+                        Text(language("Dots show reported positions on the current map. They can’t confirm which areas were cleaned."))
                             .foregroundStyle(.secondary)
                     }
                     .font(.subheadline)
@@ -249,11 +252,11 @@ struct RunReplayView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("Cleaning replay")
+            .navigationTitle(language("Cleaning replay"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { playing = false; dismiss() }
+                    Button(language("Done")) { playing = false; dismiss() }
                 }
             }
         }
