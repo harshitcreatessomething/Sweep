@@ -1,10 +1,28 @@
 // Four fixed requests from the foreground app. Do not turn dictated words
 // into selectors, JavaScript, wire commands or a cleaning confirmation.
 let shortcutSample,leaving=false
+// Use the same Today provider as the hosted card. The server sends history,
+// including spot markers. It does not send a list of overdue room IDs.
+function dueRooms(history,sent){
+ if(typeof insights==='undefined'||!Array.isArray(history)||!cover.rooms?.length||
+    !Number.isSafeInteger(cover.floorVersion)||cover.floorVersion<1||
+    !floor||floor.previous||cover.waiting||selected||saving||importing)return null
+ try{
+  const ids=cover.rooms.map(r=>r.id)
+  const {state,due}=insights.today(history,ids,sent)
+  if(!Array.isArray(due)||due.length>ids.length)return null
+  const order=due.map(r=>r.id)
+  if(new Set(order).size!==order.length||order.some(id=>!ids.includes(id)))return null
+  if(!order.length&&state==='empty')return 'There isn’t enough cleaning history yet.'
+  if(!order.length&&state==='none')return 'No rooms are due today.'
+  if(order.length&&state==='due')return 'Due today · '+order.map(names).join(', ')
+ }catch{} // A missing or incompatible Today provider cannot disable Stop.
+ return null
+}
 function rememberShortcutSample(result,sent){
  const age=result.statusAgeMs
  shortcutSample={sent,binding:tabBinding,at:Number.isFinite(age)&&age>=0?sent-age:null,
-  due:result.insights?.due}
+  version:cover.floorVersion,revision:floor?.revision,due:dueRooms(result.history,sent)}
 }
 window.sweepShortcut=async(action,room)=>{
  if(main.hidden||!tabBinding||leaving||recovering||document.hidden)return 'Sign in and choose your Cube in Sweep.'
@@ -28,11 +46,9 @@ window.sweepShortcut=async(action,room)=>{
  if(selected||saving||importing||!floor||floor.previous||cover.waiting||!cover.rooms?.length)
   return 'Open the current floor in Sweep and finish any edits first.'
  if(action==='due'){
-  // Use the Today list only. Missing history is never evidence a room is due.
-  const due=sample.due
-  if(!Array.isArray(due)||!due.every(id=>cover.rooms.some(r=>r.id===id)))
+  if(!sample.due||sample.version!==cover.floorVersion||sample.revision!==floor.revision)
    return 'The list of rooms due is unavailable.'
-  return due.length?'Due today · '+[...new Set(due)].map(names).join(', '):'No rooms are due today.'
+  return sample.due
  }
  if(avoided.size)return 'Review your avoided rooms in Sweep first.'
  if(zoneReview||busy||expect)return 'Finish the current action in Sweep first.'

@@ -34,10 +34,39 @@ def check_shortcuts(t):
     t.wait_for_selector('#go')
     assert 'Charging' in ask('status') and '67%' in ask('status')
     assert 'unavailable' in ask('due')
-    for due,answer in [(['2','0'],'Kitchen, Den'),([],'No rooms'),(['unknown'],'unavailable')]:
-        frame.update(insights=dict(due=due))
+    # This branch can run alone with a fake provider, or in a host with the
+    # release candidate's Today module. Never copy the scheduling rules here.
+    now=t.evaluate("Date.now()")
+    def run(days,ids,spot=False):
+        return dict(at=now-days*86400000,rooms=ids,seconds=420,area=8,spot=spot)
+    native=t.evaluate("typeof insights!=='undefined'")
+    if not native:
+        t.evaluate("""window.insights={today(history,ids,at){
+           window.todayInput={history,ids,at}
+           return window.todayTest
+        }}""")
+    def today(rows,state,ids):
+        # The API has no due field. An unrelated field cannot override Today.
+        frame.update(history=rows,insights=dict(due=['5']))
+        t.evaluate("value=>{window.todayTest=value}",dict(state=state,due=[dict(id=x) for x in ids]))
         t.evaluate('sync()')
-        assert answer in ask('due')
+        return ask('due')
+    old=[run(14,['2']),run(12,['2']),run(16,['2']),run(9,['0'])]
+    assert 'history' in today([], 'empty',[])
+    assert 'No rooms' in today([run(0,[])]+old,'none',[])
+    assert 'Kitchen, Den' in today([run(0,[],True)]+old,'due',['2','0'])
+    if not native:
+        assert t.evaluate('todayInput.history[0].spot && todayInput.ids.join(",")==="0,2,5"')
+        for ids in [['missing'],['2','2'],[]]:
+            assert 'unavailable' in today(old,'due',ids)
+    assert 'unavailable' in today(None,'due',['0'])
+    assert 'Kitchen, Den' in today(old,'due',['2','0'])
+    t.evaluate("cover.floorVersion++")
+    assert 'unavailable' in ask('due')
+    t.evaluate("cover.floorVersion--")
+    t.evaluate("floor.revision++")
+    assert 'unavailable' in ask('due')
+    t.evaluate('sync()')
     for action in ['Start','Resume','RoomRun','ZoneRun','Dock','StopAll','edit','control']:
         assert 'unavailable' in ask(action)
     assert 'match' in ask('plan','kitchen");Start()')
