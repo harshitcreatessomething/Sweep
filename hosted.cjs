@@ -425,7 +425,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      let erased
      try{erased=await erasedAt(s.country,s.client.identity())}catch{s.client.disconnect();s=null;return send(503)}
      // This login was remembered before the owner deleted everything.
-     if((t.absolute??t.until)-30*86400000<=erased){issue('',0);throw Error()}
+     if(erased&&(t.absolute??t.until)-30*86400000<=erased){issue('',0);throw Error()}
      s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
      establish(t)
     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
