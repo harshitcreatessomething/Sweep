@@ -60,7 +60,11 @@ async function control(r,q,current,now){
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(a==='Start'||a==='Resume')r.startUntil=began+25000
-  await send(a)
+  // The drive tab shows Brake from its last status. That can be older than a
+  // cleaning started elsewhere, which only Stop ends.
+  const results=await Promise.allSettled((a==='Brake'?['Brake','Stop']:[a]).map(send))
+  const failed=results.find(x=>x.status==='rejected')
+  if(failed)throw failed.reason
   if((a==='Pause'||a==='Stop')&&valid())r.startUntil=0
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)

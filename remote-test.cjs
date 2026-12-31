@@ -233,3 +233,12 @@ test('a late move or a failed brake gets one more brake and never another move',
   assert.equal(r.pending,0)
  }
 })
+
+test('a drive tab brake also ends a cleaning that its old idle status did not show',async()=>{
+ const sent=[]
+ const r={state:{clean:'idle'},users:new Set(),client:{async handle(){return null},async remote(action){sent.push(action);if(sent.length===3)throw Error()}}}
+ await control(r,{action:'Brake'},()=>true,()=>100)
+ assert.deepEqual(sent,['Brake','Stop'])
+ await assert.rejects(control(r,{action:'Brake'},()=>true,()=>100),{userMessage:/No confirmation/})
+ assert.deepEqual(sent,['Brake','Stop','Brake','Stop'])
+})
