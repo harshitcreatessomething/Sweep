@@ -365,7 +365,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 /* Zones on the Cube. The panel takes the place of the tabs. Stop stays above it. */
 #zoneTools button{min-height:44px;padding:0;font-size:15px}
 .stage:has(#plan[style*="display: none"]) #zoneTools,.stage:has(+aside :is(#zoneEdit:not([hidden]),#nearby:checked)) #zoneTools,
-.stage:has(+aside #zoneEdit:not([hidden])) #mapZones,aside:has(#zoneEdit:not([hidden])) #overview{display:none}
+.stage:has(+aside #zoneEdit:not([hidden])) :is(#mapZones,#layer,#solidToggle),aside:has(#zoneEdit:not([hidden])) #overview{display:none}
 .stage:has(+aside #zoneEdit:not([hidden])) #plan{pointer-events:none}
 #zoneEdit h2{font-size:20px;letter-spacing:-.5px}
 #zoneEdit h3{font-size:16px;margin:14px 0 6px}
@@ -1295,13 +1295,13 @@ nearStop.id='nearStop';nearStop.hidden=true
 nearStop.innerHTML='<span></span><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
 document.body.append(nearStop)
 let stopSeen=true
-const editingZones=()=>$('zoneEdit')?.hidden===false
 function placeStop(){
  const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
  // Viewers have no Drive tab or ticket. Keep their only action in reach.
- const stopOnly=$('go').hidden
- nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&!editingZones()&&(!!quiet||activeView===4&&!selected)
+ // While zones are edited the map fills a phone, and Stop also cancels a change.
+ const stopOnly=$('go').hidden,editingZones=$('zoneEdit')?.hidden===false
+ nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&!editingZones&&(!!quiet||activeView===4&&!selected)
 }
 if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
@@ -1825,7 +1825,7 @@ function buttons(){
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
- const reviewing=activeView===1||!!selected||editingZones()
+ const reviewing=activeView===1||!!selected||$('zoneEdit')?.hidden===false
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
