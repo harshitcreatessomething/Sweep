@@ -125,12 +125,25 @@ struct Portal: UIViewRepresentable {
                 UIApplication.shared.open(page)
                 return
             }
+            // The signed-out demo is an inline, sandboxed child. It cannot
+            // navigate the portal or use the main frame's message handlers.
+            if active, committed, !authenticated, webView === web, webView.url == Portal.home,
+               action.sourceFrame.isMainFrame, action.targetFrame?.isMainFrame == false,
+               url?.absoluteString == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
             let permitted = url?.scheme == "https" && url?.host == Portal.host
                 && (url?.port ?? 443) == 443 && action.targetFrame?.isMainFrame == true
             decisionHandler(active && permitted ? .allow : .cancel)
         }
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            if active, committed, !authenticated, webView === web, webView.url == Portal.home,
+               !response.isForMainFrame, response.response.url?.absoluteString == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
             guard active, let http = response.response as? HTTPURLResponse,
                   http.url?.scheme == "https", http.url?.host == Portal.host,
                   (http.url?.port ?? 443) == 443, (200..<300).contains(http.statusCode) else {

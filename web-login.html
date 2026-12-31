@@ -381,7 +381,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
  header{flex-wrap:nowrap}
  #languageCode{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-left:2px;border-radius:12px;font-size:13px;font-weight:650;color:var(--link)}
  #languageCode:before{content:attr(data-code)}
- #languageCode+#language{flex:none;width:44px;height:44px;margin-left:-48px;padding:0;opacity:0}
+ #languageCode+#language{flex:none;width:44px;height:44px;margin:0 auto 0 -48px;padding:0;opacity:0}
  #languageCode:has(+#language:focus-visible){outline:3px solid var(--focus);outline-offset:-3px}
  #badge{flex:0 1 auto;min-width:0;margin-right:6px}
  #signout{flex:0 1 auto;min-width:0;text-align:right}
@@ -470,6 +470,7 @@ aside:has(#edit:not([hidden]))>.doctor{display:none}
 <nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>
 <!--client-->
 let tabBinding,cacheKey,writer,backupVersion,recovering=false
+/*LIVE_ONLY*/
 const backupKey=id=>id?'sweep.map.v1.'+id:null
 function readBackup(id){
  // Only authorize writes after reading this device's existing copy successfully.
@@ -499,7 +500,9 @@ function saveBackup(packet){
   $('backupStatus').textContent='Map saved on this device'
  }catch{$('backupStatus').textContent='Could not save a backup. Check browser storage.'}
 }
+/*END_LIVE*/
 const account=$('account'),login=$('signin'),verification=$('verify'),choices=$('choices')
+/*LIVE_ONLY*/
 addEventListener('storage',e=>{
  if(cacheKey&&e.storageArea===localStorage&&e.key===cacheKey+'.writer'&&e.oldValue===writer&&e.newValue===null){
   tabBinding=undefined;fileEpoch++;promptUser()
@@ -507,6 +510,7 @@ addEventListener('storage',e=>{
 })
 const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
 document.querySelector('header').append(out)
+/*END_LIVE*/
 const summary=document.createElement('section');summary.id='summary'
 summary.innerHTML='<div id="device"><span id="portrait"></span><div><strong>Yeedi Cube</strong><b id="status">Checking Cube…</b><small id="householdRole" hidden></small></div><span id="charge" hidden><i></i><span></span></span></div><p id="connection"></p><small id="backupStatus"></small>'
 const portrait=account.querySelector('.cubeArt').cloneNode(true)
@@ -897,6 +901,7 @@ function runReady(){
   busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
 }
 $('runConsent').onchange=runReady
+/*LIVE_ONLY*/
 $('addReminder').onclick=()=>{
  const when=$('runWhen').value,note=$('calendarNote')
  if(!shownRoute||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when)||!(Date.parse(when)>Date.now())){
@@ -916,6 +921,7 @@ $('addReminder').onclick=()=>{
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  note.textContent='Open Sweep-weekly.ics in your calendar to finish.'
 }
+/*END_LIVE*/
 function clearPlan(){
  hideRun()
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
@@ -1316,6 +1322,7 @@ function resetFiles(){
  clearFile();showCloud();setFileSource()
  importing=false;$('pickMapFile').disabled=false
 }
+/*LIVE_ONLY*/
 $('saveMapFile').onclick=()=>{
  try{
   const data=mapExport(fileScope,lastMap)
@@ -1326,6 +1333,7 @@ $('saveMapFile').onclick=()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  }catch{clearFile('Couldn’t prepare this file. Check your saved map and try again.')}
 }
+/*END_LIVE*/
 // Paint only closed room fills and observed open wall segments. Never copy
 // the live DOM, credentials, robot marker, breadcrumbs or pending edits.
 function floorImage(map,includeNames){
@@ -1346,7 +1354,7 @@ function floorImage(map,includeNames){
  const c=canvas.getContext('2d')
  c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height)
  c.fillStyle='#141f36';c.font='bold 46px sans-serif'
- c.fillText(window.sweepText('Sweep / Saved floor plan'),64,74,1312)
+ c.fillText((document.documentElement.dataset.demo?'Demo · ':'')+window.sweepText('Sweep / Saved floor plan'),64,74,1312)
  c.font='27px sans-serif';c.fillStyle='#52627a'
  c.fillText(window.sweepText((map.previous?'Previous map':'Map snapshot')+'  ·  '+new Date().toLocaleDateString()+'  ·  '+(walls.length?'Dark lines are reported walls':'No reported walls')),64,120,1312)
  function path(points){
@@ -1378,13 +1386,14 @@ $('exportFloor').onclick=()=>{
    if(session!==fwSession)return
    if(!blob||map!==floor){note.textContent='Could not save this snapshot. Try again.';return}
    const link=document.createElement('a')
-   link.download='Sweep-floor.png';link.href=URL.createObjectURL(blob)
+   link.download=document.documentElement.dataset.demo?'Sweep-Demo-floor.png':'Sweep-floor.png';link.href=URL.createObjectURL(blob)
    document.body.append(link);link.click();link.remove()
    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
    note.textContent='Image prepared. Keep your floor plan private.'
   },'image/png')
  }catch{note.textContent='Could not prepare the image.'}
 }
+/*LIVE_ONLY*/
 $('cancelFile').onclick=()=>clearFile()
 // A yes belongs to the session it was given in. Another account may be signed in next.
 let eraseFor=null
@@ -1452,6 +1461,7 @@ $('mergeFile').onclick=async()=>{
  }
 }
 
+/*END_LIVE*/
 const cleanTab=document.createElement('button'),driveTab=document.createElement('button')
 cleanTab.textContent='Clean';driveTab.textContent='Drive'
 cleanTab.hidden=driveTab.hidden=true
@@ -1805,6 +1815,7 @@ window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
 $('surveyButton').onclick=()=>{$('guide').hidden=false;$('surveyButton').hidden=true}
 $('dismiss').onclick=()=>{$('guide').hidden=true;$('surveyButton').hidden=false}
+/*LIVE_ONLY*/
 $('saveDrawing').onclick=()=>{
  const svg=document.createElementNS(travel.namespaceURI,'svg')
  const runs=cover.survey?.loose
@@ -1818,6 +1829,7 @@ $('saveDrawing').onclick=()=>{
  link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
+/*END_LIVE*/
 function feedback(text,alert=false){
  for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert)}
 }
@@ -2021,6 +2033,7 @@ function publicActivity(state){
 // Native history receives IDs only. The page owns authentication and reads
 // a single path when someone opens a replay. Drop late replies on a reset.
 let nativeCatalog=null
+/*LIVE_ONLY*/
 window.sweepNativeReplay=async(run,version)=>{
  const catalog=nativeCatalog
  const current=()=>catalog&&catalog===nativeCatalog&&catalog.binding===tabBinding&&
@@ -2043,11 +2056,13 @@ window.sweepNativeReplay=async(run,version)=>{
   return {run,at,points,gaps}
  }catch{return null}
 }
+/*END_LIVE*/
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
  showHistory(history,Array.isArray(result?.replays)?result.replays:[])
  window.sweepReplay?.sync(!!history)
  const trail=window.sweepTrail?.(result,sent)||[]
+/*LIVE_ONLY*/
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
  if(!result){nativeCatalog=null;bridge.postMessage(null);return}
@@ -2080,13 +2095,16 @@ function publishFrame(result,sent=Date.now()){
    }))
   }):[]
  })
+/*END_LIVE*/
 }
 // An empty frame can also mean a sleeping server. Only this ends what the app
 // shares with its widgets, and it must not wait for the next page to load.
+/*LIVE_ONLY*/
 function forgetNative(){
  publishFrame(null)
  window.webkit?.messageHandlers?.sweepFrame?.postMessage('signedOut')
 }
+/*END_LIVE*/
 setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
 new MutationObserver(positionView).observe($('plan'),{childList:true})
 let fwSession=0
@@ -2108,6 +2126,7 @@ $('fwCheck').onclick=async()=>{
  }catch(e){if(session===fwSession)message.textContent=e.message}
  finally{if(session===fwSession)button.disabled=false}
 }
+/*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
  clearFamily(true)
@@ -2131,6 +2150,7 @@ function promptUser(){
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function requestFloor(q,binding){
+ if($('demoDialog')?.open)throw Error('Exit demo')
  const post=()=>fetch('/floor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...q,binding}),signal:AbortSignal.timeout(35000)})
  // A cold host may time out before it can check the cookie. Never replay a command.
  if(q.op!=='session')return post()
@@ -2183,6 +2203,8 @@ async function api(q){
  }
  return data
 }
+/*END_LIVE*/
+/*TRANSPORT*/
 async function sync(){
  if(main.hidden||saving||reading||importing||document.hidden)return
  reading=true
@@ -2222,8 +2244,9 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
+/*LIVE_ONLY*/
 $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){
  const kept=location.hash!=='#deleted'
@@ -2291,3 +2314,5 @@ out.onclick=$('back').onclick=async()=>{
  leaving=true
  try{await api({op:'logout'});promptUser();forgetNative();location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }
+
+/*END_LIVE*/

@@ -224,7 +224,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   const c=image.getContext('2d'),font=(size,bold)=>{c.font=(bold?'bold ':'')+size+'px sans-serif'}
   const line=(text,x,y,size,color,bold)=>{font(size,bold);c.fillStyle=color;c.fillText(text,x,y,1440-64-x)}
   c.fillStyle='#fff';c.fillRect(0,0,image.width,image.height)
-  line('Sweep  /  Cleaning report',64,80,46,'#141f36',true)
+  line(document.documentElement.dataset.demo?'Demo · '+window.sweepText('Sweep / Cleaning report'):'Sweep  /  Cleaning report',64,80,46,'#141f36',true)
   line(new Date(run.at).toLocaleString(undefined,{dateStyle:'full',timeStyle:'short'}),64,130,30,'#141f36')
   line(runFacts(run)+(run.partial?'  ·  Partial':''),64,174,30,'#52627a')
   const map=project(plan,[64,210,1312,tall],2)
@@ -425,7 +425,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
     if(open!==from)return
     if(!blob){message.textContent='Could not save the picture. Try again.';return}
     const link=document.createElement('a'),day=new Date(from.run.at)
-    link.download='Sweep-cleaning-'+[day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+'.png'
+    link.download=(document.documentElement.dataset.demo?'Sweep-Demo-cleaning-':'Sweep-cleaning-')+[day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+'.png'
     link.href=URL.createObjectURL(blob)
     document.body.append(link);link.click();link.remove()
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)

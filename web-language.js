@@ -132,18 +132,19 @@
   short.setAttribute('data-code',['EN','FR','ES','DE','हि','ગુ'][index])
   render(document.documentElement)
   observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:attributes})
-  if(save){
+  /*LIVE_ONLY*/if(save){
    try{localStorage.setItem('sweep.language',code)}catch{}
    try{document.cookie='sweepLang='+code+'; Path=/; Max-Age=31536000; SameSite=Strict; Secure'}catch{}
-  }
+  }/*END_LIVE*/
   return true
  }
  window.sweepLanguage=code=>change(code,true)
  picker.onchange=()=>{
-  if(change(picker.value,true))window.webkit?.messageHandlers?.sweepLanguage?.postMessage(picker.value)
+  if(!change(picker.value,true))return
+  /*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepLanguage?.postMessage(picker.value)/*END_LIVE*/
  }
- let saved
- try{saved=localStorage.getItem('sweep.language')}catch{}
+ let saved=document.documentElement.dataset?.demo
+ /*LIVE_ONLY*/try{saved=localStorage.getItem('sweep.language')}catch{}/*END_LIVE*/
  const preferred=navigator.languages.map(l=>l.split('-')[0]).find(l=>codes.includes(l))
  change(codes.includes(saved)?saved:preferred||'en',false)
 })()

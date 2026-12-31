@@ -30,7 +30,7 @@
  $('minus').before(toggle)
  const still=matchMedia('(prefers-reduced-motion: reduce)')
  let wanted=false
- try{wanted=localStorage.getItem('sweep.view3d')==='1'}catch{}
+ /*LIVE_ONLY*/try{wanted=localStorage.getItem('sweep.view3d')==='1'}catch{}/*END_LIVE*/
  let shown=false,onScreen=true,flatZoom=1
  let scene=null,sceneKey='',liveKey='',live={dots:[],robot:null,dock:null,pulse:false}
  let look={...HOME},rise=1,move=null,spin=null,frame=0,dirty=false,lastPulse=0,frames=0,cost=0
@@ -464,7 +464,7 @@
  }
  toggle.onclick=()=>{
   wanted=!shown
-  try{localStorage.setItem('sweep.view3d',wanted?'1':'0')}catch{}
+  /*LIVE_ONLY*/try{localStorage.setItem('sweep.view3d',wanted?'1':'0')}catch{}/*END_LIVE*/
   if(wanted&&travel.style.display==='block'){showTravel=false;render();paint();positionView()}
   update()
  }
