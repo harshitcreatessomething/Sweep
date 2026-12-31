@@ -82,3 +82,25 @@ test('public pages preserve the deletion steps, retention periods and hosting op
   }
  }
 })
+
+test('support names the actual localized controls and only offers browser notices when enabled',()=>{
+ const table=require('./ios/Sweep.swiftpm/SweepText.json')
+ const {LIMIT}=require('./replay.cjs')
+ for(const [index,language] of ['en','fr','es','de','hi','gu'].entries()){
+  const label=key=>index?table[key][index-1]:key
+  for(const notices of [false,true]){
+   const html=documents({language,notices})['/support']
+   for(const key of ['About Sweep','Try demo','Today','Route','Stop',
+    'View only','Replay','Widgets and Live Activity','Open controls','Language']){
+    assert.ok(html.includes('>'+label(key)+'<'),language+' '+key)
+   }
+   for(const path of ['Cleaning history','Household access']){
+    assert.ok(html.includes('<strong>'+label('Checks')+' → '+label(path)+'</strong>'),language+' '+path)
+   }
+   const noticePath='<strong>'+label('Checks')+' → '+label('Notices')+'</strong>'
+   assert.equal(html.includes(noticePath),notices)
+   assert.ok(html.includes('30')&&html.includes(String(LIMIT))&&html.includes('3D'))
+   assert.doesNotMatch(html,/<script|<iframe|<form|src=|https?:\/\//i)
+  }
+ }
+})
