@@ -4,7 +4,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http')
 const {cloud}=require('./map-mock.cjs')
 require('ecovacs-deebot').EcovacsAPI.prototype.connect=async function(email){this.uid=email;this.user_access_token='test'}
-const {create}=require('./hosted.cjs')
+const {create}=require('./hosted.cjs'),{reach}=require('./zone-edit.cjs')
 
 const rect=(a,b,c,d)=>[a,b,a,d,c,d,c,b],pairs=flat=>flat.flatMap((v,i)=>i%2?[]:[[v,flat[i+1]]])
 const zone=(id,flat,edit=true)=>({id,points:pairs(flat),edit})
@@ -186,6 +186,35 @@ test('it is off by default and closed to everyone but the owner',async t=>{
   await ask({op:'cubeZone',act:'remove',kind:'go',id:'1',was:first,view:'x',dock:true,confirm:true},403)
   assert.deepEqual(cloud.writes(),[])
  })
+})
+
+test('the reachable floor is measured from the dock and stays quick on a large home',()=>{
+ const room=(a,b,c,d)=>({room:'1',closed:true,points:[[a,b],[c,b],[c,d],[a,d],[a,b]]}),den=room(0,0,5000,4000)
+ assert.equal(reach([500,500],[],[den]),20)
+ assert.equal(reach([500,-300],[],[den]),20)
+ assert.equal(reach([9000,9000],[],[den]),0)
+ assert.equal(reach([500,500],[],[]),null)
+ assert.equal(reach([500,500],[],[den,room(5000,0,8000,4000)]),32)
+ assert.equal(reach([500,500],[],[den,room(6000,0,8000,4000)]),20)
+ const zones=Array.from({length:40},(_,i)=>({points:[[i*400,3000],[i*400,3300],[i*400+200,3300],[i*400+200,3000]]})),began=performance.now()
+ assert.ok(reach([500,500],zones,Array.from({length:12},(_,i)=>room(i%4*5000,Math.floor(i/4)*5000,i%4*5000+5000,Math.floor(i/4)*5000+5000)))>200)
+ assert.ok(performance.now()-began<1500)
+})
+
+test('zones that close in the dock together are refused, a blocked room is not',async t=>{
+ const {change,state}=await home(t),shut=/close in the dock/
+ // The dock stands in the corner at 500, 500. One line leaves a way around it.
+ assert.equal((await change({act:'add',kind:'go',line:[1200,0,1200,1300]})).result,'saved')
+ assert.match((await change({act:'add',kind:'go',line:[0,1200,1300,1200]},400)).error,shut)
+ assert.match((await change({act:'move',kind:'go',id:'2',line:[0,1200,1300,1200]},400)).error,shut)
+ // A gap that the Cube does not fit through counts as closed, a wide one does not.
+ assert.match((await change({act:'add',kind:'go',line:[0,1200,900,1200]},400)).error,shut)
+ assert.equal((await change({act:'add',kind:'go',line:[0,1200,600,1200]})).result,'saved')
+ // Cutting off a large part of the home on purpose stays possible.
+ assert.equal((await change({act:'add',kind:'go',line:[2500,0,2500,4000]})).result,'saved')
+ // No-mop areas never hold the Cube back.
+ assert.equal((await change({act:'add',kind:'mop',corners:[0,0,2400,2400]})).result,'saved')
+ assert.equal(state.writes.filter(w=>w.type==='vw').length,3)
 })
 
 test('a no-go zone keeps 50 cm from the dock and from the Cube',async t=>{

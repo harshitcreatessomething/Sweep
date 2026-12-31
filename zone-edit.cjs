@@ -50,6 +50,30 @@ function inside(points,lines){
   return points.every(p=>p[k]>=low&&p[k]<=high)
  })
 }
+// How much floor the Cube can still reach from `from`, in square metres. A zone can be far
+// enough from the dock and still close it in together with other zones or a wall. Doors are
+// not known, so rooms that touch count as open to each other. This can miss a trap. It never
+// proves that a way is free.
+const STEP=100,BODY=175,ROOM_LEFT=2
+function reach(from,zones,rooms){
+ const rings=rooms.filter(r=>r.closed!==false&&r.points.length>3).map(r=>r.points)
+ if(!rings.length)return null
+ const xs=rings.flat().map(p=>p[0]),ys=rings.flat().map(p=>p[1]),left=Math.min(...xs),low=Math.min(...ys)
+ const wide=Math.ceil((Math.max(...xs)-left)/STEP),high=Math.ceil((Math.max(...ys)-low)/STEP)
+ if(!(wide*high<=250000))return null
+ const at=i=>[left+(i%wide+.5)*STEP,low+(Math.floor(i/wide)+.5)*STEP]
+ const free=Array.from({length:wide*high},(_,i)=>{const p=at(i);return rings.some(ring=>marks.within(p,ring))&&zones.every(z=>marks.away(z.points,p,BODY))})
+ // The dock stands at a wall, often just outside the outline.
+ let start=-1,near=700
+ free.forEach((ok,i)=>{const p=at(i),d=ok?Math.hypot(p[0]-from[0],p[1]-from[1]):near;if(d<near){near=d;start=i}})
+ if(start<0)return 0
+ const seen=new Uint8Array(free.length),queue=[start];seen[start]=1
+ for(let n=0;n<queue.length;n++){
+  const i=queue[n],x=i%wide
+  for(const j of [x?i-1:-1,x<wide-1?i+1:-1,i-wide,i+wide])if(free[j]&&!seen[j]){seen[j]=1;queue.push(j)}
+ }
+ return queue.length*STEP*STEP/1e6
+}
 function editor({read,send,map,floor,refresh}){
  async function active(){
   const {mid}=floor()
@@ -89,6 +113,13 @@ function editor({read,send,map,floor,refresh}){
     // The page says so before the owner draws. A position that is missing only now is new.
     if(near&&!near.length&&q.dock!==false)say('The position of the dock could not be read. Read the zones again. Nothing was sent.')
     if(before.some(z=>close(z.points,points)))return {list:before,result:'same'}
+    if(near?.length){
+     const rooms=floor().lines,kept=before.filter(z=>z!==old)
+     for(const p of near){
+      const left=reach(p,[...kept,{points}],rooms)
+      if(left!==null&&left<ROOM_LEFT&&left<reach(p,before,rooms)*.9)say('Together with the other zones or a wall, this would close in the dock or the Cube. Nothing was sent.')
+     }
+    }
     if(before.length>=marks.ZONES)say('The Cube has no room for another zone. Delete one first.')
    }
    if(!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
@@ -114,4 +145,4 @@ function editor({read,send,map,floor,refresh}){
   }
  }
 }
-module.exports={editor}
+module.exports={editor,reach}

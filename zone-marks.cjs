@@ -173,6 +173,6 @@ const zoneMarks=(()=>{
    return n?[count?count(n,term,term+'s'):n+' '+term+(n>1?'s':'')]:[]
   }).join(', ')
  }
- return {ZONES,rows,away,decode,read,stored,update,merge,list,failed,name,spot,blocked,words}
+ return {ZONES,rows,away,within,decode,read,stored,update,merge,list,failed,name,spot,blocked,words}
 })()
 if(typeof module!=='undefined')module.exports=zoneMarks

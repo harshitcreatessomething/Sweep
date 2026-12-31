@@ -209,13 +209,15 @@ Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_brows
 
 Each change reads the present value, refuses if it is not the one the page showed, sends one write and reads again. The page shows what the Cube reports. A lost answer is reported as unconfirmed and never sent again. A Stop, sign-out or newer command drops a change that was not sent yet. Station jobs and turning on automatic firmware updates need an idle Cube on its dock.
 
+Zones are added with one write and deleted with one. A move adds the new zone, reads the zones again and deletes the old one only when the new one is there. Sweep refuses a no-go zone within 50 cm of the reported dock or Cube, and one that would leave less than 2 m² of reachable floor around them. That check knows room outlines, not doors or furniture.
+
 **A schedule starts the Cube by itself.** It stays on the Cube after signing out, after turning this switch off and after a rollback. Delete schedules in Sweep or in the Yeedi app before you stop using either.
 
 The cleaning log needs no switch. It reads the last cleanings that Yeedi keeps, without rooms, IDs or picture addresses, when the owner opens **Cleaning history**.
 
 Every page carries a label of its own version. An open page that sees another label in a reading offers **Update now**. It never reloads by itself, so Stop stays on the screen.
 
-Run `node --test cube-settings-test.cjs tests/cube-schedule.cjs tests/cube-schedule-flow.cjs` and `python tests/cube_browser.py`.
+Run `node --test cube-settings-test.cjs zone-edit-test.cjs tests/cube-schedule.cjs tests/cube-schedule-flow.cjs`, `python tests/cube_browser.py`, `python tests/schedule_page_browser.py` and `python tests/zone_edit_browser.py`.
 
 ### Public introduction, demo, help and privacy
 
