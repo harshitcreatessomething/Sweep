@@ -83,6 +83,11 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  assert.equal((await A(read)).floor.edits['1'].names[0],'Dining')
  assert.deepEqual(cloud.writes(),[])
 })
+test('a Windows checkout with CRLF line endings builds the same page',()=>{
+ const {page}=require('./web-page.cjs'),expected=page(),read=fs.readFileSync
+ fs.readFileSync=(...args)=>{const v=read(...args);return typeof v==='string'?v.replace(/\r?\n/g,'\r\n'):v}
+ try{assert.equal(page(),expected)}finally{fs.readFileSync=read}
+})
 test('hosted UI includes sign-in and editor without desktop pairing',()=>{
  const html=require('./web-page.cjs').page()
  assert.match(html,/Sign in to Yeedi/)
