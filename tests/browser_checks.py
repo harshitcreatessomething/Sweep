@@ -255,6 +255,9 @@ def check_preview(t):
     def stub(r):
         if r.request.url == 'https://test.invalid/':
             return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        # WebKit sends the page's own worker script through this handler too.
+        if r.request.url.startswith('blob:https://test.invalid/'):
+            return r.continue_()
         if r.request.url != 'https://test.invalid/floor':
             return r.abort()
         op = r.request.post_data_json['op']
