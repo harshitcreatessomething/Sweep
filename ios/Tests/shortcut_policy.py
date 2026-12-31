@@ -23,7 +23,7 @@ class ShortcutPolicy(unittest.TestCase):
         source = (app / "Sweep.swift").read_text().split("private extension Color")[0]
         self.assertEqual(source.count("callAsyncJavaScript("), 1)
         self.assertRegex(source, r'callAsyncJavaScript\(\s*"return await window\.sweepShortcut\(action,room\)",'
-                                 r'\s*arguments: request\.arguments, in: nil, in: \.page\)')
+                                 r'\s*arguments: request\.arguments, in: nil, contentWorld: \.page\)')
         self.assertNotIn("evaluateJavaScript", source)
 
 

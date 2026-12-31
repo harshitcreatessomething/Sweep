@@ -18,6 +18,7 @@ struct FloorFrame: Decodable {
     // Older hosts omit this field. Unknown values must not discard the whole frame.
     let mapState: String?
     let state: String
+    let activity: String?
     let battery: Int?
     let location: Fix?
     let walls: [[[Double]]]
@@ -25,7 +26,7 @@ struct FloorFrame: Decodable {
     let statusAgeMs: Double?
     private var disconnected = false
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, battery, location, walls, rooms, statusAgeMs }
+    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, activity, battery, location, walls, rooms, statusAgeMs }
     func age(_ now: Date) -> Int {
         guard !disconnected, let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
@@ -132,6 +133,7 @@ struct CleaningHistory: Decodable {
         let seconds, area: Double?
         let rooms: [String]
         let partial, observed: Bool
+        let spot: Bool?
         var date: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
         var minutes: Double? { seconds.map { $0 / 60 } }
 

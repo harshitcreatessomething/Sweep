@@ -76,10 +76,23 @@ Run `python3 ios/Tests/store_resources.py` for the source checks and `bash ios/c
 After signing in and selecting a Cube, unlock the iPhone and try these phrases. Shortcuts open Sweep and use the same WebKit session. No credentials, tickets or room index are saved by the intents.
 
 - **What is my Cube doing in Sweep?** reads the status and battery. The page sample must be under 15 seconds old and the underlying Cube reading under 75 seconds old.
-- **Which rooms are due in Sweep?** reads the Today list. If the host omits it, or an ID no longer matches this floor, Siri reports that the list is unavailable. A missing list and an empty list are different.
+- **Which rooms are due in Sweep?** reads the Today list. It uses the page’s own rule, so a spot never counts for a room. If the history is missing, or an ID no longer matches this floor, Siri reports that the list is unavailable. A missing list and an empty list are different.
 - **Plan the kitchen in Sweep** or **Plan a room in Sweep** opens a comparison using the named room as both endpoints. This does not infer the dock location. A duplicate or split name needs a manual choice. Only the regular room review, an explicit supervision check and a separate press can start a run.
 - **Stop my Cube in Sweep** requests Stop once using the same control as the page, including Stop all while steering. Acknowledgement alone cannot confirm motion ended. If a stop is unconfirmed, check the Cube and use its physical button.
 
 A request cannot wait through sign-in or a changed session. On a cold launch, the shortcut allows up to four seconds for the existing session to open. It never repeats a command. A locked, signed-out or unreachable phone cannot be relied upon for stopping.
 
 For offline verification run `bash ios/check.sh` on a Mac and `python tests/shortcut_browser.py` from the repository root with Playwright Chromium. The tests use a fake portal and intercepted requests. Verify spoken discovery and authentication on a signed device separately.
+
+## Home Screen, Lock Screen and Dynamic Island
+
+For widgets, open **Sweep.xcodeproj** and choose the **Sweep** scheme. The existing Swift playground remains available for the app alone. The Xcode project embeds **SweepWidgets.appex**. Both targets must use the same provisioned App Group. The preview group is `group.me.harshitpatel.sweep.preview`. No signing team or credentials are stored in this project.
+
+1. In Sweep, sign in and open the map’s layers menu. Turn on **Widgets and Live Activity** only if the Cube’s status, battery level and last recorded run may appear on this phone’s Lock Screen.
+2. Add **Cube report** from the system widget gallery. Small and medium Home Screen widgets and rectangular, inline and circular Lock Screen widgets are available. The wider views include the last run when Sweep has one. Timestamps refer to the Cube reading or the first observed point in that run. A partial run may have gaps.
+3. An observed cleaning can start a Live Activity while the app is active. The Lock Screen and Dynamic Island follow the same incoming frames. There is no background robot service, push token or additional polling. A return to the dock, idle state or washing ends the activity. If iOS disallows Live Activities, the widgets still work.
+4. A reading ages out after 15 seconds without frames or 75 seconds since the Cube reading, whichever happens first. A disconnect marks it old immediately. iOS controls widget refresh timing, so check the printed time and reopen Sweep to see the newest report. A missing reading never means the Cube stopped.
+
+One protected, backup-excluded file in the App Group carries a fixed state label, optional battery, reading and expiry times, and the optional last-run date, minutes and partial flag. No room IDs, map, names, positions, access tokens or commands enter that file. A spot cleaning is never shown as the last run. Turning the setting off, signing out or deleting your Sweep data removes it, and the last two also turn the setting off. A lost session or a sleeping server removes the file and keeps the setting. Each of these also requests removal of the Live Activity and a widget refresh. iOS may retain a rendered view until it refreshes.
+
+Run `bash ios/widget-check.sh --check-source` for portable project checks. On a Mac with Xcode, `bash ios/check.sh` exercises fabricated frames and `bash ios/widget-check.sh` builds an unsigned simulator app with the embedded extension. Neither command opens the hosted site. Signed App Group access, widget refresh timing and Lock Screen privacy settings need a separate physical-device check.

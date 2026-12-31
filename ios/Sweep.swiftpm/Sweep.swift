@@ -35,7 +35,7 @@ struct Portal: UIViewRepresentable {
                   let scene = web.window?.windowScene, scene.activationState != .background else { return nil }
             if request.showControls { owner.showing = true }
             return try await web.callAsyncJavaScript("return await window.sweepShortcut(action,room)",
-                                                    arguments: request.arguments, in: nil, in: .page) as? String
+                                                    arguments: request.arguments, in: nil, contentWorld: .page) as? String
         }
 
         func observePath() {
@@ -48,6 +48,9 @@ struct Portal: UIViewRepresentable {
                         self.owner.connection = .interrupted
                     }
                     self.owner.offline = lost
+                    #if SWEEP_WIDGETS
+                    if lost { LiveUpdates.shared.disconnected() }
+                    #endif
                 }
             }
             monitor.start(queue: DispatchQueue(label: "Sweep.Path"))
@@ -84,6 +87,9 @@ struct Portal: UIViewRepresentable {
             pageReady = false
             if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
             owner.connection = .failed
+            #if SWEEP_WIDGETS
+            LiveUpdates.shared.disconnected()
+            #endif
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             fail(error)
@@ -118,13 +124,27 @@ struct Portal: UIViewRepresentable {
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
             if message.body is NSNull {
                 invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.clear()
+                #endif
                 owner.frame = nil
                 owner.showing = true
                 owner.connection = .ready
                 return
             }
+            // Follows the empty frame after an actual sign-out or deletion.
+            if message.body as? String == "signedOut" {
+                invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.signedOut()
+                #endif
+                return
+            }
             if message.body as? String == "reconnecting" {
                 invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.disconnected()
+                #endif
                 owner.connection = .interrupted
                 return
             }
@@ -140,6 +160,9 @@ struct Portal: UIViewRepresentable {
                 authenticated = true
                 if pageReady { ShortcutRouter.shared.ready(self) }
             }
+            #if SWEEP_WIDGETS
+            if !owner.offline { LiveUpdates.shared.receive(next) }
+            #endif
         }
     }
     func makeCoordinator() -> Bridge { Bridge(self) }
@@ -496,6 +519,9 @@ struct Dashboard: View {
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @State private var showingHistory = false
+    #if SWEEP_WIDGETS
+    @AppStorage("sweep.widgets") private var widgets = false
+    #endif
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
@@ -528,6 +554,10 @@ struct Dashboard: View {
             Spacer(minLength: 0)
             Menu {
                 Button("Cleaning history", systemImage: "calendar") { showingHistory = true }
+                #if SWEEP_WIDGETS
+                Toggle("Widgets and Live Activity", isOn: $widgets)
+                    .accessibilityHint("Shares status, battery and the last run with this phone’s Lock Screen.")
+                #endif
                 Toggle("Room colours",isOn:$showRooms)
                 Toggle("Recent positions · 5 min", isOn: $showTrail)
                 Picker("Appearance",selection:$finish) {
@@ -592,6 +622,12 @@ struct Dashboard: View {
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink).tint(palette.accent)
         .sheet(isPresented: $showingHistory) { CleaningHistoryView(runs: frame.history?.runs) }
+        #if SWEEP_WIDGETS
+        .onChange(of: widgets) { _, enabled in
+            if enabled { LiveUpdates.shared.receive(frame) }
+            else { LiveUpdates.shared.clear() }
+        }
+        #endif
     }
 
     private func statusPanel(age: Int, place: String, stale: Bool) -> some View {

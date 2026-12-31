@@ -127,7 +127,7 @@ struct CleaningHistoryView: View {
             } else {
                 Text("Area unknown")
             }
-            Text(run.rooms.isEmpty ? "Rooms unknown" :
+            Text(run.rooms.isEmpty ? (run.spot == true ? "One spot" : "Rooms unknown") :
                 "Robot rooms " + run.rooms.map { "#" + $0 }.joined(separator: ", "))
                 .foregroundStyle(.secondary)
         }
