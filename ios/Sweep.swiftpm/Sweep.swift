@@ -40,7 +40,7 @@ struct Portal: UIViewRepresentable {
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
                   next.isValid else { return }
-            if owner.frame == nil { owner.showing = false }
+            if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
             owner.frame = next
         }
     }
@@ -347,6 +347,24 @@ struct Dashboard: View {
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
+    private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
+        let message = VStack(spacing: 10) {
+            Image(systemName: notice.symbol).font(.title)
+                .foregroundStyle(finish.accent).frame(width: 58, height: 58)
+                .background(finish.accent.opacity(0.09), in: Circle())
+                .accessibilityHidden(true)
+            Text(notice.title).font(.title3.bold())
+            Text(notice.detail).foregroundStyle(finish.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .multilineTextAlignment(.center).frame(maxWidth: 320).padding(.horizontal, 18)
+        .fixedSize(horizontal: false, vertical: true)
+        return ViewThatFits(in: .vertical) {
+            message
+            ScrollView { message }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var body: some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let age = frame.age(tick.date)
@@ -360,8 +378,10 @@ struct Dashboard: View {
                         HStack {
                             VStack(alignment:.leading,spacing:4) {
                                 Text("My home").font(.largeTitle.bold()).tracking(-1)
-                                Text(frame.mapSummary).font(.subheadline).monospacedDigit()
-                                    .foregroundStyle(finish.muted)
+                                if frame.mapNotice == nil {
+                                    Text(frame.mapSummary).font(.subheadline).monospacedDigit()
+                                        .foregroundStyle(finish.muted)
+                                }
                             }
                             Spacer()
                             Menu {
@@ -377,8 +397,12 @@ struct Dashboard: View {
                                     .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
                             }.accessibilityLabel("Map layers and appearance")
                         }.padding(.horizontal,22)
-                        Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
-                            .id(frame.floorVersion)
+                        if let notice = frame.mapNotice {
+                            noticeView(notice)
+                        } else {
+                            Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
+                                .id(frame.floorVersion)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
@@ -421,7 +445,8 @@ struct Dashboard: View {
                 }
             }.accessibilityElement(children: .combine)
             Button { showing = true } label: {
-                Label("Open controls",systemImage:"slider.horizontal.3")
+                Label(frame.mapNotice?.action ?? "Open controls",
+                      systemImage: frame.mapNotice == nil ? "slider.horizontal.3" : "arrow.right")
                     .font(.headline).frame(maxWidth:.infinity,minHeight:54)
                     .foregroundStyle(.white).background(finish.action,in:Capsule())
             }

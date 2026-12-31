@@ -4,6 +4,8 @@ Open Sweep.swiftpm in Xcode on a Mac with the iOS 17 SDK or newer. Select a deve
 
 The companion requires the hosted Sweep revision in this branch on sweep.harshitpatel.me. With older servers the existing website remains visible. Sign in only on the hosted page. The native map opens once the page sends a display frame. Open controls returns to that same page. The native layer does not send robot actions.
 
+If you leave a room edit unfinished, tap **Return to editor** to reopen the same page. Save or cancel there. The native map refreshes on the next reading. When the Cube has yet to confirm a saved map or only estimated coverage is available, use **View saved map** or **View coverage**. These buttons reveal the existing web view without saving edits or sending commands. No draft names or coverage grid are copied to the native map.
+
 ## Where the drawing comes from
 
 - Wall strokes are the Cube's reported polylines. A break ends the stroke. Sweep does not join endpoints or turn the edges of coloured rooms into walls.

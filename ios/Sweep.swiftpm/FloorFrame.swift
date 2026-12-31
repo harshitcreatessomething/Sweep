@@ -14,13 +14,15 @@ struct FloorFrame: Decodable {
     }
     let trail: [Fix]?
     let floorVersion: Int?
+    // Older hosts omit this field. Unknown values must not discard the whole frame.
+    let mapState: String?
     let state: String
     let battery: Int?
     let location: Fix?
     let walls: [[[Double]]]
     let rooms: [Room]
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, floorVersion, state, battery, location, walls, rooms }
+    enum CodingKeys: String, CodingKey { case trail, floorVersion, mapState, state, battery, location, walls, rooms }
     func age(_ now: Date) -> Int {
         guard let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
@@ -31,6 +33,34 @@ struct FloorFrame: Decodable {
         let label = count == 1 ? "1 room" : "\(count) rooms"
         let wallsLabel = walls.isEmpty ? "No wall data" : "Reported walls"
         return count == 0 ? wallsLabel : label + " · " + wallsLabel
+    }
+
+    struct MapNotice {
+        let title, detail, action, symbol: String
+    }
+
+    // Offer only a return to the same WebKit session. No draft, coverage
+    // coordinates or previous map are needed to explain an empty frame.
+    var mapNotice: MapNotice? {
+        guard rooms.isEmpty && walls.isEmpty else { return nil }
+        switch mapState ?? "" {
+        case "editing":
+            return MapNotice(title: "Room edit in progress",
+                detail: "Save or cancel your edit to see the live map again.",
+                action: "Return to editor", symbol: "square.and.pencil")
+        case "saved":
+            return MapNotice(title: "Saved map available",
+                detail: "Live positions will appear once your Cube confirms this floor.",
+                action: "View saved map", symbol: "map")
+        case "coverage":
+            return MapNotice(title: "Coverage available",
+                detail: "See where your Cube travelled while you wait for room outlines.",
+                action: "View coverage", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+        default:
+            return MapNotice(title: "Waiting for a map",
+                detail: "Room outlines and walls will appear when your Cube reports them.",
+                action: "Open controls", symbol: "square.dashed")
+        }
     }
 
     var isValid: Bool {

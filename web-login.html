@@ -1236,6 +1236,9 @@ function publishFrame(result,sent=Date.now()){
  const valid=floor&&!floor.previous&&!selected&&!cover.waiting
  const floorVersion=valid&&Number.isSafeInteger(cover.floorVersion)&&cover.floorVersion>0?cover.floorVersion:null
  bridge.postMessage({
+  mapState:selected?'editing':floor?.previous?'saved':cover.waiting?'waiting':
+   (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
+   (cover.survey||cover.learning)?'coverage':'waiting',
   floorVersion,trail:floorVersion?trail:[],
   state:result.state?statusLine(result.state,true):'Status unavailable',
   battery:result.state?.battery??null,

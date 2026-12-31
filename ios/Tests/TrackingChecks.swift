@@ -13,6 +13,26 @@ struct TrackingChecks {
             try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
         }
         let old = try read(sample)
+        precondition(old.mapNotice == nil)
+        let empty = #"{"state":"Idle","walls":[],"rooms":[]}"#
+        let legacy = try read(empty)
+        precondition(legacy.mapNotice?.title == "Waiting for a map")
+        for (state, action) in [
+            ("editing", "Return to editor"), ("saved", "View saved map"),
+            ("coverage", "View coverage"), ("waiting", "Open controls"),
+            ("future", "Open controls")
+        ] {
+            let notice = try read("""
+            {"mapState":"\(state)","state":"Idle","walls":[],"rooms":[]}
+            """)
+            precondition(notice.isValid && notice.mapNotice?.action == action)
+            precondition(notice.recentRooms(at: notice.received).isEmpty)
+            precondition(notice.mapNotice?.detail.isEmpty == false)
+        }
+        let restored = try read(#"{"mapState":"ready","# + String(sample.dropFirst()))
+        precondition(restored.mapNotice == nil && restored.rooms == old.rooms)
+        let wallsOnly = try read(#"{"state":"Idle","walls":[[[0,0],[0,2]]],"rooms":[]}"#)
+        precondition(wallsOnly.mapNotice == nil)
         precondition(old.mapSummary == "1 room · No wall data")
         precondition(old.isValid && old.trail == nil && old.rooms.first?.area == nil)
         precondition(old.room(at: old.received)?.name == "Study")
