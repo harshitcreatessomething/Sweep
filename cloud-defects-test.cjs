@@ -283,3 +283,17 @@ test('an unreadable row under our own version is checked once a minute, not on e
  for(let i=0;i<5;i++)assert.equal((await b.read(proc)).cloud,'conflict')
  assert.equal(net.log.length,before+1)
 })
+
+test('two large recordings merge up to the limit and never block names or saving',async t=>{
+ const {net,proc,start}=await home(t);await proc.stop()
+ const grid=(x,last)=>({cell:100,drive:1,last,cells:Object.fromEntries(Array.from({length:30000},(_,i)=>[(x+i%200)+','+Math.floor(i/200),[1,1]]))})
+ const floor=row(net).floor
+ net.db.prepare('UPDATE sweep_floors SET value=?').run(backup('1',floor,grid(0,1000)))
+ const next=await start(),b=browser(custom,backup('1',floor,grid(500,2000)))
+ await b.open(next);next.draw(rooms)
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.equal((await b.name(next,'1',['Study'])).cloud,'saved')
+ const saved=row(net)
+ assert.equal(Object.keys(saved.grid.cells).length,40000)
+ assert.ok(saved.grid.cells['500,0']&&saved.grid.cells['699,149']) // All of the newest recording.
+})
