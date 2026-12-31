@@ -217,7 +217,7 @@ function scene(id,area,cube,{act,sent=[],status=200,says,after,also,means,next,s
 // ---- Start, Stop, Pause, Resume, Dock
 const START='Start (Clean all)',STOP='Stop',MOVE='Pause, Resume, Dock',ROOM='One room'
 const again='No confirmation. Check the Cube before trying again. Use its power button if needed.'
-const stays='The Cube still reports cleaning. Press Stop again or use the button on the Cube.'
+const stays='The Cube has not stopped yet. Press Stop again or use the button on the Cube.'
 const waited='No matching status in 25 seconds. Check the Cube before trying again.'
 const start=w=>w.press('Start'),stop=w=>{w.cleaning();return w.press('Stop')}
 const ignores=()=>{cloud.data.clean_V2=cloud.data.charge=()=>({})}
