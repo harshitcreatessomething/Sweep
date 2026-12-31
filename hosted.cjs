@@ -448,7 +448,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   res.setHeader('Referrer-Policy','no-referrer')
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; worker-src blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-  const send=(code,obj={})=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(obj))
+  let noted
+  const send=(code,obj={})=>{noted?.(code,obj);return res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(obj))}
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
   if(publicPageRequest(req.method,req.url)){
@@ -617,6 +618,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     }catch{return send(503,{error:'Settings unavailable. Check your Cube.'})}
     finally{r.readingSettings=false}
    }
+   if(s.robot?.visit&&['control','cubeSet','cubeDo','cubeRenew','cubeSchedule','cubeZone'].includes(q.op)){
+    const {visit}=s.robot
+    noted=(code,obj)=>visit.page(q,code,obj)
+   }
    if(q.op==='control'){
     const r=s.robot
     if(!remote||!r||s.verify||!r.users.has(s))return send(403)
@@ -747,7 +752,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     offer(s,q.backup)
     return send(200,{accepted:!!s.pending})
    }
+   if(r.visit?.until<=now()){r.visit=null;r.client.note(null)}
+   if(q.op==='visit'){
+    if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    if(!['start','read','end'].includes(q.do)||Object.keys(q).some(k=>!['op','binding','do'].includes(k)))return send(400)
+    if(!limit(hash('visit',r.id),60))return send(429)
+    if(q.do!=='read')r.visit=q.do==='start'?require('./visit.cjs').visit(now):null
+    r.client.note(r.visit?.wire??null)
+    return send(200,r.visit?{on:true,full:r.visit.full(),text:'Sweep '+build+'\n'+r.visit.text()}:{on:false})
+   }
    if(q.op==='read'){
+    // A renewed connection has to keep a running test record.
+    if(r.visit)r.client.note(r.visit.wire)
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     await askErased(s)
     const ready=settle(s)

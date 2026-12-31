@@ -360,7 +360,8 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubePart h3{margin:20px 0 8px}
 #cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 #cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
-#cubeRead,#cubeLog button{min-height:44px;margin-top:10px}
+#cubeRead,#cubeLog button,#testRecord button{min-height:44px;margin-top:10px}
+#testRecord textarea{width:100%;margin-top:10px;font:12px/1.4 ui-monospace,monospace}
 #cubeLog h3{margin:22px 0 4px}
 #cubeLog p{font-size:14px;margin:4px 0;color:var(--info)}
 #cubeLog p:empty{display:none}
@@ -2270,7 +2271,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- newVersion.hidden=true;cubePanel.reset();cubeLog.reset();zoneEditor.reset();schedulePanel.reset()
+ newVersion.hidden=true;cubePanel.reset();cubeLog.reset();testRecord.reset();zoneEditor.reset();schedulePanel.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -2359,7 +2360,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);/*END_LIVE*/cubePanel.read(result);zoneEditor.read(result)
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);/*END_LIVE*/cubePanel.read(result);zoneEditor.read(result);testRecord.role()
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')

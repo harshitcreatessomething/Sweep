@@ -43,7 +43,7 @@ function build({notices=false}={}){
  source(path.join(__dirname,'web-shortcuts.js'))+'\n'+source(path.join(__dirname,'start-result.js'))+'\n'+source(path.join(__dirname,'connection-doctor.js'))+'\n'+
  script.replace('/*INSIGHTS*/',()=>insightRules()+source(path.join(__dirname,'web-insights.js')))
  .replace('/*ZONE_DRAWING*/',()=>source(path.join(__dirname,'web-zone.js')))
- .replace('/*CUBE_PANEL*/',()=>source(path.join(__dirname,'web-cube.js'))+source(path.join(__dirname,'web-log.js')))
+ .replace('/*CUBE_PANEL*/',()=>source(path.join(__dirname,'web-cube.js'))+source(path.join(__dirname,'web-log.js'))+source(path.join(__dirname,'web-visit.js')))
  .replace('/*ZONE_EDIT*/',()=>source(path.join(__dirname,'web-zone-edit.js')))
  .replace('/*SCHEDULE_PANEL*/',()=>source(path.join(__dirname,'web-schedule.js')))
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+

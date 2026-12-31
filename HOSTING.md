@@ -205,6 +205,8 @@ Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_brows
 
 ### Settings, schedules and the cleaning log on the Cube
 
+**Checks, Record a test** keeps a private record for a supervised test: the time of each command, whether the Cube answered, and the form of the answer (`visit.cjs`). It starts only when the owner presses the button. It stays in memory for two hours at most and goes away with a restart. Names, positions, map data, IDs and the sign-in are left out, so the copied text can be shared with whoever repairs a wrong format. The filter keeps small values only for a fixed list of fields such as `enable`, `state` and `code`.
+
 `SWEEP_CUBE_SETTINGS=1` gives the hosted owner the **Cube settings**, schedules that the Cube keeps, station jobs and part counters. It needs the remote switch too. It is off by default, and guests never get it. The write formats come from the pinned `ecovacs-deebot` library and, for schedules, from an open project for another model. None has been tried on a real Cube. See `docs/FIRST-RUN-TOGETHER.md` for the order of a supervised test.
 
 Each change reads the present value, refuses if it is not the one the page showed, sends one write and reads again. The page shows what the Cube reports. A lost answer is reported as unconfirmed and never sent again. A Stop, sign-out or newer command drops a change that was not sent yet. Station jobs and turning on automatic firmware updates need an idle Cube on its dock.
