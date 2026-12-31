@@ -1,4 +1,5 @@
 'use strict'
+const {createHash}=require('node:crypto')
 const {footprint,learn}=require('./map-engine.cjs')
 const {recorder}=require('./recorder.cjs')
 const {rooms,optimize}=require('./planner.cjs')
@@ -194,6 +195,9 @@ function coverage(read,store,clock={}){
    return !closed&&version===graph&&catalog.length>0&&map.mid===mid&&
     JSON.stringify(catalog)===JSON.stringify(map.rooms)
   },
+  // One floor with exactly these rooms, names, doorways and positions. A schedule keeps
+  // this instead of the rooms themselves.
+  signature:()=>closed||!mid||mid==='0'||!catalog.length?null:createHash('sha256').update(JSON.stringify([mid,catalog])).digest('hex'),
   route(q){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()
    return optimize(catalog,q.ids,q.base,q.focus,q.last,q.avoid,q.first)

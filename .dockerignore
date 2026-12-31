@@ -40,3 +40,6 @@
 !insights.cjs
 !web-insights.js
 !start-result.js
+!schedule.cjs
+!schedule-runner.cjs
+!web-schedule.html

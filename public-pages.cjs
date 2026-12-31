@@ -35,7 +35,7 @@ details p{margin-top:0;padding-bottom:1.25rem}
 #delete{background:var(--paper);border:1px solid var(--line);padding:1.25rem;border-radius:1rem;margin-bottom:1.3rem;scroll-margin-top:1rem}
 footer{border-top:1px solid var(--line);font-size:.94rem;padding-block:1rem 2rem}
 `
-function documents({supportEmail,archive,render}){
+function documents({supportEmail,archive,render,schedules}){
  // Only the separately configured PUBLIC address may be printed. No query
  // parameters, whitespace, HTML or mail headers, and no fallback to testEmail.
  const email=typeof supportEmail==='string'&&supportEmail.length<=254&&
@@ -60,7 +60,11 @@ ${nav('/privacy','Privacy')}${nav('/support','Support')}</nav></header>
 <p>The Sweep server receives your email, account country, password and any verification code you enter to sign you in through Yeedi. It uses your account and robot identifiers to keep your maps separate. Sweep does not save your password in a map or remembered sign-in.</p>
 <p>A secure browser cookie identifies your session for up to 7 days. With <strong>Stay signed in</strong>, it can also hold an encrypted Yeedi session. Active use can renew it for up to 30 days from sign-in. Signing out ends this session. It leaves saved maps in place.</p></section>
 
-<section><h2>What the Cube shares</h2>
+${schedules?`<section><h2>Cleaning schedules</h2>
+<p>If you turn on a schedule, Sweep stores a copy of your Yeedi session in Cloudflare D1, so that the server can start the Cube without your browser. It is encrypted. The operator can decrypt it with the server key, and anyone with that key and the stored copy could read your home map and control your Cube. Sweep never stores your password for this.</p>
+<p>Each copy belongs to one schedule and expires after 30 days. It is removed when you turn the schedule off, sign out on any device or delete your Sweep data. Cloudflare’s own recovery copies can last 7 days on its free plan or 30 days on its paid plan. The next start time is stored in readable form, without a name or a place.</p></section>
+
+`:''}<section><h2>What the Cube shares</h2>
 <p>Sweep reads the robot’s status, battery, faults, cleaning settings and positions from Yeedi’s cloud. If you use controls, Sweep sends your requests through that cloud. Readings can continue while a session is active even if you close the page.</p>
 <p>Sweep keeps floor outlines, room names, your map edits, estimated coverage and up to 30 runs per floor. A run can include its date, duration, area and reported room numbers. The live five-minute trail stays in memory. The accumulated coverage map can outlast the trail.</p></section>
 

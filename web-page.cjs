@@ -12,7 +12,7 @@ function laneWorker(){
 function insightRules(){
  return 'const insights=(()=>{const module={exports:{}};\n'+source(path.join(__dirname,'insights.cjs'))+'\nreturn module.exports})()\n'
 }
-function page(){
+function page({schedules=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
@@ -32,6 +32,8 @@ function page(){
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
- source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+'</html>'
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+
+ // Without the server switch, the page does not even contain the words.
+ (schedules?source(path.join(__dirname,'web-schedule.html')):'')+'</html>'
 }
 module.exports={page}

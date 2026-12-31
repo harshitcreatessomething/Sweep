@@ -1496,6 +1496,7 @@ function updateRemote(result,sent){
  if(zoneReview)drawing.refresh()
  if(panel.hidden){resetSettings();disarm();if(activeView>=3)view(0);return}
  if(first)view(3)
+ window.sweepSchedule?.(result)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
  $('surveyTitle').textContent=cover.waiting?'Waiting for positions':cover.survey?'Sweep map':floor?'Map a new run':'Map your home'
@@ -1698,7 +1699,7 @@ function promptUser(){
  resetSettings()
  resetFiles()
  clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()
- fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
+ fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null);window.sweepSchedule?.(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
@@ -1851,5 +1852,5 @@ for(const form of [login,verification])form.onsubmit=async e=>{
  try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
 }
 out.onclick=$('back').onclick=async()=>{
- try{await api({op:'logout'});promptUser();location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+ try{const left=await api({op:'logout'});promptUser();if(left.schedules){history.replaceState(null,'','/#schedules-pending');location.reload()}else location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }

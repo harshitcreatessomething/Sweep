@@ -8,7 +8,7 @@ const {documents,publicPageRequest,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,schedules=false,wakeToken=null,scheduleTiming={}}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
@@ -23,8 +23,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
- const pages=documents({supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')})
- const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
+ // Starts without anybody at the screen. Everything must be configured, or it stays off.
+ const scheduling=schedules===true&&remote&&!!archive&&/^[0-9a-f]{64}$/.test(wakeToken||'')
+ const pages=documents({supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com'),schedules:scheduling})
+ const html=testEmail?page({schedules:scheduling}).replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  // What this server itself keeps for an account: the list of its floor files, and the
  // time of a deletion. A server without a cloud archive has no other place for either.
@@ -248,6 +250,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
  const listFloor=(r,client,alias,mid)=>update(indexId(r.country,client.identity()),old=>
   old?.floors?.some(f=>f.alias===alias&&f.mid===mid)?null:{floors:[...(old?.floors||[]),{alias,mid}]})
+ // Also without the switch: a deletion must find schedules that an earlier setting left.
+ const scheduler=archive&&testEmail?require('./schedule-runner.cjs').scheduler({enabled:scheduling,roomRuns,wakeToken,archive,key,origin,owner:testEmail,
+  hash,boxes,now,start,active,forget:s=>forget(s),sync:syncCloud,control,sampleStatus,erasedAt,...scheduleTiming}):null
  // Another server deleted this account's data. End its sessions here as well.
  function retire(r){
   r.erasing=true
@@ -263,7 +268,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const onItsWay=r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)
   const release=error=>{for(const r of robots)r.erasing=false;return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(onItsWay))return {error:busy}
+  if(robots.some(onItsWay)||scheduler?.busy())return {error:busy}
   // From here on no other tab can start, save or read. Stop still works.
   for(const r of robots)r.erasing=true
   // The last reading can be a minute old, and the button on the Cube starts it too.
@@ -287,11 +292,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(archive){
     await archive.erase([])
     await update(marker,()=>({at}))
+    const planned=await scheduler?.erase(country,uid)||[]
     const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
     // Without a readable list, nobody can say that everything is gone.
     if(row&&!list)throw Error('Unreadable index')
     for(const {alias,mid} of list?.floors||[])add(alias,mid)
-    await archive.erase([index,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
+    await archive.erase([index,...planned,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
    }
    ledger(country,uid).write('erased',{at})
   }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
@@ -332,6 +338,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   for(const [k,v] of signedOut)if(v<=now())signedOut.delete(k)
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
   void resend()
+  void scheduler?.tick()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
    if(r.busy||r.pending)continue
@@ -363,6 +370,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   }
   if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html)
   if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true})
+  if(req.method==='POST'&&req.url==='/wake'){
+   if(!scheduling)return send(404)
+   if(!scheduler.wakes(req.headers.authorization))return send(403)
+   void scheduler.tick()
+   return send(202)
+  }
   if(req.method!=='POST'||req.url!=='/floor'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return send(403)
   let s,locked=false
   try{
@@ -398,6 +411,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='logout'){
     if(s&&s.binding!==q.binding)return send(401)
     const t=ticket()
+    // Signing out also takes away what a schedule stored. Ask before the session is gone.
+    const known=s||t,cleared=scheduling&&known&&!known.guest&&!s?.verify?
+     scheduler.signedOut(s?s.country:t.saved.country.toLowerCase(),s?.client.identity(),s?s.client.session():t.saved):null
     // Also reject a racing session restore in this process. The browser
     // cookie is deleted even when Render just lost all in-memory sessions.
     if(t||s?.resumable){
@@ -411,7 +427,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(s)forget(s)
      await revoke(family,until)
     }else if(s)forget(s)
-    issue('',0);return send(200)
+    const kept=cleared&&!await cleared
+    issue('',0);return send(200,kept?{schedules:'pending'}:{})
    }
    if(q.op==='session'&&!s&&parts?.[2]){
     const t=ticket()
@@ -515,8 +532,20 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
+    // Before anything else, so that no schedule can start behind this stop.
+    if(['Stop','StopAll'].includes(q.action))scheduler?.stopped()
     const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan)
     return send(200,{...result,at:now()})
+   }
+   if(q.op==='schedule'){
+    if(!scheduling||s.guest||s.verify)return send(403)
+    // Nothing may hold back the switch that turns every schedule off.
+    if(q.do!=='off'){
+     if(!s.robot?.users.has(s)||s.robot.erasing)return send(403)
+     if(!limit(hash(q.do==='list'?'schedule-list':'schedule',s.robot.id),q.do==='list'?300:60))return send(429)
+    }
+    const {status,body}=await scheduler.handle(s,q)
+    return s.closed?send(401):send(status,body)
    }
    if(q.op!=='read'){
     if(s.lock)return send(409)
@@ -600,6 +629,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const info={cloud,location,trail,history:r.client.floor()?.history()??null,replays:r.client.coverage()?.replays(r.client.floor()?.active())??[],backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
     if(zones&&!s.guest)info.zoneEnabled=true
+    if(scheduling&&!s.guest)info.scheduleEnabled=true
     if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
@@ -679,11 +709,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>{
+ server.sync=()=>Promise.all([resend(),scheduler?.flush(),...[...active.values()].map(r=>{
   r.client.floor()?.finishHistory()
   return syncCloud(r,true,true)
  })])
- server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
+ // Call once at start. With the switch off, no stored sign-in may outlive it.
+ server.dropSchedules=()=>scheduling?undefined:scheduler?.purge()
+ server.on('close',()=>{stopping=true;scheduler?.close();clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
 module.exports={create}

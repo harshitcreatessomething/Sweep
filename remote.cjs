@@ -31,8 +31,10 @@ async function sampleStatus(r,now,current){
 }
 async function control(r,q,current,now,plan){
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
- const zoneRun=a==='ZoneRun',planned=a==='RoomRun'||zoneRun,starting=planned||a==='Start'||a==='Resume'
- if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>12||
+ // HomeRun is a scheduled clean of the whole home. It has a plan and keeps the rules of
+ // a room run. No browser can name it, because only the scheduler hands over its plan.
+ const zoneRun=a==='ZoneRun',homeRun=a==='HomeRun',planned=a==='RoomRun'||zoneRun||homeRun,starting=planned||a==='Start'||a==='Resume'
+ if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>(homeRun?80:12)||
   new Set(plan.ids).size!==plan.ids.length||!plan.ids.every(i=>typeof i==='string'&&/^\d{1,8}$/.test(i))))reject('Compare your route again.')
  if(zoneRun&&(plan.action!==a||plan.ids.length!==1||require('./zone.cjs').hostedBox(plan.box).some((v,i)=>v!==plan.box[i])))reject('Review the rectangle again.')
  if(!planned&&!allowed.includes(a))reject('Unknown control.')
@@ -77,7 +79,9 @@ async function control(r,q,current,now,plan){
    if(a==='Dock'&&(state.dock!=='not charging'||!['paused','clean','cleaning','working','idle'].includes(state.clean)))reject('Check the dock and robot status first.')
    if(planned){
     if(plan.until<=now()||state.dock!=='charging'||state.jobIds?.length||state.zone||state.pendingArea||state.battery<20||!Number.isFinite(state.battery))reject((zoneRun?'Spot':'Room')+' cleaning requires an idle docked Cube with at least 20% battery and no pending room or zone job.')
-    await client.checkActiveFloor(floor,zoneRun?plan:undefined)
+    // A scheduled start asks its stored plan for the last word, on every server.
+    const [,agreed]=await Promise.all([client.checkActiveFloor(floor,zoneRun?plan:undefined),plan.final?.()])
+    if(plan.final&&agreed!==true)reject('This scheduled start was withdrawn.')
     const checked=now()
     if(!valid()||plan.until<=checked||checked<start||checked-start>4000)reject('Plan or status expired. Compare again.')
    }
@@ -103,11 +107,12 @@ async function control(r,q,current,now,plan){
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(starting)r.startUntil=began+25000
+  if(planned)plan.sentAt=began
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
   const late=(starting||a==='Dock')&&r.halted>id
-  if(late)r.late={action:a,at:now()}
+  if(late)r.late={action:homeRun?'Start':a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
   if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0

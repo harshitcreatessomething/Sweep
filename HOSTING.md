@@ -177,3 +177,33 @@ A run with a **Replay** button in **Checks → Cleaning history** keeps its repo
 The dots are reported positions. Sweep joins only readings that follow each other closely and never draws across a gap. Longer silences show as "No readings for 2 minutes". **Not seen here** shades floor more than about 15 cm from the reported path. It can be furniture or a missed reading, and it does not measure dirt. **Plan these rooms again** opens **Route** with rooms that are at least 30% not seen. It sends no command.
 
 **Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.
+
+### Cleaning schedules
+
+Schedules are off by default. A schedule starts the Cube with nobody at the screen, so the owner of the service has to switch them on. While they are off, the page has only the calendar reminder, `/wake` answers 404, and every start of the server removes any sign-in that an earlier setting stored. They have been tested only with simulated robots.
+
+**How a start happens.** The free server sleeps, so the archive Worker carries the clock. Sweep stores the next time in `sweep_wake`. A cron trigger looks at it once a minute. From six minutes before that time it sends an empty, authenticated `POST /wake` to the server, which wakes up, reads the schedules and waits for the exact time. The call names no schedule and starts nothing that is not due. A server that missed its time is called twice an hour until it answers.
+
+- Each due time is claimed with one conditional write before anything else, and a second one just before the command. A second server, a double cron, a restart or a clock set back finds the claim and does nothing. A crash after the second write is reported as unclear. Sweep never sends a start again.
+- A start may be up to 10 minutes late. After that it is a miss. It is reported and not caught up.
+- The rules of a room run apply to rooms and to the whole home: idle, charging on the dock, at least 20% battery, no paused or unfinished job, and the same floor, rooms, names and doorways as when the schedule was saved. Anything unknown means that the run is skipped with a reason.
+- **Stop** cancels a start on its way and holds all schedules for 6 hours, on every server. The owner can lift the hold. The button on the Cube and the Yeedi app cannot tell Sweep about a stop.
+- Times follow the owner's time zone. A time that happens twice in autumn runs once, at the first one. A time that is left out in spring runs one hour later.
+- Two scheduled starts are at least 10 minutes apart. An account can keep ten schedules.
+- Sweep looks at the Cube for about 20 seconds after a start and then lets go. The history shows such a run as partial. The Cube finishes on its own.
+
+**What is stored, and what a leak means.** Without schedules, a remembered Yeedi session exists only in the browser's cookie. Each schedule that is on adds one encrypted copy to D1. The copy has its own key, derived from `SWEEP_KEY` for this purpose, fits only its schedule and expires after 30 days. It is removed when the schedule or the main switch is turned off, when the owner signs out on any device, and by **Delete my Sweep data**. It is never logged and never sent to a browser. It holds no password.
+
+The derived key protects against mistakes, not against a leak of `SWEEP_KEY`. Render holds both `SWEEP_KEY` and `SWEEP_ARCHIVE_TOKEN`. Somebody who gets both can read the stored session, act as the owner towards Yeedi, see the home map and move the Cube at any time. The 30 days are Sweep's own rule and do not stop them. Without schedules, the same leak would expose the saved maps, but no Yeedi session unless they also had a cookie. After a leak, turn all schedules off, change the Yeedi password, sign out all devices in Yeedi, and replace both values. Whether Yeedi ends old sessions after a password change has not been checked. Cloudflare's point-in-time recovery can bring back a removed copy for 7 days on the free plan and 30 days on the paid plan. The next start time is the only part of this that Cloudflare can read.
+
+**Switching them on**
+
+1. Test a supervised whole-home start and, for room schedules, a supervised room run first. Room schedules also need `SWEEP_ROOM_RUNS=1`.
+2. Apply `cloud/schema.sql` to the D1 database again. It adds `sweep_wake` and changes nothing else.
+3. Deploy the current `cloud/worker.mjs`. Set the variable `WAKE_URL` to the `https://….onrender.com` origin without a trailing slash and the secret `WAKE_TOKEN` to 64 new random lowercase hex characters. Do not reuse the archive token. Add the cron trigger `* * * * *`.
+4. In Render set `SWEEP_WAKE_TOKEN` to the same value and `SWEEP_SCHEDULES=1`. The owner controls (`SWEEP_REMOTE_ENABLED=1`) and the archive must be set too. If something is missing, schedules stay off and the log names the setting.
+5. Open **Clean → Schedule**. Choose a time when you are at home for the first run.
+
+To switch the feature off, remove `SWEEP_SCHEDULES` and redeploy once. The server then deletes the stored sign-ins and the wake-up time. The cron trigger can stay.
+
+Run `node schedule-test.cjs`, `node schedule-runner-test.cjs` and `python tests/schedule_browser.py`. They use a synthetic account, a simulated Cube and a local database.

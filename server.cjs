@@ -591,8 +591,9 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const {wire,interrupt}=require('./remote.cjs')
   // One missed battery reading must never hold back Stop, Pause or a brake.
   if(!hosted?.remote||!bot||!verified&&!interrupt(action))fail('Select your Cube first.')
-  if(action==='RoomRun'){
+  if(action==='RoomRun'||action==='HomeRun'){
    if(!plan||!coverage||coverage.snapshot().graph!==plan.graph)fail('Map changed.')
+   if(action==='HomeRun')return reply(await transport(bot,...actions.Start,AbortSignal.timeout(6500)))
    return reply(await transport(bot,'clean_V2',{act:'start',content:{type:'spotArea',value:plan.ids.join(',')}},AbortSignal.timeout(6500)))
   }
   if(action==='ZoneRun'){
