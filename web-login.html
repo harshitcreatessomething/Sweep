@@ -1142,6 +1142,7 @@ $('eraseNow').onclick=async()=>{
  $('eraseNow').disabled=$('eraseConfirm').disabled=true
  $('eraseNote').textContent='Deleting…'
  try{
+  leaving=true
   const result=await api({op:'erase',confirm:true})
   // A late answer must not write this browser's copy again.
   cacheKey=undefined
@@ -1152,6 +1153,7 @@ $('eraseNow').onclick=async()=>{
   }catch{kept=true}
   history.replaceState(null,'',kept?'/#deleted-except-browser':'/#deleted');location.reload()
  }catch(e){
+  leaving=false
   $('eraseNote').textContent=e.name==='Error'?e.message:'Connection lost. Sweep could not confirm the deletion. Try again.'
   $('eraseConfirm').checked=$('eraseConfirm').disabled=false
  }
@@ -1549,6 +1551,7 @@ function feedback(text,alert=false){
  for(const el of [$('feedback'),$('steerNote')]){el.textContent=text;el.dataset.alert=String(alert)}
 }
 function updateRemote(result,sent){
+ rememberShortcutSample(result,sent)
  const first=panel.hidden
  ticketUntil=sent+15000
  controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
@@ -1621,6 +1624,7 @@ async function operate(e){
    if(epoch===settingsEpoch)void readSettings(setting,action)
   }else feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
+  return true
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
@@ -1756,6 +1760,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ shortcutSample=null
  spot.hidden=true;clearZone()
  resetSettings()
  resetFiles()
@@ -1877,6 +1882,7 @@ async function boot(q={op:'session'}){
   }
   if(result.login){promptUser();if(result.expired)$('error').textContent='Yeedi could not resume this session. Sign in again to reopen your map.';return}
   login.hidden=true;$('back').hidden=false
+  if(!result.selected)publishFrame(null)
   if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
   verification.hidden=true
   if(result.selected){
@@ -1913,5 +1919,6 @@ for(const form of [login,verification])form.onsubmit=async e=>{
  try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
 }
 out.onclick=$('back').onclick=async()=>{
- try{await api({op:'logout'});promptUser();location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+ leaving=true
+ try{await api({op:'logout'});promptUser();location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }

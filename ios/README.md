@@ -2,7 +2,7 @@
 
 Open Sweep.swiftpm in Xcode on a Mac with the iOS 17 SDK or newer. Select a development team and your own bundle identifier for a device build. No signing files are included.
 
-The companion requires the hosted Sweep revision in this branch on sweep.harshitpatel.me. With older servers the existing website remains visible. Sign in only on the hosted page. The native map opens once the page sends a display frame. Open controls returns to that same page. The native layer does not send robot actions.
+The companion requires the hosted Sweep revision in this branch on sweep.harshitpatel.me. With older servers the existing website remains visible. Sign in only on the hosted page. The native map opens once the page sends a display frame. Open controls returns to that same page. Robot requests stay in the authenticated page. The Stop shortcut can invoke its existing Stop control.
 
 If you leave a room edit unfinished, tap **Return to editor** to reopen the same page. Save or cancel there. The native map refreshes on the next reading. When the Cube has yet to confirm a saved map or only estimated coverage is available, use **View saved map** or **View coverage**. These buttons reveal the existing web view without saving edits or sending commands. No draft names or coverage grid are copied to the native map.
 
@@ -70,3 +70,16 @@ The native map, welcome screen and connection notices follow system appearance a
 The app uses its own icon and a system launch screen. Privacy and support open as public pages outside the account web view. The Swift package includes a privacy manifest for the hosted companion and app-only preferences. Review the declarations whenever a data flow or SDK changes.
 
 Run `python3 ios/Tests/store_resources.py` for the source checks and `bash ios/check.sh` on a Mac to compile the catalog and simulator program. Also pass the path of a built Sweep.app to `python3 ios/Tests/store_resources.py` to check the merged launch settings, icon and bundled privacy file. Confirm the archive privacy report in Xcode before submitting. See [the listing draft and owner checklist](APP-STORE.md).
+
+## Siri and Shortcuts
+
+After signing in and selecting a Cube, unlock the iPhone and try these phrases. Shortcuts open Sweep and use the same WebKit session. No credentials, tickets or room index are saved by the intents.
+
+- **What is my Cube doing in Sweep?** reads the status and battery. The page sample must be under 15 seconds old and the underlying Cube reading under 75 seconds old.
+- **Which rooms are due in Sweep?** reads the Today list. If the host omits it, or an ID no longer matches this floor, Siri reports that the list is unavailable. A missing list and an empty list are different.
+- **Plan the kitchen in Sweep** or **Plan a room in Sweep** opens a comparison using the named room as both endpoints. This does not infer the dock location. A duplicate or split name needs a manual choice. Only the regular room review, an explicit supervision check and a separate press can start a run.
+- **Stop my Cube in Sweep** requests Stop once using the same control as the page, including Stop all while steering. Acknowledgement alone cannot confirm motion ended. If a stop is unconfirmed, check the Cube and use its physical button.
+
+A request cannot wait through sign-in or a changed session. On a cold launch, the shortcut allows up to four seconds for the existing session to open. It never repeats a command. A locked, signed-out or unreachable phone cannot be relied upon for stopping.
+
+For offline verification run `bash ios/check.sh` on a Mac and `python tests/shortcut_browser.py` from the repository root with Playwright Chromium. The tests use a fake portal and intercepted requests. Verify spoken discovery and authentication on a signed device separately.

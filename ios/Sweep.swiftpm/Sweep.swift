@@ -3,25 +3,47 @@ import WebKit
 import Network
 
 // Credentials and control requests stay in the single, origin-restricted web view.
+@MainActor
 struct Portal: UIViewRepresentable {
     @Binding var frame: FloorFrame?
     @Binding var showing: Bool
     @Binding var connection: PortalState
     @Binding var offline: Bool
     static let host = SweepLinks.host
+    static let home = URL(string: "https://" + host + "/")!
 
-    final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    @MainActor
+    final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, ShortcutPortal {
         let owner: Portal
         let monitor = NWPathMonitor()
         var active = true
+        weak var web: WKWebView?
+        private var pageReady = false
+        private var authenticated = false
 
         init(_ owner: Portal) { self.owner = owner }
+
+        func invalidateShortcuts() {
+            authenticated = false
+            ShortcutRouter.shared.invalidate(self)
+        }
+
+        func respond(to request: CubeRequest) async throws -> String? {
+            guard active, pageReady, authenticated, !owner.offline, owner.connection == .ready,
+                  let frame = owner.frame, (0..<15).contains(Date().timeIntervalSince(frame.received)),
+                  let web, web.url == Portal.home, !web.isLoading,
+                  let scene = web.window?.windowScene, scene.activationState != .background else { return nil }
+            if request.showControls { owner.showing = true }
+            return try await web.callAsyncJavaScript("return await window.sweepShortcut(action,room)",
+                                                    arguments: request.arguments, in: nil, in: .page) as? String
+        }
 
         func observePath() {
             monitor.pathUpdateHandler = { [weak self] path in
                 let lost = path.status != .satisfied
                 DispatchQueue.main.async {
                     guard let self, self.active else { return }
+                    if lost { self.invalidateShortcuts() }
                     if self.owner.offline && !lost && self.owner.frame != nil {
                         self.owner.connection = .interrupted
                     }
@@ -58,6 +80,8 @@ struct Portal: UIViewRepresentable {
         }
         private func fail(_ error: Error? = nil) {
             guard active else { return }
+            invalidateShortcuts()
+            pageReady = false
             if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
             owner.connection = .failed
         }
@@ -67,9 +91,20 @@ struct Portal: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             fail(error)
         }
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if pageReady || authenticated { invalidateShortcuts() }
+            pageReady = false
+        }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            // Ignore late frames from the document that is being replaced.
+            if authenticated { invalidateShortcuts() }
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard active, owner.connection != .interrupted else { return }
+            guard active else { return }
+            pageReady = true
+            guard owner.connection != .interrupted else { return }
             owner.connection = .ready
+            if authenticated { ShortcutRouter.shared.ready(self) }
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             guard active else { return }
@@ -79,15 +114,17 @@ struct Portal: UIViewRepresentable {
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let origin = message.frameInfo.securityOrigin
-            guard active, message.frameInfo.isMainFrame, origin.protocol == "https",
+            guard active, message.webView === web, message.frameInfo.isMainFrame, origin.protocol == "https",
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
             if message.body is NSNull {
+                invalidateShortcuts()
                 owner.frame = nil
                 owner.showing = true
                 owner.connection = .ready
                 return
             }
             if message.body as? String == "reconnecting" {
+                invalidateShortcuts()
                 owner.connection = .interrupted
                 return
             }
@@ -95,10 +132,14 @@ struct Portal: UIViewRepresentable {
                   let bytes = try? JSONSerialization.data(withJSONObject: message.body),
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
-                  next.isValid else { return }
+                  next.isValid else { invalidateShortcuts(); return }
             owner.connection = .ready
             if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
             owner.frame = next
+            if !owner.offline && web?.url == Portal.home {
+                authenticated = true
+                if pageReady { ShortcutRouter.shared.ready(self) }
+            }
         }
     }
     func makeCoordinator() -> Bridge { Bridge(self) }
@@ -107,13 +148,16 @@ struct Portal: UIViewRepresentable {
         config.userContentController.add(context.coordinator, name: "sweepFrame")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
+        context.coordinator.web = web
+        ShortcutRouter.shared.attach(context.coordinator)
         context.coordinator.observePath()
-        web.load(URLRequest(url: URL(string: "https://" + Self.host + "/")!))
+        web.load(URLRequest(url: Self.home))
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
     static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
         coordinator.active = false
+        coordinator.invalidateShortcuts()
         coordinator.monitor.cancel()
         web.navigationDelegate = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "sweepFrame")
