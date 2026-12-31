@@ -28,7 +28,7 @@
  // Insert durations and estimates as a unit. Languages can put a number
  // before or after its label, and change the order of the placeholders.
  const formats=Object.keys(table).filter(k=>k.includes('{0}')&&
-  /^(About |No time estimate|For |usually every |Map with |\{0\} (of |days ago|without |m² |min ))/.test(k))
+  /^(About |No time estimate|For |usually every |Map with |Last seen |\{0\}% from |\{0\} (of |days ago|without |m² |min |s$|selected$))/.test(k))
   .sort((a,b)=>b.length-a.length).map(key=>{
    const source=key.split(/\{\d+\}/).map(escape).join('([0-9]+(?:[.:][0-9]+)?)')
    return {key,source,read:new RegExp('^'+source+'$')}
@@ -91,13 +91,15 @@
  }
  function refresh(node,attr){
   const el=attr?node:node.parentElement
-  if(!el||!el.isConnected||el.closest('script,style,textarea,[translate="no"]'))return
+  if(!el||!el.isConnected||el.closest('script,style,[translate="no"]'))return
+  if(el.closest('textarea')&&attr!=='aria-label')return
   const value=attr?el.getAttribute(attr):node.data
   if(!value||!value.trim())return
   const keys=originals.get(node)||{}
   const last=keys[attr]
   const raw=last?.shown===value?last.raw:value
-  const shown=display(el,raw)
+  // A drawing's fixed description is translatable. Its room labels stay verbatim.
+  const shown=attr==='aria-label'&&el.matches('svg')?translate(raw):display(el,raw)
   keys[attr]={raw,shown}
   originals.set(node,keys)
   if(shown!==value){
@@ -110,6 +112,7 @@
   if(root.nodeType===3){refresh(root);return}
   if(root.nodeType!==1||root.matches('script,style'))return
   if(root.matches('svg:not(#weekChart)')){
+   if(root.hasAttribute('aria-label'))refresh(root,'aria-label')
    if(root.id==='plan')for(const zone of root.querySelectorAll('#zoneLayer [aria-label]'))refresh(zone,'aria-label')
    return
   }
@@ -130,6 +133,7 @@
   observer.disconnect()
   column=index-1;locale=code;rules=new Intl.PluralRules(code)
   document.documentElement.lang=code
+  if(typeof historyLanguage==='function')historyLanguage()
   picker.value=code
   short.setAttribute('data-code',['EN','FR','ES','DE','हि','ગુ'][index])
   render(document.documentElement)
