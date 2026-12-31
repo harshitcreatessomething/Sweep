@@ -889,8 +889,8 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
 <div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
 <details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
-drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake does not end a cleaning. Use Stop for that.</p>
-<p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
+drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake stops steering only. Stop all also ends cleaning.</p>
+<p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor. I allow one extra brake if a move is still unconfirmed when braking starts.</label>
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
@@ -934,7 +934,7 @@ function intended(e,button,action){
   if(!p.released)return false
  }else if(p){
   p.used=now
-  return p.ready&&p.action===action&&(action==='Pause'||!p.changed)
+  return p.ready&&p.action===action&&!p.changed
  }
  // Assistive technology clicks without a press. A finger or mouse always has one.
  return e.detail===0
@@ -963,6 +963,7 @@ function buttons(){
  $('controlNote').textContent=note
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=!running&&(performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
+ panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4?'Stop all':'Stop'
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
@@ -1043,7 +1044,8 @@ async function operate(e){
  const action=pressedAction(button)
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
- const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
+ const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
+  allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
  try{
   const response=await api(request)

@@ -21,6 +21,9 @@ async function control(r,q,current,now){
  if(!halt){
   if(r.pending||r.cool>now())reject('Wait for the last command to finish.')
   if(['Start','Resume'].includes(a)&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
+  // Older pages confirmed proximity only. Never start a move without the
+  // operator also authorizing its conditional second brake.
+  if(manual&&q.allowLateBrake!==true)reject('Confirm the extra brake for late moves. Reload Drive if needed.')
   if(manual&&q.nearby!==true)reject('Confirm you can see the robot.')
  }
  const id=r.epoch=(r.epoch||0)+1

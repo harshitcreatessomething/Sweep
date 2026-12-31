@@ -444,12 +444,21 @@ def check_press(t):
     # On the steering screen Stop and Brake are separate, named actions.
     settle('idle')
     t.locator('#tabs button', has_text='Drive').click()
-    for selector, label, action in (('#deck [data-cmd=Stop]', 'Stop', 'StopAll'), ('#pad [data-cmd=Brake]', 'Brake', 'Brake')):
+    for selector, label, action in (('#deck [data-cmd=Stop]', 'Stop all', 'StopAll'), ('#pad [data-cmd=Brake]', 'Brake', 'Brake')):
         actions.clear()
         assert t.inner_text(selector).strip() == label
         t.click(selector)
         t.wait_for_timeout(150)
         assert actions == [action], (selector, actions)
+    robot('idle')
+    t.evaluate('expect=null;buttons()')
+    assert 'allow one extra brake' in t.inner_text('#arm')
+    assert t.is_disabled('[data-cmd=Forward]')
+    t.check('#nearby')
+    with t.expect_request(lambda r: r.url.endswith('/floor') and r.post_data_json.get('action') == 'Forward') as req:
+        t.click('[data-cmd=Forward]')
+    assert req.value.post_data_json['allowLateBrake'] is True
+    t.wait_for_function('!busy')
     # A start that may have arrived after a stop is reported, never handled silently.
     note = 'A Start may have reached the Cube after the last stop or pause'
     robot('idle', late='Start')
