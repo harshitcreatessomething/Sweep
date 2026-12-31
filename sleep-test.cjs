@@ -212,3 +212,19 @@ test('unreadable browser storage cannot overwrite the saved map or another Cubeâ
  saveBackup({value:'merged-b',version:2})
  assert.equal(store.get('sweep.map.v1.b'),'merged-b')
 })
+test('a browser that cannot store the map does not download it again on every read',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('let tabBinding,cacheKey'),html.indexOf("const account=$('account')"))
+ for(const storage of [
+  {getItem(){throw Error('blocked')},setItem(){throw Error('blocked')}},
+  {getItem:()=>null,setItem(){throw Error('QuotaExceededError')}}
+ ]){
+  const {readBackup,saveBackup,since}=new Function('localStorage','$',source+';return {readBackup,saveBackup,since:()=>backupVersion}')(storage,()=>({}))
+  readBackup('a')
+  saveBackup({value:'map',version:'v1'})
+  assert.equal(since(),'v1')
+  saveBackup({held:true})
+  saveBackup({failed:true})
+  assert.equal(since(),'v1')
+ }
+})

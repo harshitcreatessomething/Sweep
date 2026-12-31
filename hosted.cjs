@@ -45,14 +45,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  }
  // Never read a cloud map until Yeedi has confirmed the active floor. One
  // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
- async function syncCloud(r,urgent=false){
+ async function syncCloud(r,urgent=false,last=false){
   if(!archive)return 'off'
   const client=r.client,mid=client.floor()?.active()
   if(!mid||mid==='0')return 'waiting'
   const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r
   if(r.syncing){
    if(!urgent)return 'pending'
-   await r.syncing
+   do await r.syncing
+   while(last&&r.syncing)
    if(!current()||r.syncing)return 'pending'
   }
   const task=async again=>{
@@ -60,24 +61,26 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    const id=hash('archive-v1',alias,mid)
    if(r.cloud?.id!==id)r.cloud={id,mid}
    const c=r.cloud
-   if(c.retry>now())return c.status
+   // The last chance before shutdown does not wait for the retry time.
+   if(!last&&c.retry>now())return c.status
    if(c.expected===undefined){
     const row=await archive.get(id)
     if(!current())return 'waiting'
     if(row!==null){
      const packet=r.archive()
      if(packet?.version&&packet.version===row.version){
-      if(packet.value!==row.value)return 'conflict'
+      if(packet.value!==row.value){c.retry=now()+60000;return c.status='conflict'}
       c.saved=c.expected=packet.version
-      return 'saved'
-     }
+     }else{
      const old=boxes.unpack(alias,row.value),empty=!packet
      if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
       c.retry=now()+60000
-      return c.status='conflict'
+      // A full or missing disk is not a difference between copies.
+      return c.status=packet?.failed?'unavailable':'conflict'
      }
      c.expected=row.version
      if(empty)c.saved=r.archive()?.version
+     }
     }else c.expected=null
    }
    const packet=r.archive()
@@ -123,11 +126,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
+ let stopping=false
  function forget(s){
   sessions.delete(s.token)
   if(s.robot){
-   s.robot.users.delete(s)
-   if(!s.robot.users.size){active.delete(s.robot.id);s.robot.client.disconnect()}
+   const r=s.robot
+   r.users.delete(s)
+   const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
+   // Changes may still wait for the cloud. Send them before this robot is released.
+   // Every session is already closed, and the archive timeout bounds the wait.
+   if(!r.users.size&&archive&&!stopping)void syncCloud(r,true,true).catch(()=>{}).then(end).catch(()=>{})
+   else end()
   }else s.client.disconnect()
   s.closed=true
  }
@@ -219,7 +228,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(archive){
      let row
      // Unknown is not permission. Keep the cookie so the browser can retry.
-     try{row=await archive.get(revocation(t.family||token))}catch{return send(503)}
+     try{row=await archive.get(revocation(t.family||token))}catch{const tries=attempts.get(hash('resume',token));if(tries)tries.n--;return send(503)}
      if(row){issue('',0);return send(200,{login:true,expired:true})}
     }
     s=start(t.saved.country.toLowerCase(),t.saved)
@@ -371,8 +380,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true))])
- server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true,true))])
+ server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
 module.exports={create}

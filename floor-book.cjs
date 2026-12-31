@@ -80,6 +80,8 @@ const trim=(rooms,data)=>{
  const named=r=>!!(data.edits[r.room]||data.parked?.[r.room])
  return rooms.length<=80?rooms:[...rooms].sort((a,b)=>named(b)-named(a)||b.at-a.at).slice(0,80)
 }
+// A copy stamped by a clock that ran ahead must not outrank live readings.
+const when=at=>at<=Date.now()+300000?at:0
 function book(store){
  let floor,data,rev=0,warning=false,run=false
  function load(mid){
@@ -107,18 +109,20 @@ function book(store){
    merged.editTimes??={}
    for(const old of saved.rooms){
     const id=old.room,live=indexed.get(id)
-    if(!live||old.closed&&(!live.closed||old.at>live.at)){
+    if(!live||old.closed&&(!live.closed||when(old.at)>when(live.at))){
      const mine=merged.edits[id]
      if(live&&mine&&!fits(mine,live.points,old)){
       const stamp=merged.editTimes[id]??1
       if(!(merged.parked?.[id]?.stamp>=stamp))park(merged,id,{edit:mine,points:live.points,stamp})
-      delete merged.edits[id]
+      delete merged.edits[id];delete merged.editTimes[id]
      }
      indexed.set(id,old)
     }
     const edit=saved.edits[id],aside=saved.parked?.[id],room=indexed.get(id)
     const stamp=saved.editTimes?.[id]??(edit?1:0)
-    for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[])]){
+    const own=merged.parked?.[id]
+    // Our own parked label may fit the outline that was just adopted.
+    for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[]),...(own?[own]:[])]){
      const mine=merged.edits[id],current=merged.editTimes[id]??(mine?1:0),kept=merged.parked?.[id]
      if(!item.stamp||item.stamp<current)continue
      if(!item.edit){
@@ -135,7 +139,7 @@ function book(store){
     }
    }
    merged.rooms=trim([...indexed.values()],merged)
-   if(saved.walls.length&&(!merged.walls.length||(saved.wallsAt??saved.at)>(merged.wallsAt??merged.at))){
+   if(saved.walls.length&&(!merged.walls.length||when(saved.wallsAt??saved.at)>when(merged.wallsAt??merged.at))){
     merged.walls=saved.walls
     merged.wallsAt=saved.wallsAt??saved.at
    }

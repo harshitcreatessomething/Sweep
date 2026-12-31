@@ -49,7 +49,7 @@ Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep.
 
 **Route** compares round trips using room connections. Choose the start room and up to 12 targets. A shorter route means fewer doorway crossings. The robot receives no route. **Checks** requests 23 reports in pairs. Missing data is inconclusive. The maintenance warning uses a Sweep threshold of 5% remaining. There are no resets.
 
-The receiver checks for positions every three seconds during observed cleaning and rechecks job state every fifth sample. It drops mismatched floors. Position history shares the encrypted temporary storage used for room edits. Sign out on all devices to stop collection. Each browser stores the most recently synced floor, track and edits per robot as encrypted site data. A saved view stays locked until the active floor ID is confirmed. The copy survives sign-out so the same verified account can reopen it. Clearing site data, using private browsing, storage eviction or changing the server key can lose that copy. No automatic cross-device restore after server sleep. The server can decrypt the backup. Logout clears the cookie and ends the current session. There is no persistent server revocation list for copied cookies. Rotate the server key to invalidate all tickets and backups if compromised.
+The receiver checks for positions every three seconds during observed cleaning and rechecks job state every fifth sample. It drops mismatched floors. Position history shares the encrypted temporary storage used for room edits. Sign out on all devices to stop collection. Each browser stores the most recently synced floor, track and edits per robot as encrypted site data. A saved view stays locked until the active floor ID is confirmed. The copy survives sign-out so the same verified account can reopen it. Clearing site data, using private browsing, storage eviction or changing the server key can lose that copy. Without cloud map storage there is no automatic cross-device restore after server sleep. The server can decrypt the backup. Logout clears the cookie and ends the current session. With cloud map storage each sign-out is also recorded there, so a restarted server refuses copied cookies from that sign-in. Without it there is no persistent revocation list. Rotate the server key to invalidate all tickets and backups if compromised.
 
 Run `npm test` on Node 24. To reproduce the synthetic regression sweep on a POSIX shell run `for seed in $(seq 20481 20500); do SWEEP_SEED=$seed node --test hosted-test.cjs travel-test.cjs render-test.cjs || exit 1; done`. These tests use fake cloud responses. Hardware and iOS Safari require separate verification.
 
@@ -78,5 +78,18 @@ The hosted pilot runs without D1 until configured. **Checks → Map backups** re
 4. Open the browser with your latest map, wait for the Cube to confirm the floor and check for **Saved to Sweep cloud**. Verify in another browser with the same account after a cold start. A healthy website alone cannot confirm a cloud backup.
 
 Each account, robot and floor has a separate opaque key. The Worker stores sealed map data and opaque sign-out records. An archive outage can delay remembered sign-in until the service recovers. Conditional writes refuse stale versions. The first change on a later UTC day retains the prior active day's last row in sweep_previous for operator recovery. Reapply cloud/schema.sql to enable the additional history trigger. It retains up to 14 prior active UTC days per floor for operator recovery. Only the current row is read automatically. Room edits request immediate sync. Track updates are coalesced for up to a minute while connected. During conflicts or outages use **Save file**. Revoke the Worker credential on both services if compromised. Signing out removes the browser session, while map backups persist. Deletion requires clearing browser copies and the matching D1 rows in sweep_floors, sweep_previous and sweep_history.
+
+### Recover a cloud map that stays on hold
+
+Sweep never overwrites a cloud row that it cannot read. **Cloud copies differ** that persists after a save file and a reload means that the row needs an operator. First confirm that SWEEP_KEY has not changed, because a wrong key looks the same and the row is still good. Then use the D1 console:
+
+1. Run `SELECT id, length(value), datetime(updated,'unixepoch') FROM sweep_floors`. Map rows are long. Short rows are sign-out records and must stay.
+2. Run `SELECT day, length(value), datetime(updated,'unixepoch') FROM sweep_history WHERE id='ID'` and choose a day.
+3. Put that day back with the statement below. Sweep merges it with the copy in the browser within a minute.
+
+```sql
+UPDATE sweep_floors SET value=h.value, version=h.version, updated=unixepoch()
+FROM sweep_history AS h WHERE sweep_floors.id='ID' AND h.id=sweep_floors.id AND h.day=DAY;
+```
 
 Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.

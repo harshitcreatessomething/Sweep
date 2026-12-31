@@ -108,10 +108,12 @@ function coverage(read,store,clock={}){
    if(closed||id!==mid||other.cell!==100)return false
    const newer=grid&&grid.last>=other.last?grid:other
    const cells={...newer.cells}
+   let count=Object.keys(cells).length
    for(const [key,value] of Object.entries((newer===grid?other:grid)?.cells||{})){
+    // The same limit as one recording. Refusing here would block every later save.
+    if(!cells[key]&&count++>=40000)continue
     if(!cells[key]||cells[key][0]<value[0])cells[key]=[value[0],0]
    }
-   if(Object.keys(cells).length>40000)return false
    const combined={...newer,cells}
    const best=[grid?.survey,other.survey].filter(Boolean).sort((a,b)=>b.began-a.began||b.last-a.last)[0]
    if(best)combined.survey=best

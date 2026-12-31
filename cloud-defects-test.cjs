@@ -1,5 +1,5 @@
 'use strict'
-const {test}=require('node:test'),assert=require('node:assert/strict')
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
 const {cloud,host,custom,wait,square,d1,boot,browser,drive,unpack,id,backup}=require('./archive-fixture.cjs')
 const rooms=[square('1'),square('2',2000)]
 const row=(net,mid='1')=>{const r=net.rows().find(r=>r.id===id(mid));return r&&unpack(r.value)}
@@ -157,4 +157,159 @@ test('more than 80 merged rooms keep the named ones and never block saving',asyn
  next.draw(many(81),Date.now()+2000);later()
  assert.equal((await b.read(next)).cloud,'saved')
  assert.ok(['1','2'].every(id=>row(net).floor.rooms.some(r=>r.room===id)))
+})
+
+const {book}=require('./floor-book.cjs')
+const copy=(...steps)=>{
+ const b=book({read:()=>null,write(){}}),real=Date.now
+ try{
+  for(const [at,x,name] of steps){
+   Date.now=()=>at
+   if(x!==null)b.observe({mid:'1',at,lines:[square('1',x)]})
+   if(name)b.edit({revision:b.snapshot().revision,room:'1',names:[name]})
+  }
+ }finally{Date.now=real}
+ return b
+}
+test('merging in either order shows the same label, a returning outline brings its name back',()=>{
+ for(const [a,b,shown,parked] of [
+  // Named, moved away. The other copy sees the outline back in its place.
+  [[[1000,0,'Den'],[1100,5000]],[[900,0,'Old'],[1200,0]],'Den',undefined],
+  // The later name was given to an outline that is already gone. Keep both.
+  [[[1000,0,'Den']],[[900,5000,'Hall'],[1200,5000]],'Hall','Den']
+ ])for(const [mine,other] of [[a,b],[b,a]]){
+  const local=copy(...mine)
+  assert.equal(local.reconcile(copy(...other).snapshot()),true)
+  const s=local.snapshot()
+  assert.equal(s.edits['1']?.names[0],shown)
+  assert.equal(s.parked?.['1'].edit.names[0],parked)
+ }
+})
+test('two processes with a moved room keep the name of the current outline in the cloud',async t=>{
+ cloud.reset()
+ const net=await d1(t),at=Date.now()
+ const first=await boot(t,net.archive()),a=browser()
+ await a.open(first);first.draw([square('1',5000)],at-5000);await a.read(first)
+ assert.equal((await a.name(first,'1',['Hall'])).cloud,'saved')
+ const next=await boot(t,net.archive()),b=browser(custom,backup('1',copy([at-9000,0]).snapshot()))
+ await b.open(next);net.mode='down';next.draw([square('1')],at-8000);await b.read(next)
+ await b.name(next,'1',['Den']);net.mode=null
+ await next.stop()
+ const last=await boot(t,net.archive()),c=browser(custom,b.backup)
+ await c.open(last);await last.floor('1');last.draw([square('1')],at-8000);await c.read(last)
+ assert.deepEqual(row(net).floor.edits['1'].names,['Hall'])
+ assert.deepEqual(row(net).floor.parked['1'].edit.names,['Den'])
+})
+
+test('an outline and walls stamped in the future cannot replace the live ones after restarts',async t=>{
+ const {net,proc,b,start,later}=await home(t),wall=x=>({room:null,closed:false,points:[[x,0],[x,900]]})
+ proc.draw([square('1',300),wall(300)],Date.now()+5*86400000);later()
+ assert.equal((await b.read(proc)).cloud,'saved')
+ await proc.stop()
+ const next=await start(),c=browser()
+ await c.open(next);next.draw([square('1'),wall(0)]);later()
+ const shown=(await c.read(next)).floor
+ for(const f of [shown,row(net).floor]){
+  assert.equal(f.rooms.find(r=>r.room==='1').points[0][0],0)
+  assert.equal(f.walls[0].points[0][0],0)
+ }
+ assert.deepEqual(c.names(),{1:'Den',2:'L/R'})
+})
+
+test('shutdown retries at once after a brief archive failure',async t=>{
+ const {net,proc,b}=await home(t)
+ net.mode='down'
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'unavailable')
+ net.mode=null
+ await proc.server.sync()
+ assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+})
+
+test('signing out sends changes that were still waiting for the cloud',async t=>{
+ for(const outage of [true,false]){
+  const {net,proc,b}=await home(t)
+  if(outage)net.mode='down'
+  await b.name(proc,'1',['Study'])
+  net.mode=null
+  if(!outage){
+   await drive(proc,Array.from({length:20},(_,i)=>[i*200,0]))
+   assert.equal((await b.read(proc)).cloud,'pending')
+  }
+  await b.call(proc,{op:'logout'})
+  assert.equal((await b.read(proc)).status,401)
+  await wait(50)
+  assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+  if(!outage)assert.ok(Object.keys(row(net).grid.cells).length>30)
+  const saves=net.log.length;proc.tick();await wait(30)
+  assert.equal(net.log.length,saves) // The robot is released.
+  await proc.stop()
+ }
+})
+
+test('retries during an archive outage do not lock out the remembered browser afterwards',async t=>{
+ const {net,proc,start}=await home(t),b=browser()
+ await b.open(proc,true);await proc.stop()
+ const next=await start()
+ net.mode='down'
+ for(let i=0;i<8;i++)assert.equal((await b.raw(next,{op:'session'})).status,503)
+ net.mode=null
+ assert.equal((await b.call(next,{op:'session'})).resumable,true)
+})
+
+test('a full disk is never reported as saved to the cloud',async t=>{
+ const real=fs.writeFileSync;t.after(()=>{fs.writeFileSync=real})
+ // The lost reply is recognised, but the newer drawing could not be stored.
+ const {net,proc,b,later}=await home(t)
+ net.mode='lose';await b.name(proc,'1',['Study']);net.mode=null
+ const full=only=>{fs.writeFileSync=(...a)=>{if(String(a[0]).endsWith('.tmp')&&(!only||Error().stack.includes(only)))throw Error('ENOSPC');return real(...a)}}
+ full();proc.draw([...rooms,square('3',6000)]);later()
+ assert.equal((await b.read(proc)).cloud,'unavailable')
+ fs.writeFileSync=real
+ // Only the travelled floor could not be stored.
+ const two=await home(t)
+ full('append')
+ await drive(two.proc,Array.from({length:20},(_,i)=>[i*200,0]));two.later()
+ assert.equal((await two.b.read(two.proc)).cloud,'unavailable')
+ fs.writeFileSync=real
+ await drive(two.proc,Array.from({length:20},(_,i)=>[i*200,0]),Date.now()+70000);two.later()
+ assert.equal((await two.b.read(two.proc)).cloud,'saved')
+ assert.ok(Object.keys(row(two.net).grid.cells).length>30)
+})
+test('an unreadable row under our own version is checked once a minute, not on every read',async t=>{
+ const {net,proc,b,later}=await home(t)
+ net.mode='lose';await b.name(proc,'1',['Study']);net.mode=null
+ net.db.exec("UPDATE sweep_floors SET value='"+'A'.repeat(500)+"'")
+ later();const before=net.log.length
+ for(let i=0;i<5;i++)assert.equal((await b.read(proc)).cloud,'conflict')
+ assert.equal(net.log.length,before+1)
+})
+
+test('two large recordings merge up to the limit and never block names or saving',async t=>{
+ const {net,proc,start}=await home(t);await proc.stop()
+ const grid=(x,last)=>({cell:100,drive:1,last,cells:Object.fromEntries(Array.from({length:30000},(_,i)=>[(x+i%200)+','+Math.floor(i/200),[1,1]]))})
+ const floor=row(net).floor
+ net.db.prepare('UPDATE sweep_floors SET value=?').run(backup('1',floor,grid(0,1000)))
+ const next=await start(),b=browser(custom,backup('1',floor,grid(500,2000)))
+ await b.open(next);next.draw(rooms)
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.equal((await b.name(next,'1',['Study'])).cloud,'saved')
+ const saved=row(net)
+ assert.equal(Object.keys(saved.grid.cells).length,40000)
+ assert.ok(saved.grid.cells['500,0']&&saved.grid.cells['699,149']) // All of the newest recording.
+})
+
+test('the documented recovery statement brings back a damaged cloud map',async t=>{
+ const {net,proc,b,later}=await home(t)
+ net.db.exec('UPDATE sweep_floors SET updated=updated-86400')
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'saved')
+ net.db.exec("UPDATE sweep_floors SET value='"+'A'.repeat(500)+"',version='"+crypto.randomUUID()+"'")
+ await b.name(proc,'1',['Office']);later()
+ assert.equal((await b.read(proc)).cloud,'conflict')
+ const [{day}]=net.db.prepare('SELECT day FROM sweep_history WHERE id=?').all(id('1'))
+ const sql=fs.readFileSync('HOSTING.md','utf8').match(/```sql\n(UPDATE sweep_floors[^`]+)```/)[1]
+ net.db.exec(sql.replace("'ID'","'"+id('1')+"'").replace('DAY',day))
+ later()
+ assert.equal((await b.read(proc)).cloud,'saved')
+ assert.deepEqual(row(net).floor.edits['1'].names,['Office'])
+ assert.deepEqual(row(net).floor.edits['2'].names,['L','R'])
 })
