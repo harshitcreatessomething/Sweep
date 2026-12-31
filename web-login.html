@@ -348,6 +348,7 @@ function view(i,fromTab=false){
  if(fromTab&&(i===0||i===1)&&floor&&showTravel){showTravel=false;render();paint()}
  cleanPane.hidden=i!==3;drivePane.hidden=i!==4
  activeView=i;highlightRoute();suggestRoom();buttons()
+ if(!$('routine').hidden)runReady()
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0

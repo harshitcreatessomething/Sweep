@@ -359,6 +359,15 @@ def check_routine(t):
     t.click('#reviewRun summary')
     assert t.is_disabled('#runNow')
     t.check('#runConsent')
+    assert t.is_enabled('#runNow')
+    # Switch tabs and inspect the button before the next one-second timer tick.
+    assert t.evaluate("""() => {
+        tabs[0].click()
+        tabs[1].click()
+        return !$('runConsent').checked && $('runNow').disabled
+    }""")
+    assert not actions
+    t.check('#runConsent')
     t.click('#runNow')
     t.wait_for_function('!!expect')
     assert len(actions)==1 and actions[0]['action']=='RoomRun' and actions[0]['plan']=='private-token'
