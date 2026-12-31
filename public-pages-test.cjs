@@ -106,6 +106,13 @@ test('the privacy page names the kept position replays, with the limit the code 
  assert.match(text,new RegExp('up to '+LIMIT+' of the latest runs[^.]*positions[^.]*replay'))
  assert.match(text,/removal of your Sweep maps, edits, cleaning history and replays/)
 })
+test('the privacy page names the stored zones and the language that the browser remembers',()=>{
+ const text=require('./public-pages.cjs').documents({archive:true,render:true})['/privacy']
+ assert.match(text,/keeps the no-go lines, no-go areas and no-mop areas that the Cube reports/)
+ const page=fs.readFileSync(path.join(__dirname,'web-language.js'),'utf8')
+ assert.match(page,/setItem\('sweep\.language'/);assert.match(page,/sweepLang='\+code\+'; Path=\/; Max-Age=31536000/)
+ assert.match(text,/remembers the language you choose[^.]*cookie that holds only the language and lasts one year/)
+})
 test('the container gets every file the hosted server and its page load, and the build context allows them',()=>{
  const text=file=>fs.readFileSync(path.join(__dirname,file),'utf8')
  const copied=text('Dockerfile').match(/^COPY (.*hosted\.cjs.*) \.\/$/m)[1].split(' ')
