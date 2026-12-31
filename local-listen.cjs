@@ -20,7 +20,14 @@ function listen(env,connect=require('mqtt').connect,duration=seconds(env)*1000,h
    clean:true,protocolVersion:4,reconnectPeriod:0,connectTimeout:6000,
    minVersion:'TLSv1.2',rejectUnauthorized:true,resubscribe:false
   })
-  let closed=false,ready=false
+  let closed=false,ready=false,outgoingPublishes=0
+  // MQTT.js emits packetsend for outgoing frames. Never log topics or bodies.
+  client.on('packetsend',packet=>{
+   if(packet?.cmd==='publish'){
+    outgoingPublishes++
+    finish('unexpected outgoing publish')
+   }
+  })
   const pending=new Set()
   const stop=()=>finish('closed')
   hooks.signal?.addEventListener('abort',stop,{once:true})
@@ -28,8 +35,8 @@ function listen(env,connect=require('mqtt').connect,duration=seconds(env)*1000,h
   function finish(status){
    if(closed)return
    closed=true;clearTimeout(timer);hooks.signal?.removeEventListener('abort',stop);client.end(true)
-   // An outline can still be decoding. The decoder stops itself after about two seconds.
-   void Promise.allSettled(pending).then(()=>resolve({status,...simulated(env)&&{simulated:true},...feed.report()}))
+   // Allow up to four queued outline decodes to finish before the final report.
+   void Promise.allSettled(pending).then(()=>resolve({status,...simulated(env)&&{simulated:true},outgoingPublishes,...feed.report()}))
   }
   client.on('error',()=>finish('connection failed'))
   client.once('close',()=>finish('connection closed'))

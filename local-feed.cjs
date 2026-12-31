@@ -11,7 +11,9 @@ function observer({did,resource},now=Date.now,onReading=()=>{},onRejected=()=>{}
  if(!segment(did)||!segment(resource))throw Error('Invalid device selection')
  const topics=new Map([...events].map(([name,key])=>['iot/atr/'+name+'/'+did+'/delg6a/'+resource+'/j',key]))
  const seen=new Map(),rejected={clock:0}
- let decoding=false
+ // A burst may contain separate rooms. Keep one worker and at most three
+ // waiting messages per device. Never queue ordinary telemetry behind maps.
+ let tail=Promise.resolve(),outstanding=0
  async function receive(topic,bytes,packet){
   if(!topics.has(topic)||!Buffer.isBuffer(bytes)||bytes.length>240000||packet?.retain!==false||packet.dup)return false
   try{
@@ -28,14 +30,22 @@ function observer({did,resource},now=Date.now,onReading=()=>{},onRejected=()=>{}
    const mid=['string','number'].includes(typeof d.mid)&&segment(String(d.mid))&&String(d.mid)!=='0'?String(d.mid):null
    let values,drawing
    if(key==='Outlines'){
-    if(decoding||!d.info||!mid||
+    if(outstanding>=4||!d.info||!mid||
      (d.using!=null&&String(d.using)!=='1')||(d.serial!=null&&String(d.serial)!=='1'))return false
-    decoding=true
+    const previous=tail
+    let release
+    tail=new Promise(done=>{release=done})
+    outstanding++
     try{
+     await previous
+     if(ts<=seen.get(key)||ts<now()-60000)return false
      drawing=await isolated(d.info)
      if(!drawing?.lines.length||ts<now()-60000)return false
      values={complete:drawing.lines.filter(l=>l.closed).length,partial:drawing.partial}
-    }finally{decoding=false}
+     onReading({key,ts,values,mid,drawing})
+     seen.set(key,ts)
+     return true
+    }finally{outstanding--;release()}
    }else{
     values=project(key,d)
     if(!Object.keys(values).length)return false
@@ -49,7 +59,7 @@ function observer({did,resource},now=Date.now,onReading=()=>{},onRejected=()=>{}
   }catch{return false}
  }
  return {topics:[...topics.keys()],receive,report:()=>({
-  observed:[...seen.keys()].sort(),rejected:{...rejected},origin:'unverified',cloudIndependence:'unverified',motionCommands:0
+  observed:[...seen.keys()].sort(),rejected:{...rejected},origin:'unverified',cloudIndependence:'unverified'
  })}
 }
 module.exports={observer,categories:[...new Set(events.values())]}

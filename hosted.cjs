@@ -65,15 +65,19 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const row=await archive.get(id)
     if(!current())return 'waiting'
     if(row!==null){
-     const old=boxes.unpack(alias,row.value),empty=!r.archive()
+     const packet=r.archive()
+     if(packet?.version&&packet.version===row.version){
+      if(packet.value!==row.value)return 'conflict'
+      c.saved=c.expected=packet.version
+      return 'saved'
+     }
+     const old=boxes.unpack(alias,row.value),empty=!packet
      if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
       c.retry=now()+60000
       return c.status='conflict'
      }
      c.expected=row.version
-     // Our own save may have committed after its reply was lost. It is already there.
-     const version=r.archive()?.version
-     if(empty||version===row.version)c.saved=version
+     if(empty)c.saved=r.archive()?.version
     }else c.expected=null
    }
    const packet=r.archive()
@@ -85,6 +89,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
     // Another process saved first. Merge its row and try once more now, because
     // this process may be the one that a deploy is about to end.
+    if(!current())return 'waiting'
     c.expected=undefined;c.next=0
     return again?'conflict':task(true)
    }
@@ -229,11 +234,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    // Reissue at most daily on active browser reads. Use this browser's own
    // account session, never the shared receiver belonging to another sign-in.
-   if(s?.resumable&&(q.op==='session'||(q.op==='read'&&q.binding===s.binding&&s.robot))&&
-      s.ticketUntil-now()<=6*86400000){
+   function renew(){
+    if(!s?.resumable||s.closed||res.destroyed||signedOut.has(s.family))return
     const t=ticket(),window=t&&ticketWindow(now(),t)
-    if(window&&t.until===s.ticketUntil&&window.until>t.until&&!signedOut.has(s.family))remember(t.saved,window)
+    if(!window||t.until>s.ticketUntil)return
+    // A response may never have reached the browser. Reissue the existing
+    // deadline, without extending it, until the next daily renewal.
+    if(s.ticketUntil-now()>6*86400000)window.until=Math.min(window.until,s.ticketUntil)
+    if(window.until>t.until)remember(t.saved,window)
    }
+   if(q.op==='session')renew()
    if(q.op==='session')return send(200,s?{binding:s.binding,devices:s.devices,selected:!!s.robot,cacheId:s.cacheId,verify:s.verify,resumable:s.resumable}:{login:true})
    if(q.op==='login'){
     if(s)return send(409)
@@ -314,7 +324,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     const ready=settle(s)
     const cloud=await syncCloud(r)
-    if(s.closed)return send(401)
+    // Never leave a renewal header on a read that raced with sign-out.
+    if(s.closed||s.until<=now())return send(401)
+    renew()
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
     const location=r.client.coverage()?.location(r.client.floor()?.active())??null

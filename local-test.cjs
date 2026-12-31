@@ -48,7 +48,7 @@ test('compressed synthetic map and position produce only field names',async()=>{
  const map=await require('./adapters.cjs').simulation().read('getMapInfo_V2',{mid:'100'})
  assert.ok(await f.receive(topic('onMapInfo_V2'),body(map),packet))
  assert.ok(await f.receive(topic('onPos_V2'),body({deebotPos:{x:755,y:380}}),packet))
- assert.deepEqual(f.report(),{observed:['Outlines','Position'],rejected:{clock:0},origin:'unverified',motionCommands:0,cloudIndependence:'unverified'})
+ assert.deepEqual(f.report(),{observed:['Outlines','Position'],rejected:{clock:0},origin:'unverified',cloudIndependence:'unverified'})
 })
 test('in-memory MQTT broker sees only CONNECT and SUBSCRIBE, no PUBLISH',async t=>{
  const {Duplex}=require('node:stream'),{MqttClient}=require('mqtt')
@@ -82,6 +82,7 @@ test('in-memory MQTT broker sees only CONNECT and SUBSCRIBE, no PUBLISH',async t
  assert.equal(monitor.snapshot().rows.find(r=>r.key==='Battery').values.value,73)
  assert.equal(monitor.snapshot().status,'Subscribed')
  assert.deepEqual(requests,['connect','subscribe'])
+ assert.equal(report.outgoingPublishes,0)
  assert.deepEqual(report.observed,['Battery'])
 })
 test('dashboard shows simulated values and map, protected by a private link and GET only',async t=>{
@@ -148,6 +149,14 @@ test('a simulated robot must be declared, and a real one cannot be declared simu
   const base={SWEEP_LOCAL_USER:'u',SWEEP_LOCAL_PASSWORD:'p',SWEEP_LOCAL_CA:file,SWEEP_LOCAL_NAME:'localhost',SWEEP_LOCAL_RESOURCE:'r'}
   const never=()=>assert.fail('no connection allowed'),{EventEmitter}=require('node:events')
   const idle=()=>Object.assign(new EventEmitter(),{end(){}})
+  const client=idle()
+  const result=listen({...base,SWEEP_LOCAL_DID:'SIMULATED0001',SWEEP_LOCAL_APPROVED:'simulated'},()=>client,500)
+  client.emit('packetsend',{cmd:'subscribe'})
+  client.emit('packetsend',{cmd:'publish',payload:'redact'})
+  const report=await result
+  assert.equal(report.outgoingPublishes,1)
+  assert.equal(report.status,'unexpected outgoing publish')
+  assert.doesNotMatch(JSON.stringify(report),/redact/)
   for(const [did,approval] of [['SIMULATED0001','readonly-no-forwarding'],['example','simulated'],['example',undefined],['example','yes']])
    assert.throws(()=>listen({...base,SWEEP_LOCAL_DID:did,SWEEP_LOCAL_APPROVED:approval},never))
   assert.equal((await listen({...base,SWEEP_LOCAL_DID:'SIMULATED0001',SWEEP_LOCAL_APPROVED:'simulated'},idle,5)).simulated,true)

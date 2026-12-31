@@ -107,7 +107,15 @@ function book(store){
    merged.editTimes??={}
    for(const old of saved.rooms){
     const id=old.room,live=indexed.get(id)
-    if(!live||(!live.closed&&old.closed))indexed.set(id,old)
+    if(!live||old.closed&&(!live.closed||old.at>live.at)){
+     const mine=merged.edits[id]
+     if(live&&mine&&!fits(mine,live.points,old)){
+      const stamp=merged.editTimes[id]??1
+      if(!(merged.parked?.[id]?.stamp>=stamp))park(merged,id,{edit:mine,points:live.points,stamp})
+      delete merged.edits[id]
+     }
+     indexed.set(id,old)
+    }
     const edit=saved.edits[id],aside=saved.parked?.[id],room=indexed.get(id)
     const stamp=saved.editTimes?.[id]??(edit?1:0)
     for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[])]){
@@ -127,7 +135,10 @@ function book(store){
     }
    }
    merged.rooms=trim([...indexed.values()],merged)
-   if(!merged.walls.length)merged.walls=saved.walls
+   if(saved.walls.length&&(!merged.walls.length||(saved.wallsAt??saved.at)>(merged.wallsAt??merged.at))){
+    merged.walls=saved.walls
+    merged.wallsAt=saved.wallsAt??saved.at
+   }
    merged.at=Math.max(data.at,saved.at)
    merged.runs=Math.max(data.runs,saved.runs)
    if(JSON.stringify(merged)!==JSON.stringify(data)){data=merged;save()}
@@ -160,7 +171,7 @@ function book(store){
     rooms.set(line.room,{...line,at:drawing.at})
    }
    data.rooms=trim([...rooms.values()],data).sort((a,b)=>b.at-a.at)
-   if(walls.length)data.walls=walls
+   if(walls.length){data.walls=walls;data.wallsAt=drawing.at}
    data.at=drawing.at
    save()
   },

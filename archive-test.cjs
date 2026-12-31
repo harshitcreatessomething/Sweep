@@ -126,3 +126,26 @@ test('broken file import leaves editor available, a valid import commits immedia
  assert.equal(response.cloud,'saved')
  assert.equal((await b(read)).floor.edits['1'].names[0],'Private room name')
 })
+test('an older browser cannot roll back the newer cloud outline or walls',()=>{
+ const {book}=require('./floor-book.cjs')
+ const create=()=>book({read:()=>null,write(){}})
+ const draw=(at,x)=>({mid:'5',at,lines:[
+  {room:'1',closed:true,points:[[0,0],[x,0],[x,2000],[0,2000],[0,0]]},
+  {room:null,closed:false,points:[[0,0],[x,0]]}
+ ]})
+ const local=create(),cloud=create()
+ local.observe(draw(100,2000))
+ cloud.observe(draw(200,2400))
+ local.edit(edit(local.snapshot()))
+ assert.ok(local.reconcile(cloud.snapshot()))
+ const restored=local.snapshot()
+ assert.deepEqual(restored.rooms,cloud.snapshot().rooms)
+ assert.deepEqual(restored.walls,cloud.snapshot().walls)
+ assert.deepEqual(restored.edits['1'].names,['Private room name'])
+ const moved=create(),newer=draw(300,4800)
+ newer.lines[0].points=newer.lines[0].points.map(([x,y])=>[x+8000,y])
+ moved.observe(newer)
+ assert.equal(local.reconcile(moved.snapshot()),true)
+ assert.deepEqual(local.snapshot().edits,{})
+ assert.deepEqual(local.snapshot().parked['1'].edit.names,['Private room name'])
+})

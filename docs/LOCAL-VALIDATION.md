@@ -114,9 +114,11 @@ Not dependent on the cloud: saved plans, the demo, the simulation and all tests.
 4. **The robot's clock without the cloud is unknown.**
 5. **No evidence that the Cube pushes these readings to a local broker**, or any outline while docked.
 
-### Smallest next experiment, only if the owner approves it
+### Current limits and next check
 
-A spare router or guest network that carries only the Cube and one PC, with the vendor names pointed at Bumper there. The home network, its DNS and the pairing stay as they are, and moving the robot back to the home Wi-Fi should undo it, which is untested. One question gets answered: does the robot open a connection and accept the certificate? Reconnecting the robot to another Wi-Fi is a setting change, so it needs a clear yes, and so does the loss of the Yeedi app during the test.
+With no extra hardware, always-on host, DNS or router changes, there is no verified route for this firmware to reach Bumper. A guest network by itself does not change the destination. Do not expose Bumper publicly. Keep the Cube paired and avoid resets.
+
+The next check within these limits is a Windows rerun of the simulator in section 9. Check the Linux and Windows results separately. A passing simulator shows only that the software processes reports. Hardware support needs separate evidence of a supported server selection method and a real connection.
 
 ## 8. Review of PR #15 and PR #16
 
@@ -131,12 +133,12 @@ No way was found for the listener or the dashboard to command the robot: it send
 | Listening was fixed at 90 s | Fixed here: `SWEEP_LOCAL_SECONDS`, up to 15 minutes |
 | The docs asked for a subscribe-only Bumper account | Corrected here |
 | The DNS and certificate needs, and "only if the owner asks", were removed from the roadmap | Restored here |
-| `npm test` failed on Windows | Fixed here |
+| `npm test` failed on Windows | Timing assertion changed. Windows rerun pending. |
 | Tests did not check Sweep's client identity or the approval switch | Added here |
 | Part life was never accepted, and cut outlines were dropped | Already fixed in PR #16 |
-| `motionCommands: 0` is a fixed text, not a measurement | Open, for Codex |
-| `local-check.cjs` accepts matching text inside comments | Open, low |
-| A second outline that arrives while one is decoding is dropped | Open, low |
+| The report claimed zero motion commands | The listener counts outgoing MQTT PUBLISH events and closes on any such event. This measures only this client. |
+| Offline checks counted comments as evidence | The checker skips Python comments, documentation strings and Markdown examples. |
+| Overlapping outlines were dropped | One active decode and three queued. Excess arrivals, duplicates and stale readings are rejected. |
 
 ## 9. Repeat it
 
