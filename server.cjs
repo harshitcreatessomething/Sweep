@@ -165,7 +165,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
       if(accept&&selected===bot&&coverage)accept(job(data))
       return data
      }catch(e){if(selected===bot&&coverage)accept?.(null);throw e}
-    },hosted.track())
+    },hosted.track(),undefined,hosted.first)
     coverage.follow(()=>book?.running()??null)
    }
   }else if(inspectOnly&&!process.env.SWEEP_TEST){

@@ -77,6 +77,7 @@ async function control(r,q,current,now,plan,authorize){
     if(!valid())reject('Mapping cancelled.')
    }
    const state=await client.handle({op:'read'}).catch(()=>null)
+   if(!state)r.failed=true
    const elapsed=now()-start
    if(authorize&&(!await authorize()||now()-start>4000))reject('Household access or status changed. Nothing was sent.')
    if(!valid()||elapsed<0||elapsed>4000||!state)reject('Command cancelled. Check robot status.')
@@ -130,6 +131,7 @@ async function control(r,q,current,now,plan,authorize){
   gate.pending--
   if(!gate.pending){
    gate.cool=now()+700
+   for(const peer of gate.peers||[])peer.settled?.()
    const epoch=gate.epoch
    // A Stop can finish before another account's pending Start. Each account
    // samples through its own client, whichever request settled last.

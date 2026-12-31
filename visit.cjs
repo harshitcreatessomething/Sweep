@@ -13,13 +13,16 @@ const FIELDS=list('amount area battery center chargePos cleanState compress cont
 // Words of the protocol. Any other word could be a name that somebody chose.
 const WORDS=list('add alert app ar auto button clean cleaning customArea del dry drying edit empty emptying entrust err error fail go goCharge goCharging idle mw ok pause paused plan returning resume sched schedule spot spotArea start stop vw wash washing workComplete working')
 const PACKED=list('jsonStr value content')
-function shape(v,key='',depth=0){
+// Small values count only in the answer itself, its rows and these parts. The same field name
+// in some other part can mean anything.
+const INSIDE=list('content cleanState jsonStr stats')
+function shape(v,key='',depth=0,open=true){
  if(v==null)return String(v)
  if(typeof v==='boolean')return String(v)
- if(typeof v==='number')return PLAIN.has(key)&&Number.isInteger(v)&&v>=0&&v<(key==='code'?1e5:2000)?String(v):'number'
+ if(typeof v==='number')return open&&PLAIN.has(key)&&Number.isInteger(v)&&v>=0&&v<(key==='code'?1e5:2000)?String(v):'number'
  if(typeof v==='string'){
-  if(PLAIN.has(key)&&(WORDS.has(v)||/^\d{1,3}$/.test(v)))return JSON.stringify(v)
-  if(PACKED.has(key)&&/^[[{]/.test(v)&&v.length<16384)try{return 'text of '+shape(JSON.parse(v),'',depth+1)}catch{}
+  if(open&&PLAIN.has(key)&&(WORDS.has(v)||/^\d{1,3}$/.test(v)))return JSON.stringify(v)
+  if(PACKED.has(key)&&/^[[{]/.test(v)&&v.length<16384)try{return 'text of '+shape(JSON.parse(v),'',depth+1,open&&key==='jsonStr')}catch{}
   return v.length<40&&/^-?\d+(?:\.\d+)?$/.test(v)?'digits':v?'text':'empty text'
  }
  if(typeof v!=='object')return typeof v
@@ -27,13 +30,13 @@ function shape(v,key='',depth=0){
  if(Array.isArray(v)){
   // The first entries tell the form. A map can have a hundred thousand.
   if(!v.length)return '[]'
-  if(v[0]&&typeof v[0]==='object')return '['+v.length+' × '+shape(v[0],'',depth+1)+']'
+  if(v[0]&&typeof v[0]==='object')return '['+v.length+' × '+shape(v[0],'',depth+1,open)+']'
   return '['+v.slice(0,8).map(x=>shape(x,'',depth+1)).join(', ')+(v.length>8?', … '+v.length:'')+']'
  }
  const known=[]
  let other=0
  for(const k in v){
-  if(PLAIN.has(k)||FIELDS.has(k))known.push(k+': '+shape(v[k],k,depth+1))
+  if(PLAIN.has(k)||FIELDS.has(k))known.push(k+': '+shape(v[k],k,depth+1,open&&(v[k]===null||typeof v[k]!=='object'||INSIDE.has(k))))
   else other++
   if(known.length+other>=40)break
  }
