@@ -14,7 +14,7 @@ html:has(#demoDialog[open]){overflow:hidden}
  const modal=$('demoDialog'),exit=modal.querySelector('button'),launch=document.createElement('button')
  launch.type='button';launch.id='tryDemo';launch.textContent='Try demo'
  $('badge').before(launch)
- let frame
+ let frame,sample
  function close(){
   if(!modal.open)return
   frame?.remove();frame=null
@@ -33,9 +33,13 @@ html:has(#demoDialog[open]){overflow:hidden}
   frame=child
   exit.hidden=false;modal.showModal()
   try{
-   const compressed=Uint8Array.from(atob('/*DEMO_PAGE*/'),c=>c.charCodeAt(0))
-   const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
-   const html=await new Response(stream).text()
+   // One plain download without a session. The sample itself cannot send anything.
+   if(!sample){
+    const reply=await fetch('/demo',{credentials:'omit',signal:AbortSignal.timeout(30000)})
+    if(!reply.ok)throw Error()
+    sample=await reply.text()
+   }
+   const html=sample
    if(frame!==child)return
    if(!available())return close()
    child.id='demoFrame';child.title='Demo'

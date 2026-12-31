@@ -19,7 +19,7 @@ function language(notices){
  const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
  return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
 }
-function page({notices=false}={}){
+function build({notices=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
@@ -40,6 +40,9 @@ function page({notices=false}={}){
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
  source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices)
- return shared+require('./web-demo.cjs').launcher(shared+'</html>')+'</html>'
+ return shared
 }
-module.exports={page}
+const page=options=>build(options)+require('./web-demo.cjs').launcher()+'</html>'
+// The sample home for visitors, made from the same page. It throws if real input or output got in.
+const demo=()=>require('./web-demo.cjs').sample(build()+'</html>')
+module.exports={page,demo}

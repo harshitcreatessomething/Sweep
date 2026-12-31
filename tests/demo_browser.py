@@ -4,6 +4,9 @@ import os
 from pathlib import Path
 
 from browser_checks import HTML, sync_playwright, until
+import subprocess
+
+DEMO = subprocess.check_output(['node', '-p', "require('./web-page.cjs').demo()"]).decode()
 
 SITE = 'https://test.invalid/'
 POLICY = Path('hosted.cjs').read_text(encoding='utf8').split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
@@ -148,6 +151,9 @@ def check(page, width):
             return route.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': POLICY})
         if len(requests) == 2 and req.url == SITE+'floor' and req.post_data_json['op'] == 'session':
             return route.fulfill(json=dict(login=True))
+        # The sample home is one plain download, the first time somebody opens it.
+        if len(requests) == 3 and req.url == SITE+'demo' and req.method == 'GET':
+            return route.fulfill(content_type='text/plain', body=DEMO)
         return route.abort()
 
     page.context.route('**/*', serve)
@@ -196,7 +202,7 @@ def check(page, width):
         assert page.is_visible('#signin') and page.is_hidden('main')
         assert page.evaluate(STORAGE) == snapshot
         assert not errors, (width,code,errors)
-        assert requests == [SITE, SITE+'floor'], requests
+        assert requests == [SITE, SITE+'floor', SITE+'demo'], requests
     print('Offline demo, all six languages passed', width, flush=True)
 
 
