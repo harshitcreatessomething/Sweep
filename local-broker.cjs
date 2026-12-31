@@ -76,7 +76,7 @@ function session(stream,{admit,publish,gone,cut=()=>stream.destroy(),alive=()=>{
 function broker({allowed,say=()=>{},silent=10000}){
  let robot=null,known=null,operator=null,doubt=null
  const counts={refused:0,ignored:0,undelivered:0}
- const present=()=>operator?.send('$sweep/robot',JSON.stringify(robot?.hears('iot/p2p/getBattery/a/b/c/'+known.did+'/'+known.class+'/'+known.resource+'/q/d/j')?{online:true,...known}:{online:false}))
+ const present=()=>operator?.send('$sweep/robot',JSON.stringify(known&&robot?.hears('iot/p2p/getBattery/a/b/c/'+known.did+'/'+known.class+'/'+known.resource+'/q/d/j')?{online:true,...known}:{online:false}))
  // A start that was written to a dead connection must not reach the robot minutes later.
  // Without a sign of life after a command, cut the connection and what still waits in it.
  function unsure(){
@@ -97,8 +97,9 @@ function broker({allowed,say=()=>{},silent=10000}){
     // The first robot of this run is the only one.
     if(known&&['did','class','resource'].some(k=>known[k]!==id[k])){counts.refused++;say('stranger');return 5}
     me=known=id
+    // Until the new connection listens nobody can be asked. Say so at once, so that nothing waits.
     const before=robot
-    robot=null;before?.close();robot=line
+    robot=null;before?.close();if(before)present();robot=line
     return 0
    },
    gone(){if(robot===line){robot=null;clearTimeout(doubt);say('left');present()}},
@@ -131,6 +132,8 @@ function broker({allowed,say=()=>{},silent=10000}){
    operator.subscribed=present
    return theirs
   },
+  // This robot is no longer wanted. The next one has to prove itself again.
+  release(){clearTimeout(doubt);const before=robot;robot=null;before?.close();known=null;present()},
   close(){clearTimeout(doubt);robot?.close();operator?.close()}
  }
 }

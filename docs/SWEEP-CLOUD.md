@@ -37,6 +37,10 @@ If the Cube only accepts the vendor's certificate, this ends. No changed firmwar
 
 Gate 3 is not tried before the way back to the Yeedi app is written down and rehearsed.
 
+## Codex's findings, 31 December, 14:00
+
+`docs/SETUP-ONCE.md` and `docs/CUBE-SERVER-REVIEW.md` on `codex/setup-once` (`17fb346`). No public source shows that a Cube takes our server name, and none rules it out. An OZMO 930 took a private address in `lb`. A NEO 2.0 (10.0.6) refused a self-made certificate. The four blockers of the server review are fixed here, each with a test.
+
 ## Split
 
 **Codex, branch `codex/setup-once`**
@@ -49,7 +53,7 @@ Gate 3 is not tried before the way back to the Yeedi app is written down and reh
 **Claude, branch `claude/sweep-cloud`**
 
 - The server on the internet: raw TLS for the Cube on 443 and 8883, one known Cube only, no open broker, one writer, Stop first, everything else refused. Built from `local-server.cjs`, `local-broker.cjs` and `local-link.cjs`.
-- First part is written: `cube-server.cjs`, tests in `cube-server-test.cjs`. An ordinary certificate for our own name, never one for a name of the vendor. The owner opens the door for ten minutes, the first Cube is written down with a keyed print of its password, and nobody else gets in. It reconnects after a restart. The page can share port 443 under its own name.
+- First part is written: `cube-server.cjs`, tests in `cube-server-test.cjs`. An ordinary certificate for our own name, never one for a name of the vendor. The owner names the Cube (from the Yeedi account that it still belongs to) and opens the door for ten minutes. That Cube is written down with a keyed print of its password, and nobody else gets in. It reconnects after a restart. A new server only reads. Stop alone is the next level, and everything else comes after a supervised test. It listens on loopback unless told otherwise. The page can share port 443 under its own name.
 - Open: Sweep's own sign-in without a Yeedi account, and keeping a renewed certificate up to date.
 - Where it runs: Render's web service forwards web requests only. Oracle Cloud and Google Cloud offer a small free server, and both ask for a payment card. The owner decides after gate 1.
 - The page keeps working as it is. Yeedi stays the fallback until gate 4 is passed.
