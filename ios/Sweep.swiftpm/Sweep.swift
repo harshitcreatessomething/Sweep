@@ -1,38 +1,87 @@
 import SwiftUI
 import WebKit
+import Network
 
-// The existing sign-in and controls stay inside their original HTTPS origin.
-// The native view receives a display frame, never a credential or control ticket.
+// Credentials and control requests stay in the single, origin-restricted web view.
 struct Portal: UIViewRepresentable {
     @Binding var frame: FloorFrame?
     @Binding var showing: Bool
-    @Binding var failure: Bool
+    @Binding var connection: PortalState
+    @Binding var offline: Bool
     static let host = "sweep.harshitpatel.me"
 
-    class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let owner: Portal
+        let monitor = NWPathMonitor()
+        var active = true
+
         init(_ owner: Portal) { self.owner = owner }
+
+        func observePath() {
+            monitor.pathUpdateHandler = { [weak self] path in
+                let lost = path.status != .satisfied
+                DispatchQueue.main.async {
+                    guard let self, self.active else { return }
+                    if self.owner.offline && !lost && self.owner.frame != nil {
+                        self.owner.connection = .interrupted
+                    }
+                    self.owner.offline = lost
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "Sweep.Path"))
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             let url = action.request.url
             let permitted = url?.scheme == "https" && url?.host == Portal.host
                 && (url?.port ?? 443) == 443 && action.targetFrame?.isMainFrame == true
-            decisionHandler(permitted ? .allow : .cancel)
+            decisionHandler(active && permitted ? .allow : .cancel)
+        }
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            guard active, let http = response.response as? HTTPURLResponse,
+                  http.url?.scheme == "https", http.url?.host == Portal.host,
+                  (http.url?.port ?? 443) == 443, (200..<300).contains(http.statusCode) else {
+                if response.isForMainFrame { fail() }
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+        private func fail(_ error: Error? = nil) {
+            guard active else { return }
+            if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
+            owner.connection = .failed
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            owner.failure = true
+            fail(error)
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            fail(error)
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard active, owner.connection != .interrupted else { return }
+            owner.connection = .ready
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard active else { return }
             owner.frame = nil
-            owner.failure = true
+            owner.showing = true
+            fail()
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let origin = message.frameInfo.securityOrigin
-            guard message.frameInfo.isMainFrame, origin.protocol == "https",
+            guard active, message.frameInfo.isMainFrame, origin.protocol == "https",
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
             if message.body is NSNull {
                 owner.frame = nil
                 owner.showing = true
+                owner.connection = .ready
+                return
+            }
+            if message.body as? String == "reconnecting" {
+                owner.connection = .interrupted
                 return
             }
             guard JSONSerialization.isValidJSONObject(message.body),
@@ -40,6 +89,7 @@ struct Portal: UIViewRepresentable {
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
                   next.isValid else { return }
+            owner.connection = .ready
             if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
             owner.frame = next
         }
@@ -50,11 +100,15 @@ struct Portal: UIViewRepresentable {
         config.userContentController.add(context.coordinator, name: "sweepFrame")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
+        context.coordinator.observePath()
         web.load(URLRequest(url: URL(string: "https://" + Self.host + "/")!))
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
     static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
+        coordinator.active = false
+        coordinator.monitor.cancel()
+        web.navigationDelegate = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "sweepFrame")
         web.stopLoading()
     }
@@ -70,16 +124,33 @@ private extension Color {
 enum Finish: String, CaseIterable {
     case cloud = "Cloud blue"
     case clay = "Warm clay"
-    var ink: Color { Color(rgb: self == .cloud ? 0x141F36 : 0x28221F) }
-    var muted: Color { Color(rgb: self == .cloud ? 0x52627A : 0x706159) }
-    var canvas: Color { Color(rgb: self == .cloud ? 0xF0F4FB : 0xF7F3ED) }
-    var accent: Color { Color(rgb: self == .cloud ? 0x2455DB : 0xB5421E) }
-    var action: Color { self == .cloud ? accent : ink }
-    var rooms: [Color] {
-        let values = self == .cloud
-            ? [0xB7D2FC,0xD5E7FF,0xBEE6F3,0xCDD6FB,0xA5CDF4,0xD7EFF8]
-            : [0xF4CEAF,0xDDD9BF,0xF4DEB0,0xE8C6BC,0xD9D1E4,0xC5DADC]
-        return values.map { Color(rgb: $0) }
+
+    struct Palette {
+        let ink, muted, canvas, surface, accent, action, onAction, currentRoom: Color
+        let rooms: [Color]
+    }
+
+    func palette(_ scheme: ColorScheme) -> Palette {
+        let dark = scheme == .dark
+        func shade(_ cloud: Int, _ clay: Int) -> Color { Color(rgb: self == .cloud ? cloud : clay) }
+        let ink = dark ? shade(0xEFF5FF, 0xFFF4ED) : shade(0x141F36, 0x28221F)
+        let accent = dark ? shade(0x9CBDFF, 0xFFB48E) : shade(0x2455DB, 0xB5421E)
+        let values: [Int]
+        switch (self, dark) {
+        case (.cloud, false): values = [0xB7D2FC,0xD5E7FF,0xBEE6F3,0xCDD6FB,0xA5CDF4,0xD7EFF8]
+        case (.clay, false): values = [0xF4CEAF,0xDDD9BF,0xF4DEB0,0xE8C6BC,0xD9D1E4,0xC5DADC]
+        case (.cloud, true): values = [0x243C61,0x29394D,0x204651,0x3A4166,0x184460,0x2F4758]
+        case (.clay, true): values = [0x54382B,0x43412F,0x56412A,0x563339,0x41384D,0x314448]
+        }
+        return Palette(
+            ink: ink,
+            muted: dark ? shade(0xB4C3DA, 0xDBBFAE) : shade(0x52627A, 0x706159),
+            canvas: dark ? shade(0x101929, 0x1C1716) : shade(0xF0F4FB, 0xF7F3ED),
+            surface: dark ? shade(0x1B293E, 0x2E2522) : .white,
+            accent: accent, action: dark || self == .cloud ? accent : ink,
+            onAction: dark ? shade(0x0B1C38, 0x30170E) : .white,
+            currentRoom: dark ? shade(0x245795, 0x824329) : shade(0x97BFFF, 0xF5BD9A),
+            rooms: values.map { Color(rgb: $0) })
     }
 }
 
@@ -95,11 +166,12 @@ struct Plan: View {
         guard age < 15, let fix = frame.location else { return nil }
         return CGPoint(x: fix.x, y: fix.y)
     }
-    private var roomSummary: String {
-        frame.rooms.map { room in
-            guard let area = room.area, area > 0 else { return room.name }
-            return room.name + ", " + area.formatted(.number.precision(.fractionLength(1))) + " square metres"
-        }.joined(separator: ", ")
+    private var mapValue: String {
+        var details = ["Zoom \(Int(scale * 100)) percent"]
+        if rooms, let inspected { details.append("Selected room, " + inspected.name) }
+        if let current = frame.room(at: date) { details.append("Cube in " + current.name) }
+        if following { details.append("Following Cube") }
+        return details.joined(separator: ". ")
     }
     private func fit() {
         inspected = nil
@@ -111,7 +183,8 @@ struct Plan: View {
     @Binding var rooms: Bool
     @State private var browsing = false
     @State private var recentOnly = false
-    let finish: Finish
+    let palette: Finish.Palette
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -132,13 +205,11 @@ struct Plan: View {
                 return path
             }
             if rooms {
-                let palette = finish.rooms
                 let current = frame.room(at: date)
                 for (index, room) in frame.rooms.enumerated() {
                     let here = current == room
-                    let liveFill = Color(rgb: finish == .cloud ? 0x97BFFF : 0xF5BD9A)
-                    let base = here ? liveFill : palette[index % palette.count]
-                    let colour = inspected == room ? finish.accent.opacity(0.46) : base
+                    let base = here ? palette.currentRoom : palette.rooms[index % palette.rooms.count]
+                    let colour = inspected == room ? palette.accent.opacity(0.46) : base
                     context.fill(line(room.points), with: .color(colour))
                 }
             }
@@ -148,13 +219,13 @@ struct Plan: View {
                     let dot = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
                     let elapsed = max(0, date.timeIntervalSince(frame.received))
                     let opacity = 1 - 0.72 * (sample.age / 1000 + elapsed) / 300
-                    context.fill(dot, with: .color(finish.accent.opacity(opacity)))
-                    context.stroke(dot, with: .color(.white.opacity(opacity)), lineWidth: 1)
+                    context.fill(dot, with: .color(palette.accent.opacity(opacity)))
+                    context.stroke(dot, with: .color(palette.surface.opacity(opacity)), lineWidth: 1)
                 }
             }
             // Each reported wall is an open path. No closing strokes across doors.
             for wall in frame.walls {
-                context.stroke(line(wall), with: .color(finish.ink),
+                context.stroke(line(wall), with: .color(palette.ink),
                                style: StrokeStyle(lineWidth: 2.6, lineCap: .butt, lineJoin: .round))
             }
             if rooms {
@@ -165,7 +236,7 @@ struct Plan: View {
                 }
                 for room in frame.rooms {
                     let center = project(room.anchor.x,room.anchor.y)
-                    let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(finish.ink))
+                    let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(palette.ink))
                     let box = label.measure(in: CGSize(width: 500, height: 100))
                     let rect = CGRect(x:center.x-box.width/2, y:center.y-box.height/2,
                                       width:box.width, height:box.height).insetBy(dx:-3,dy:-2)
@@ -177,12 +248,12 @@ struct Plan: View {
             }
             if let fix = frame.location, age < 120 {
                 let p = project(fix.x,fix.y)
-                let shade = age < 15 ? finish.accent : finish.muted
+                let shade = age < 15 ? palette.accent : palette.muted
                 func disk(_ r: CGFloat) -> Path {
                     Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
                 }
                 context.fill(disk(21), with:.color(shade.opacity(0.18)))
-                context.fill(disk(12), with:.color(.white))
+                context.fill(disk(12), with:.color(palette.surface))
                 context.stroke(disk(12), with:.color(shade),lineWidth:2)
                 context.fill(disk(4), with:.color(shade))
             }
@@ -205,8 +276,9 @@ struct Plan: View {
         })
         .clipped()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rooms ? "Floor plan, " + roomSummary : "Reported walls")
-        .accessibilityValue("Zoom \(Int(scale * 100)) percent")
+        .accessibilityLabel(rooms ? "Floor plan, " + frame.mapSummary : "Reported walls")
+        .accessibilityValue(mapValue)
+        .accessibilityHint("Swipe up or down to zoom. Use Rooms to hear names and sizes.")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: scale = min(5, scale + 0.5)
@@ -217,20 +289,27 @@ struct Plan: View {
     }
 
     private func detail(_ room: FloorFrame.Room) -> some View {
-        HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(room.name).font(.subheadline.bold()).lineLimit(2)
-                if let area = room.area, area > 0 {
-                    Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
-                        .font(.caption).foregroundStyle(finish.muted)
-                }
-            }.accessibilityElement(children: .combine)
+        let description = VStack(alignment: .leading, spacing: 2) {
+            Text(room.name).font(.subheadline.bold()).foregroundStyle(palette.ink)
+            if let area = room.area, area > 0 {
+                Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
+                    .font(.caption).foregroundStyle(palette.muted)
+                    .accessibilityLabel("About \(area, format: .number.precision(.fractionLength(1))) square metres")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        return HStack(spacing: 6) {
+            ViewThatFits(in: .vertical) {
+                description
+                ScrollView { description }
+            }.frame(maxHeight: 100)
             Button { inspected = nil } label: {
                 Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
             }.accessibilityLabel("Close room details")
         }
         .padding(.leading, 14).padding(.vertical, 4)
-        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     var body: some View {
@@ -238,7 +317,7 @@ struct Plan: View {
             GeometryReader { proxy in
                 map(size: proxy.size)
                     .sheet(isPresented: $browsing) {
-                        RoomDirectory(frame: frame, finish: finish, selected: inspected,
+                        RoomDirectory(frame: frame, palette: palette, selected: inspected,
                                       date: date, recentOnly: recentOnly) { room in
                             guard let camera = frame.camera(for: room, size: proxy.size) else { return }
                             following = false
@@ -252,14 +331,16 @@ struct Plan: View {
             }
             if frame.walls.isEmpty && (!rooms || frame.rooms.isEmpty) {
                 VStack(spacing:12) {
-                    Image(systemName:"square.dashed").font(.system(size:36, weight:.medium))
-                        .foregroundStyle(finish.accent).frame(width:80,height:80)
-                        .background(finish.accent.opacity(0.09),in:Circle())
+                    Image(systemName:"square.dashed").font(.title)
+                        .foregroundStyle(palette.accent)
+                        .accessibilityHidden(true)
                     Text("Waiting for walls").font(.title2.bold())
-                    Text("Sweep draws only wall segments sent by your Cube.")
-                        .multilineTextAlignment(.center).foregroundStyle(finish.muted)
-                        .frame(maxWidth:280)
-                }.allowsHitTesting(false)
+                    if !typeSize.isAccessibilitySize {
+                        Text("Sweep draws only wall segments sent by your Cube.")
+                            .foregroundStyle(palette.muted).frame(maxWidth:280)
+                    }
+                }.multilineTextAlignment(.center).allowsHitTesting(false)
+                    .accessibilityElement(children: .combine)
             }
         }
         .onChange(of: rooms) { _, visible in
@@ -280,11 +361,15 @@ struct Plan: View {
                         recentOnly = false
                         browsing = true
                     } label: {
-                        Label("Rooms", systemImage: "list.bullet")
-                            .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(.white, in: Capsule())
+                        ViewThatFits(in: .horizontal) {
+                            Label("Rooms", systemImage: "list.bullet").fixedSize()
+                            Image(systemName: "list.bullet")
+                        }
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(palette.surface, in: Capsule())
                     }
-                    .accessibilityHint("Search for a room and locate it on the floor plan.")
+                    .accessibilityLabel("Rooms")
+                    .accessibilityHint("Search by name, hear room sizes and locate a room on the floor plan.")
                     if showTrail && !frame.recent(at: date).isEmpty {
                         Button {
                             recentOnly = true
@@ -292,51 +377,59 @@ struct Plan: View {
                         } label: {
                             Image(systemName: "clock.arrow.circlepath")
                                 .frame(width: 44, height: 44)
-                                .foregroundStyle(.white)
-                                .background(finish.accent, in: Circle())
+                                .foregroundStyle(palette.onAction)
+                                .background(palette.accent, in: Circle())
                         }
                         .accessibilityLabel("Recent rooms")
                         .accessibilityHint("Find the last reported positions from the past five minutes.")
                     }
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(finish.accent)
-                .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3)
+                .foregroundStyle(palette.accent)
+                .shadow(color: .black.opacity(0.10), radius: 7, y: 3)
                 .padding(16)
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            HStack(spacing: 8) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
                 if rooms, let inspected, frame.rooms.contains(inspected) {
                     detail(inspected)
-                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 }
-                Button(action: fit) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .frame(width: 46, height: 46).background(.white, in: Circle())
-                }.accessibilityLabel("Fit floor")
-                Button {
-                    guard let target else { return }
-                    following.toggle()
-                    if following {
-                        inspected = nil
-                        focus = target
-                        scale = max(2, scale)
-                        offset = .zero
+                HStack(spacing: 8) {
+                    Button(action: fit) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .frame(width: 46, height: 46).background(palette.surface, in: Circle())
                     }
-                } label: {
-                    Image(systemName: following ? "location.fill" : "location")
-                        .frame(width: 46, height: 46)
-                        .foregroundStyle(following ? Color.white : finish.accent)
-                        .background(following ? finish.accent : Color.white, in: Circle())
+                    .accessibilityLabel("Fit floor")
+                    .accessibilityHint("Resets zoom and stops following the Cube.")
+                    Button {
+                        guard let target else { return }
+                        following.toggle()
+                        if following {
+                            inspected = nil
+                            focus = target
+                            scale = max(2, scale)
+                            offset = .zero
+                        }
+                    } label: {
+                        Image(systemName: following ? "location.fill" : "location")
+                            .frame(width: 46, height: 46)
+                            .foregroundStyle(following ? palette.onAction : palette.accent)
+                            .background(following ? palette.accent : palette.surface, in: Circle())
+                    }
+                    .disabled(target == nil)
+                    .opacity(target == nil ? 0.42 : 1)
+                    .accessibilityLabel(following ? "Stop following robot" : "Follow robot")
+                    .accessibilityAddTraits(following ? .isSelected : [])
+                    .accessibilityHint(target == nil ? "Waiting for a fresh position." : "Centres the map on fresh positions. Drag to stop following.")
                 }
-                .disabled(target == nil)
-                .opacity(target == nil ? 0.42 : 1)
-                .accessibilityLabel(following ? "Stop following robot" : "Follow robot")
-                .accessibilityHint("Centres the map on fresh positions. Drag to stop following.")
             }
-            .foregroundStyle(finish.accent)
-            .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3).padding(16)
+            .foregroundStyle(palette.accent)
+            .shadow(color: .black.opacity(0.10), radius: 7, y: 3).padding(16)
         }
     }
 }
@@ -344,17 +437,20 @@ struct Plan: View {
 struct Dashboard: View {
     let frame: FloorFrame
     @Binding var showing: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var palette: Finish.Palette { finish.palette(scheme) }
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
             Image(systemName: notice.symbol).font(.title)
-                .foregroundStyle(finish.accent).frame(width: 58, height: 58)
-                .background(finish.accent.opacity(0.09), in: Circle())
+                .foregroundStyle(palette.accent).frame(width: 58, height: 58)
+                .background(palette.accent.opacity(0.09), in: Circle())
                 .accessibilityHidden(true)
             Text(notice.title).font(.title3.bold())
-            Text(notice.detail).foregroundStyle(finish.muted)
+            Text(notice.detail).foregroundStyle(palette.muted)
         }
         .accessibilityElement(children: .combine)
         .multilineTextAlignment(.center).frame(maxWidth: 320).padding(.horizontal, 18)
@@ -365,119 +461,238 @@ struct Dashboard: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("My home").font(typeSize.isAccessibilitySize ? .title2.bold() : .largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if frame.mapNotice == nil {
+                    Text(frame.mapSummary).font(.subheadline).monospacedDigit()
+                        .foregroundStyle(palette.muted)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Menu {
+                Toggle("Room colours",isOn:$showRooms)
+                Toggle("Recent positions · 5 min", isOn: $showTrail)
+                Picker("Appearance",selection:$finish) {
+                    ForEach(Finish.allCases,id: \.self) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+            } label: {
+                Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
+                    .foregroundStyle(palette.accent).background(palette.surface, in: Circle())
+                    .shadow(color: .black.opacity(0.07), radius: 7, y: 3)
+            }
+            .accessibilityLabel("Map layers and appearance")
+            .accessibilityValue(finish.rawValue)
+        }.padding(.horizontal, 22)
+    }
+
+    @ViewBuilder private func floorView(at date: Date) -> some View {
+        if let notice = frame.mapNotice {
+            noticeView(notice)
+        } else {
+            Plan(frame: frame, date: date, showTrail: showTrail, rooms: $showRooms, palette: palette)
+                .id(frame.floorVersion)
+        }
+    }
+
     var body: some View {
-        TimelineView(.periodic(from:.now,by:1)) { tick in
-            let age = frame.age(tick.date)
-            let place = frame.room(at: tick.date)?.name ?? "Position received"
-            let stale = tick.date.timeIntervalSince(frame.received) >= 15
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            let status = statusPanel(age: frame.age(tick.date),
+                                     place: frame.room(at: tick.date)?.name ?? "Position received",
+                                     stale: frame.statusIsStale(at: tick.date))
             GeometryReader { viewport in
-                let wide = viewport.size.width > viewport.size.height && viewport.size.width >= 550
-                let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                layout {
-                    VStack(spacing: 0) {
-                        HStack {
-                            VStack(alignment:.leading,spacing:4) {
-                                Text("My home").font(.largeTitle.bold()).tracking(-1)
-                                if frame.mapNotice == nil {
-                                    Text(frame.mapSummary).font(.subheadline).monospacedDigit()
-                                        .foregroundStyle(finish.muted)
-                                }
-                            }
-                            Spacer()
-                            Menu {
-                                Toggle("Room colours",isOn:$showRooms)
-                                Toggle("Recent positions · 5 min", isOn: $showTrail)
-                                Picker("Appearance",selection:$finish) {
-                                    ForEach(Finish.allCases,id: \.self) { style in
-                                        Text(style.rawValue).tag(style)
-                                    }
-                                }
-                            } label: {
-                                Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
-                                    .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
-                            }.accessibilityLabel("Map layers and appearance")
-                        }.padding(.horizontal,22)
-                        if let notice = frame.mapNotice {
-                            noticeView(notice)
-                        } else {
-                            Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
-                                .id(frame.floorVersion)
+                if typeSize >= .xxxLarge {
+                    // Reserve room for the map even when the header or controls wrap.
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            header
+                            floorView(at: tick.date).frame(height: max(270, viewport.size.height * 0.46))
+                            status
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
-                    ViewThatFits(in: .vertical) {
-                        statusPanel(age: age, place: place, stale: stale).fixedSize(horizontal: false, vertical: true)
-                        ScrollView { statusPanel(age: age, place: place, stale: stale) }
+                } else {
+                    let wide = viewport.size.width > viewport.size.height && viewport.size.width >= 550
+                    let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                    layout {
+                        VStack(spacing: 0) {
+                            header
+                            floorView(at: tick.date)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
+                        ViewThatFits(in: .vertical) {
+                            status.fixedSize(horizontal: false, vertical: true)
+                            ScrollView { status }
+                        }
+                        .frame(width: wide ? min(340, viewport.size.width * 0.45) : nil)
+                        .frame(maxHeight: wide ? nil : viewport.size.height * 0.52)
                     }
-                    .frame(width: wide ? min(340, viewport.size.width * 0.45) : nil)
-                    .frame(maxHeight: wide ? nil : viewport.size.height * 0.52)
                 }
             }
-        }.background(finish.canvas.ignoresSafeArea()).foregroundStyle(finish.ink).tint(finish.accent).preferredColorScheme(.light)
+        }
+        .background(palette.canvas.ignoresSafeArea())
+        .foregroundStyle(palette.ink).tint(palette.accent)
     }
 
     private func statusPanel(age: Int, place: String, stale: Bool) -> some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        let fresh = age < 15 && !stale
+        let position = fresh ? place : (age >= 120 ? "Position unavailable" : "Last known position")
+        let updated = age >= 120 ? "Waiting for the next reading" :
+            (age == 0 ? "Updated just now" : age == 1 ? "Updated 1 second ago" : "Updated \(age) seconds ago")
+        return VStack(alignment:.leading,spacing:16) {
+            layout {
                 VStack(alignment:.leading,spacing:4) {
-                    Text("Yeedi Cube").font(.title2.bold())
-                    Text(stale ? "Waiting for status" : frame.state).foregroundStyle(finish.muted)
+                    Text("Yeedi Cube").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(stale ? "Waiting for status" : frame.state).foregroundStyle(palette.muted)
                 }
-                Spacer()
-                if !stale, let level = frame.battery {
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !stale, let level = frame.battery, (0...100).contains(level) {
                     Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
-                        .foregroundStyle(finish.accent).monospacedDigit()
+                        .foregroundStyle(palette.accent).monospacedDigit().fixedSize()
+                        .accessibilityLabel("Battery")
+                        .accessibilityValue("\(level) percent")
                 }
             }
             HStack(spacing: 12) {
-                let fresh = age < 15 && !stale
-                Image(systemName: fresh ? "location.fill" : "clock")
-                    .frame(width: 38, height: 38)
-                    .foregroundStyle(fresh ? finish.accent : finish.muted)
-                    .background(finish.canvas, in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(fresh ? place : (age >= 120 ? "Position unavailable" : "Last known position"))
-                        .font(.headline)
-                    Text(age >= 120 ? "Waiting for the next reading" :
-                        (age == 0 ? "Updated just now" : "Updated \(age)s ago"))
-                        .font(.caption).foregroundStyle(finish.muted).monospacedDigit()
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: fresh ? "location.fill" : "clock")
+                        .frame(width: 38, height: 38)
+                        .foregroundStyle(fresh ? palette.accent : palette.muted)
+                        .background(palette.canvas, in: Circle()).accessibilityHidden(true)
                 }
-            }.accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(position).font(.headline)
+                    Text(updated).font(.caption).foregroundStyle(palette.muted).monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Cube position")
+            .accessibilityValue(position + ". " + updated)
             Button { showing = true } label: {
                 Label(frame.mapNotice?.action ?? "Open controls",
                       systemImage: frame.mapNotice == nil ? "slider.horizontal.3" : "arrow.right")
-                    .font(.headline).frame(maxWidth:.infinity,minHeight:54)
-                    .foregroundStyle(.white).background(finish.action,in:Capsule())
+                    .font(.headline).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(palette.onAction)
+                    .background(palette.action, in: RoundedRectangle(cornerRadius: 27))
             }
-        }.padding(24).background(.white,in:RoundedRectangle(cornerRadius:32)).shadow(color:finish.ink.opacity(0.08),radius:15,y:6).padding(12)
+            .accessibilityHint("Opens the control page, including Stop when enabled.")
+        }
+        .padding(typeSize.isAccessibilitySize ? 16 : 24)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 32))
+        .shadow(color: .black.opacity(0.08),radius: 15,y: 6).padding(12)
     }
 }
 
 struct Home: View {
+    @AppStorage("sweep.introSeen") private var introSeen = false
     @State private var frame: FloorFrame?
     @State private var showing = true
-    @State private var failed = false
+    @State private var connection = PortalState.loading
+    @State private var offline = false
     @State private var retry = 0
-    @Environment(\.scenePhase) var phase
-    var body: some View {
-        ZStack {
-            VStack(spacing:0) {
-                if showing && frame != nil {
-                    Button("Back to live map",systemImage:"chevron.left") { showing = false }
-                        .frame(maxWidth:.infinity,alignment:.leading).padding()
-                }
-                Portal(frame:$frame,showing:$showing,failure:$failed).id(retry)
-            }.allowsHitTesting(showing).accessibilityHidden(!showing)
-            if let frame, !showing { Dashboard(frame:frame,showing:$showing) }
-            if failed {
-                VStack {
-                    Text("Sweep couldn’t connect").font(.headline)
-                    Button("Try again") { frame = nil; showing = true; failed = false; retry += 1 }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.background)
+    @Environment(\.scenePhase) private var phase
+
+    private func tip(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.headline)
+                Text(detail).foregroundStyle(.secondary)
             }
-            if phase != .active { Color.black.ignoresSafeArea() }
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(.tint).accessibilityHidden(true)
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var welcome: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Image(systemName: "house.and.flag.fill").foregroundStyle(.tint)
+                    .font(.largeTitle).accessibilityHidden(true)
+                Text("Welcome to Sweep").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                tip("person.crop.circle", "Connect your Cube",
+                    "Sign in on the hosted page with your Yeedi account and choose your region.")
+                tip("map", "Find your way around",
+                    "The map appears when your Cube shares a floor. Open controls to return to the page.")
+                tip("eye", "Supervise cleaning",
+                    "Keep the Cube in sight. If Sweep loses contact, use the button on the Cube to stop it.")
+                Button { introSeen = true } label: {
+                    Text("Continue to Sweep").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint("Opens the sign-in page without starting a cleaning.")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(24).frame(maxWidth: 560)
+        }
+    }
+
+    @ViewBuilder private func connectionBar(_ note: String) -> some View {
+        HStack(spacing: 12) {
+            if connection == .retrying && !offline {
+                ProgressView().accessibilityHidden(true)
+            }
+            Text(note).font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.updatesFrequently)
+            if connection == .failed {
+                Button("Try again") {
+                    frame = nil
+                    showing = true
+                    connection = .retrying
+                    retry += 1
+                }
+                .frame(minHeight: 44)
+                .accessibilityHint("Reopens Sweep. No cleaning command will be repeated.")
+            }
+        }
+        .padding(.horizontal).padding(.vertical, 6)
+        .background(.regularMaterial)
+        .onChange(of: note, initial: true) { _, message in
+            if phase == .active { UIAccessibility.post(notification: .announcement, argument: message) }
+        }
+    }
+
+    private var session: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                if showing && frame != nil {
+                    Button("Back to map", systemImage: "chevron.left") { showing = false }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal)
+                }
+                Portal(frame: $frame, showing: $showing, connection: $connection, offline: $offline).id(retry)
+            }
+            .allowsHitTesting(showing).accessibilityHidden(!showing)
+            if let frame, !showing {
+                Dashboard(frame: frame.displayed(disconnected: offline || connection != .ready), showing: $showing)
+            }
+        }
+        // A failed status read must never cover the Stop control or reload an edit.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                let lost = frame.map { tick.date.timeIntervalSince($0.received) >= 15 } ?? false
+                if let note = connection.notice(offline: offline, heartbeatLost: lost) {
+                    connectionBar(note)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if introSeen { session } else { welcome }
+        }
+        .accessibilityHidden(phase != .active)
+        .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
     }
 }
 

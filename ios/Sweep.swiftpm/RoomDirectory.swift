@@ -2,7 +2,7 @@ import SwiftUI
 
 struct RoomDirectory: View {
     let frame: FloorFrame
-    let finish: Finish
+    let palette: Finish.Palette
     let selected: FloorFrame.Room?
     let date: Date
     let recentOnly: Bool
@@ -10,6 +10,7 @@ struct RoomDirectory: View {
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
     private struct Entry: Identifiable {
         let id: Int
         let room: FloorFrame.Room
@@ -34,23 +35,28 @@ struct RoomDirectory: View {
             dismiss()
         } label: {
             HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(colour).frame(width: 24, height: 24)
-                    .accessibilityHidden(true)
+                if !typeSize.isAccessibilitySize {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(colour).frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(room.name).font(.headline).foregroundStyle(finish.ink)
+                    Text(room.name).font(.headline).foregroundStyle(palette.ink)
                     if let age {
-                        Text(age == 0 ? "Seen just now" : "Seen \(age)s ago")
-                            .font(.subheadline).monospacedDigit().foregroundStyle(finish.muted)
+                        Text(age == 0 ? "Seen just now" : age == 1 ? "Seen 1 second ago" : "Seen \(age) seconds ago")
+                            .font(.subheadline).monospacedDigit().foregroundStyle(palette.muted)
                     } else if let area = room.area, area > 0 {
                         Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
-                            .font(.subheadline).foregroundStyle(finish.muted)
+                            .font(.subheadline).foregroundStyle(palette.muted)
                             .accessibilityLabel("About \(area, format: .number.precision(.fractionLength(1))) square metres")
                     }
                 }
-                Spacer()
-                Image(systemName: selected == room ? "checkmark" : "scope")
-                    .foregroundStyle(finish.accent).accessibilityHidden(true)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !typeSize.isAccessibilitySize || selected == room {
+                    Image(systemName: selected == room ? "checkmark" : "scope")
+                        .foregroundStyle(palette.accent).accessibilityHidden(true)
+                }
             }.frame(minHeight: 48).contentShape(Rectangle())
         }
         .accessibilityElement(children: .combine)
@@ -60,12 +66,12 @@ struct RoomDirectory: View {
 
     var body: some View {
         let matches = entries
-        let palette = finish.rooms
+        let colours = palette.rooms
         NavigationStack {
             List {
                 Section {
                     ForEach(matches) { entry in
-                        row(entry.room, colour: palette[entry.id % palette.count], age: entry.age)
+                        row(entry.room, colour: colours[entry.id % colours.count], age: entry.age)
                     }
                 } footer: {
                     if recentOnly && !matches.isEmpty {
@@ -94,8 +100,8 @@ struct RoomDirectory: View {
             }
         }
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
-        .tint(finish.accent)
-        .presentationDetents([.medium, .large])
+        .tint(palette.accent)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }

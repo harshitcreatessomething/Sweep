@@ -68,3 +68,27 @@ test('native frame clears on sign out, hides unconfirmed maps and drops paused t
   assert.deepEqual([data.rooms,data.walls,data.trail],[[],[],[]])
  }
 })
+
+test('a native frame carries the status age, not just a fresh page timestamp',()=>{
+ const send=capture()
+ assert.equal(send({...frame,statusAgeMs:75000}).statusAgeMs,75100)
+ assert.equal(send({...frame,statusAgeMs:-1}).statusAgeMs,null)
+ assert.equal(send({...frame,statusAgeMs:'42'}).statusAgeMs,null)
+ assert.equal(send(frame).statusAgeMs,null)
+})
+
+test('a failed read signals reconnection without signing out or repeating a command',async()=>{
+ const events=[],requests=[]
+ const window={webkit:{messageHandlers:{sweepFrame:{postMessage:v=>events.push(v)}}}}
+ const code=html.slice(html.indexOf('async function sync(){'),html.indexOf("$('retrySession').onclick"))
+ const run=new Function('window','api',`
+ let main={hidden:false},saving=false,reading=false,importing=false,document={hidden:false},
+     fwSession=1,fileEpoch=1,floor=null,cover={},backupVersion,controlTicket='old',recovering=false
+ const $=()=>({hidden:true}),disarm=()=>{}
+ ${code}
+ return async()=>{await sync();return controlTicket}
+ `)(window,async q=>{requests.push(q.op);throw Error('offline')})
+ assert.equal(await run(),null)
+ assert.deepEqual(events,['reconnecting'])
+ assert.deepEqual(requests,['read'])
+})
