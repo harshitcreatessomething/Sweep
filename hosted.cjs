@@ -7,11 +7,12 @@ const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,enableRemote=false,archive=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
+ const zones=remote&&zoneRuns===true
  const {control,interrupt,sampleStatus}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
@@ -44,7 +45,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  function start(country,saved,guest=null){
   let mapStore
-  const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
+  const hosted={remote,zones,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    mapStore=boxes.cache(alias,floorStore(country,uid,alias))
@@ -480,6 +481,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='control'){
     const r=s.robot
     if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
+    const zoneRun=q.action==='ZoneRun',planned=zoneRun||q.action==='RoomRun'
+    // There is only one reviewed target per session. Consume it synchronously,
+    // even if the submission is malformed or a later check fails.
+    const plan=planned?s.plan:null
+    if(planned)s.plan=null
     const ticket=s.tickets?.get(q.ticket)
     if(!interrupt(q.action)){
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
@@ -487,15 +493,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(!limit(hash('controls',r.id),160))return send(429)
      // A start now would leave a moving Cube without anyone signed in to stop it.
      if(r.erasing)return send(409,{error:'Your Sweep data is being deleted. Nothing was sent.'})
+     // Never let a changed action turn a reviewed spot into a whole-home start.
+     if(!planned&&('plan' in q||'corners' in q||'box' in q)){
+      s.plan=null
+      return send(400,{error:'This control cannot use a cleaning plan.'})
+     }
     }
-    let plan
     // Edits and backup reconciliation can race the final Yeedi reads in another tab.
-    const sameView=()=>!s.pending&&!s.hold&&plan.view===roomView(r.client)
-    if(q.action==='RoomRun'){
-     plan=s.plan;s.plan=null
-     if(!roomRuns||!plan||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
+    const sameView=()=>!s.pending&&!s.hold&&!r.erasing&&plan.view===roomView(r.client)&&(!zoneRun||
+     ticket.until>now()&&plan.mid===r.client.floor()?.active()&&plan.revision===r.client.floor()?.snapshot()?.revision)
+    if(planned){
+     if(!(zoneRun?zones:roomRuns)||!plan||plan.action!==q.action||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
         plan.epoch!==r.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
-        q.confirm!==true||!sameView())return send(400,{error:'Compare your route again.'})
+        zoneRun&&(ticket.revision!==plan.revision||ticket.graph!==plan.graph||
+         Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
+        q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
     const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan)
     return send(200,{...result,at:now()})
@@ -581,13 +593,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,history:r.client.floor()?.history()??null,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
+    if(zones&&!s.guest)info.zoneEnabled=true
+    if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
      info.ticket=crypto.randomUUID()
-     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns?roomView(r.client):undefined})
+     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns||zones?roomView(r.client):undefined,
+      ...(zones&&{revision:floor?.revision,graph:r.client.coverage()?.snapshot().graph})})
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
@@ -601,6 +616,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash('checks',r.id),36))return send(429)
     return send(200,await r.client.handle({op:'sensors',batch:q.batch}))
    }
+   if(q.op==='zonePlan'){
+    if(!zones||s.guest||!r.users.has(s))return send(403)
+    s.plan=null
+    if(!limit(hash('plans',r.id),45))return send(429)
+    const book=r.client.floor(),mid=book?.active(),floor=book?.snapshot(),map=r.client.coverage()?.snapshot()
+    if(r.pending||s.pending||s.hold||!mid||mid==='0'||!floor||!map||map.waiting||
+       !Number.isSafeInteger(q.floorRevision)||q.floorRevision!==floor.revision||!Number.isSafeInteger(q.graph)||q.graph!==map.graph||
+       Object.keys(q).some(k=>!['op','binding','corners','floorRevision','graph'].includes(k)))return send(400,{error:'Refresh the floor and draw the rectangle again.'})
+    const {box,room}=require('./zone.cjs').hostedPlan(q.corners,floor)
+    if(!map.rooms.some(item=>item.id===room.room)||!r.client.hasLiveOutline(room))return send(400,{error:'Wait for the Cube to confirm this room.'})
+    const token=crypto.randomUUID()
+    s.plan={action:'ZoneRun',token,box,mid,revision:floor.revision,ids:[room.room],outline:JSON.stringify(room.points),
+     graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+    return send(200,{plan:token,box})
+   }
    if(q.op==='route'){
     if(!limit(hash('plans',r.id),45))return send(429)
     s.plan=null
@@ -612,7 +642,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const current=mid&&mid!=='0'&&Number.isInteger(q.floorRevision)&&q.floorRevision===book.snapshot()?.revision
      if(current&&roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
-      s.plan={token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+      s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
       return send(200,{...route,plan:token})
      }
      return send(200,route)

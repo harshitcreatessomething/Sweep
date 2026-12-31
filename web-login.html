@@ -240,6 +240,17 @@ header{background:#f0f4fb;border:none}
 /* Touch targets: the narrow map tools and the steering confirmation. */
 .tools button,#arm{min-height:44px}
 #targets button:disabled{color:#52627a;opacity:1}
+#spot{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid #dbe3f0}
+#spot p{margin:6px 0;font-size:14px;line-height:1.45}
+#spot button{min-height:44px}
+#spot .between{gap:12px;flex-wrap:wrap}
+#spot #zoneDraw{width:auto;flex:1}
+#spot #zoneCancel{padding-inline:6px}
+#cleanPane:has(#zoneCancel:not([hidden])) #preferences{grid-row:auto}
+#spot label{display:flex;gap:10px;align-items:center;min-height:44px;margin:8px 0}
+#spot input{width:20px;height:20px;flex:none;margin:0;accent-color:#2455db}
+#zoneNow{width:100%}
+#zoneInfo{color:#1740ac}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -363,6 +374,7 @@ let cover={},chosen=[],scan=0
 const avoided=new Set()
 let comparison=0,activeView=0
 function view(i,fromTab=false){
+ if(i!==3&&zoneReview)clearZone()
  if(i!==4)disarm()
  if(i!==1){
   $('runConsent').checked=false
@@ -840,7 +852,7 @@ function paint(){
  travel.style.width=travel.style.height=100*zoom+'%'
  $('meta').textContent='Estimated · '+g.area+' m² reached'
 }
-layer.onclick=()=>{showTravel=!showTravel;render();paint();positionView()}
+layer.onclick=()=>{if(zoneReview)clearZone();showTravel=!showTravel;render();paint();positionView()}
 for(const id of ['plus','minus','fit'])$(id).addEventListener('click',paint)
 function statusLine(state,compact=false){
  if(!state)return 'Cube unavailable'
@@ -1096,6 +1108,16 @@ drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idl
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
+const spot=document.createElement('section')
+spot.id='spot';spot.hidden=true
+spot.innerHTML=`<div class="between"><button type="button" class="secondary" id="zoneDraw">Draw a spot</button>
+<button type="button" class="link" id="zoneCancel" hidden>Cancel</button></div>
+<p id="zoneHint"></p><p id="zoneInfo" role="status"></p>
+<div id="zoneReview" hidden><strong id="zoneSize"></strong>
+<p>The Cube can travel outside this area to reach it. Keep the route clear.</p>
+<label><input type="checkbox" id="zoneConsent">I’m here to supervise this spot.</label>
+<button class="primary" data-cmd="ZoneRun" id="zoneNow" disabled>Start spot cleaning</button></div>`
+cleanPane.prepend(spot)
 toolsPanel.append(cleanPane,drivePane)
 const settingsRows=[
  ['Mode','mode',[[1,'Vacuum'],[0,'Vac + mop']]],
@@ -1111,6 +1133,77 @@ for(const [title,field,options] of settingsRows){
  $('preferences').append(row)
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
+/*ZONE_DRAWING*/
+let zoneReview=null
+const drawing=zoneDrawing(reviewSpot)
+function clearZone(message=''){
+ zoneReview=null
+ drawing.end()
+ $('zoneDraw').textContent='Draw a spot'
+ $('zoneCancel').hidden=$('zoneReview').hidden=$('zoneNow').disabled=true
+ $('zoneConsent').checked=false
+ $('zoneInfo').textContent=message
+ $('zoneSize').textContent=''
+ buttons()
+}
+function zoneReady(){
+ const z=zoneReview,st=remoteState
+ const current=!document.hidden&&controlTicket&&Date.now()<ticketUntil&&!busy&&!expect
+ const mapped=floor&&!floor.previous&&!cover.waiting&&!selected&&Number.isInteger(cover.graph)&&
+  Number.isInteger(floor.revision)&&floor.rooms.some(r=>r.closed)
+ const ready=current&&mapped&&st?.clean==='idle'&&st.dock==='charging'&&st.battery>=20&&!st.pendingArea&&!st.jobIds?.length
+ $('zoneDraw').disabled=!ready
+ $('zoneHint').textContent=!mapped?'Wait for a confirmed room outline to draw a spot.':
+  !ready?'Needs an idle Cube on its dock, at least 20% battery and no pending job.':''
+ if(!z)return
+ if(!ready||spot.hidden||activeView!==3||showTravel||z.revision!==floor.revision||z.graph!==cover.graph||z.floor!==cover.floorVersion){
+  clearZone('Map or status changed. Draw another spot when ready.')
+  return
+ }
+ if(performance.now()>=z.until){clearZone('Spot expired. Draw it again to review.');return}
+ $('zoneNow').disabled=!z.plan||!$('zoneConsent').checked
+}
+async function reviewSpot(corners){
+ zoneReady()
+ const z=zoneReview
+ if(!z||z.box)return
+ z.box=corners
+ if(corners[2]-corners[0]<1000||corners[3]-corners[1]<1000){
+  clearZone('Each side needs at least 1 m. Draw a larger spot.')
+  return
+ }
+ $('zoneInfo').textContent='Checking the spot against the map…'
+ const start=performance.now()
+ try{
+  const data=await api({op:'zonePlan',corners,floorRevision:z.revision,graph:z.graph})
+  if(zoneReview!==z)return
+  if(!data.plan||!Array.isArray(data.box)||data.box.length!==4||!corners.every((n,i)=>n===data.box[i]))throw Error('Area changed. Draw the spot again.')
+  z.plan=data.plan;z.until=start+60000
+  zoneReady()
+  if(zoneReview!==z)return
+  if(!drawing.show(corners))return clearZone('Map changed. Draw a new spot.')
+  $('zoneInfo').textContent='Confirm within one minute.'
+  $('zoneSize').textContent=[0,1].map(i=>((corners[i+2]-corners[i])/1000).toLocaleString(undefined,{maximumFractionDigits:3})+' m').join(' × ')
+  $('zoneReview').hidden=false
+  buttons()
+ }catch(err){if(zoneReview===z)clearZone(err.name==='Error'?err.message:'Connection lost. No spot was started.')}
+}
+$('zoneDraw').onclick=()=>{
+ zoneReady()
+ if(spot.hidden||activeView!==3||$('zoneDraw').disabled)return
+ clearZone();clearPlan();$('dismiss').click()
+ if(showTravel){showTravel=false;render();paint();positionView()}
+ preferMap=false
+ if(!drawing.begin())return clearZone('Wait for a confirmed room outline.')
+ zoneReview={revision:floor.revision,graph:cover.graph,floor:cover.floorVersion,until:Infinity}
+ $('zoneDraw').textContent='Redraw spot'
+ $('zoneCancel').hidden=false
+ $('zoneInfo').textContent='Keep each side between 1 and 10 m, clear of walls.'
+ buttons()
+ $('canvas').scrollIntoView({block:'nearest'})
+}
+$('zoneConsent').onchange=zoneReady
+$('zoneCancel').onclick=()=>clearZone()
 let settingsEpoch=0,settingsUntil=0
 function settingsNote(text,alert=false){
  $('settingsNote').textContent=text
@@ -1230,13 +1323,14 @@ function buttons(){
  arm.disabled=!canSteer||busy
  const remaining=Math.ceil((armedUntil-Date.now())/1000)
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
- $('controlNote').textContent=note
+ const drawingSpot=$('zoneCancel').hidden===false
+ $('controlNote').textContent=note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=!running&&(performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
+ go.disabled=!running&&(drawingSpot||performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
  const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
  if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
- for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
+ for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
 }
 $('nearby').onchange=()=>{
@@ -1246,6 +1340,7 @@ $('nearby').onchange=()=>{
  buttons()
 }
 function expireControls(){
+ if(!spot.hidden)zoneReady()
  if(settingsUntil&&Date.now()>=settingsUntil)resetSettings()
  if(panel.hidden)return
  if(!$('routine').hidden)runReady()
@@ -1264,7 +1359,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
-function suspendControls(){resetSettings();$('runConsent').checked=false;controlTicket=null;disarm()}
+function suspendControls(){if(zoneReview)clearZone();resetSettings();$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
@@ -1291,6 +1386,9 @@ function updateRemote(result,sent){
  ticketUntil=sent+15000
  controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
  panel.hidden=cleanTab.hidden=driveTab.hidden=!(result.remoteEnabled||result.ticket)
+ spot.hidden=panel.hidden||result.zoneEnabled!==true
+ zoneReady()
+ if(zoneReview)drawing.refresh()
  if(panel.hidden){resetSettings();disarm();if(activeView>=3)view(0);return}
  if(first)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
@@ -1316,7 +1414,7 @@ function updateRemote(result,sent){
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){
-  feedback('A '+(result.late==='RoomRun'?'room cleaning':result.late)+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
+  feedback('A '+(result.late==='RoomRun'?'room cleaning':result.late==='ZoneRun'?'spot cleaning':result.late)+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
   lateNote=true
  }else if(lateNote&&!result.late){lateNote=false;feedback('')}
  buttons()
@@ -1329,14 +1427,18 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=pressedAction(button)
+ if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
  const setting=button.dataset.setting
  if(setting||$('readSettings').disabled)resetSettings()
  const epoch=settingsEpoch
- const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
+ const box=action==='ZoneRun'?zoneReview.box:null
+ const request=box?{op:'control',ticket:controlTicket,action,plan:zoneReview.plan,confirm:true}:
+  {op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
   allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
+ if(zoneReview)clearZone()
  const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
  if(roomIds){request.plan=shownRoute.plan;request.confirm=true;clearPlan()}
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
@@ -1344,9 +1446,9 @@ async function operate(e){
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const start=['Start','Resume','RoomRun'].includes(action)
+  const start=['Start','Resume','RoomRun','ZoneRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(start||states)expect={action,start,states,roomIds,at:response.at,time:Date.now()}
+  if(start||states)expect={action,start,states,roomIds,box,at:response.at,time:Date.now()}
   if(setting){
    feedback('')
    if(epoch===settingsEpoch)void readSettings(setting,action)
@@ -1471,6 +1573,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ spot.hidden=true;clearZone()
  resetSettings()
  resetFiles()
  clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()

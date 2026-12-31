@@ -514,10 +514,12 @@ test('room jobs require a single-use plan, owner, matching map and docked Cube',
  assert.deepEqual(sent.map(({act,content})=>({act,content})),[{act:'start',content:{type:'spotArea',value:'1'}}])
 })
 
-async function remotePair(t,now,options={}){
+async function remotePair(t,now,options={},lines){
  const origin='https://test.example',dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-test-'))
+ let redraw
  const server=create({origin,dir,enableRemote:true,testEmail:"one@example.com",key:Buffer.alloc(32,8),now,...options,listen(session,active,options){
-  options.onDrawing({mid:'1',at:100,lines:[{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]})
+  redraw=options.onDrawing
+  options.onDrawing({mid:'1',at:100,lines:lines??[{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]})
   return {snapshot:()=>({status:'mock'}),close(){}}
  }})
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
@@ -544,7 +546,7 @@ async function remotePair(t,now,options={}){
   await c({op:'login',country:'ca',email:'one@example.com',password:'fake'})
   await c({op:'select',index:0})
  }
- return {a,b,read,login}
+ return {a,b,read,login,draw:lines=>redraw({mid:'1',at:101,lines})}
 }
 
 test('settings readback is owner-only and reads only the four hosted preferences',async t=>{
@@ -713,4 +715,244 @@ test('a fresh status ticket cannot arm a comparison made from stale editor label
   assert.equal(preview.plan,undefined)
  }
  assert.ok((await a({...route,floorRevision:current})).plan)
+})
+
+const zoneCorners=[1500,1700,400,300]
+async function zonePair(t,options={},lines){
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ let time=100000
+ const {a,b,login,read,draw}=await remotePair(t,()=>time,{zoneRuns:true,...options},lines)
+ await login(a)
+ await a(read)
+ const frame=await a(read)
+ const view={graph:frame.coverage.graph,floorRevision:frame.floor.revision}
+ const request={op:'zonePlan',corners:zoneCorners,...view}
+ const plan=async()=>{const p=await a(request);assert.ok(p.plan);return p.plan}
+ const run=async(token,code=400,extra={},tab=a)=>tab({op:'control',action:'ZoneRun',ticket:(await tab(read)).ticket,plan:token,confirm:true,...extra},code)
+ return {a,b,login,read,draw,frame,view,request,plan,run,advance:ms=>time+=ms}
+}
+
+test('zone cleaning sends a normalized customArea once, independently of room cleaning',async t=>{
+ const {frame,a,request,run,advance}=await zonePair(t)
+ assert.equal(frame.zoneEnabled,true)
+ const {plan,box}=await a(request)
+ assert.ok(plan)
+ assert.deepEqual(box,[400,300,1500,1700])
+ assert.deepEqual(cloud.writes(),[])
+ const sent=[]
+ cloud.data.clean_V2=body=>{sent.push(body);return {}}
+ assert.equal((await run(plan,200)).ack,true)
+ advance(30000)
+ await run(plan)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ assert.deepEqual(sent.map(({act,content})=>({act,content})),[{act:'start',content:{type:'customArea',value:box.join(',')}}])
+})
+
+test('zone cleaning is opt-in separately, requires the remote and excludes guests',async t=>{
+ for(const flags of [{zoneRuns:undefined,roomRuns:true},{enableRemote:false}]){
+  const {a,frame,request}=await zonePair(t,flags)
+  assert.equal(frame.zoneEnabled,undefined)
+  await a(request,403)
+  await a({op:'control',action:'ZoneRun',plan:'forged',confirm:true,ticket:frame.ticket},flags.enableRemote===false?403:400)
+ }
+ const {b,read,request,plan}=await zonePair(t,{guests:['two@example.com']})
+ await b({op:'login',country:'ca',email:'two@example.com',password:'fake'})
+ await b({op:'select',index:0})
+ const guest=await b(read)
+ assert.equal(guest.zoneEnabled,undefined)
+ assert.equal(guest.ticket,undefined)
+ await b(request,403)
+ await b({op:'control',action:'ZoneRun',plan:await plan(),confirm:true},403)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('zone cleaning accepts integer millimetres only, never grows or clips a box and needs current geometry',async t=>{
+ const wide=[{room:'1',closed:true,points:[[-2000,-2000],[11000,-2000],[11000,11000],[-2000,11000],[-2000,-2000]]}]
+ const {a,request}=await zonePair(t,{},wide)
+ for(const corners of [[0,0,999,1000],[0,0,1000,999],[0,0,1000,10001],[0,0,10001,1000],
+  [0,0,1000,1000.5],[0,0,'1000',1000],[0,0,1000,1000,1],[-2500,0,1000,1000],[-2000,0,1000,1000],null]){
+  assert.equal((await a({...request,corners},400)).plan,undefined)
+ }
+ for(const bad of [{graph:request.graph+1},{graph:undefined},{floorRevision:'previous'},
+  {floorRevision:request.floorRevision+1},{floorRevision:undefined},{box:[0,0,1000,1000]}])await a({...request,...bad},400)
+ for(const corners of [[0,0,10000,10000],[-500,-500,500,500]]){
+  const result=await a({...request,corners})
+  assert.ok(result.plan)
+  assert.deepEqual(result.box,corners)
+ }
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('zone cleaning requires a single closed room even with all four corners on known floor',async t=>{
+ // A notch only 10 mm wide crosses the top edge between its endpoints.
+ const notch=[[0,0],[3000,0],[3000,2000],[956,2000],[956,1000],[946,1000],[946,2000],[0,2000],[0,0]]
+ for(const lines of [
+  [{room:'1',closed:true,points:notch}],
+  [{room:'1',closed:false,points:[[0,0],[2000,0],[2000,2000],[0,2000]]}],
+  [{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]},
+   {room:null,closed:false,points:[[700,750],[950,1110]]}],
+  [{room:'1',closed:true,points:[[0,0],[1000,0],[1000,2000],[0,2000],[0,0]]},
+   {room:'0',closed:true,points:[[1000,0],[2000,0],[2000,2000],[1000,2000],[1000,0]]}]
+ ]){
+  const {a,request}=await zonePair(t,{},lines)
+  // Prove the same concave room is usable where the notch is clear.
+  if(lines[0].points===notch)assert.ok((await a({...request,corners:[1200,300,2500,1700]})).plan)
+  assert.equal((await a(request,400)).plan,undefined)
+  assert.deepEqual(cloud.writes(),[])
+ }
+})
+
+test('zone cleaning rechecks the drawing when a wall arrives during preflight',async t=>{
+ const {draw,plan,run}=await zonePair(t)
+ const token=await plan()
+ let changed=false
+ cloud.data.getChargeState=()=>{
+  draw([{room:null,closed:false,points:[[700,750],[950,1110]]}])
+  changed=true
+  return {isCharging:1}
+ }
+ await run(token)
+ assert.ok(changed)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('zone cleaning binds the action, tab, explicit confirmation, ticket and reviewed coordinates',async t=>{
+ const {a,b,read,login,plan,view,run,advance}=await zonePair(t,{roomRuns:true})
+ await login(b)
+ await run(await plan(),400,{},b)
+ await run(await plan(),400,{confirm:false})
+ await run(await plan(),400,{corners:[100,100,1500,1500]})
+ await run(await plan(),400,{box:[100,100,1500,1500]})
+ await run(await plan(),400,{action:'RoomRun'})
+ await run(await plan(),400,{action:'Start'})
+ const rooms=await a({op:'route',ids:['1'],base:'0',...view})
+ assert.ok(rooms.plan)
+ await run(rooms.plan)
+ const current=await plan(),{ticket}=await a(read)
+ advance(16000)
+ await a({op:'control',action:'ZoneRun',confirm:true,plan:current,ticket},400)
+ const expiredPlan=await plan()
+ advance(61000)
+ await run(expiredPlan)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+for(const drawing of ['unchanged','changed outline','new wall']){
+ test('zone cleaning checks the final drawing on the same floor with '+drawing,async t=>{
+  const {plan,run}=await zonePair(t)
+  const token=await plan()
+  const edge=drawing==='changed outline'?1250:2000
+  const info={2:['1;0,0;'+edge+',0;'+edge+',2000;0,2000;0,0']}
+  if(drawing==='new wall')info[1]=['3;1000,500;1000,900']
+  let checked=false
+  cloud.data.getChargeState=()=>{
+   cloud.data.getMapInfo_V2=()=>{checked=true;return {mid:'1',using:1,info}}
+   return {isCharging:1}
+  }
+  await run(token,drawing==='unchanged'?200:400)
+  assert.ok(checked)
+  assert.deepEqual(cloud.writes(),drawing==='unchanged'?['clean_V2']:[])
+ })
+}
+
+for(const change of ['low battery','off dock','already moving','pending rooms','pending zone','changed graph','cached map','floor switch','stale label','expired during status']){
+ test('zone cleaning stops before dispatch on '+change,async t=>{
+  const {b,login,plan,run,advance,view}=await zonePair(t)
+  await login(b)
+  const token=await plan()
+  if(change==='low battery')cloud.data.getBattery={value:19}
+  if(change==='off dock')cloud.data.getChargeState={isCharging:0}
+  if(change==='already moving')cloud.data.getCleanInfo_V2={state:'clean'}
+  if(change==='pending rooms')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'spotArea',value:'1'}}}
+  if(change==='pending zone')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'customArea',value:'0,0,1500,1500'}}}
+  if(change==='changed graph')cloud.data.getMapSet_V2.subsets[1][5]=999
+  if(change==='cached map'){
+   cloud.silent.add('getMapInfo_V2')
+   cloud.data.getCachedMapInfo={info:[{mid:'1',using:1}]}
+  }
+  if(change==='floor switch')cloud.data.getChargeState=()=>{cloud.data.getMapInfo_V2={mid:'2',using:1};return {isCharging:1}}
+  if(change==='stale label')await b({op:'edit',room:'1',revision:view.floorRevision,names:['Other']})
+  if(change==='expired during status')cloud.data.getChargeState=()=>{advance(61000);return {isCharging:1}}
+  await run(token)
+  assert.deepEqual(cloud.writes(),[])
+ })
+}
+
+test('zone cleaning allows Stop during preflight and never proceeds afterward',async t=>{
+ const {b,login,plan,run}=await zonePair(t)
+ await login(b)
+ const token=await plan()
+ const started=Promise.withResolvers(),release=Promise.withResolvers(),mock=global.fetch
+ t.after(()=>{release.resolve();global.fetch=mock})
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getChargeState'){
+   started.resolve()
+   await release.promise
+  }
+  return mock(url,options)
+ }
+ const sent=[]
+ cloud.data.clean_V2=body=>{sent.push(body.act);return {}}
+ const pending=run(token)
+ await Promise.race([started.promise,pending.then(()=>assert.fail('Preflight was skipped'))])
+ await b({op:'control',action:'Stop'})
+ release.resolve()
+ await pending
+ assert.deepEqual(sent,['stop'])
+})
+
+test('zone cleaning consumes a plan even when acknowledgement is lost and holds other starts',async t=>{
+ const {b,login,plan,run,advance,read}=await zonePair(t)
+ await login(b)
+ const token=await plan()
+ cloud.silent.add('clean_V2')
+ await run(token)
+ cloud.silent.clear()
+ advance(2000)
+ await b({op:'control',action:'Start',ticket:(await b(read)).ticket},400)
+ advance(24000)
+ await run(token)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
+test('zone cleaning cannot use a saved room missing from the latest drawing',async t=>{
+ const {a,draw,read,request,frame}=await zonePair(t)
+ assert.ok((await a(request)).plan)
+ draw([{room:null,closed:false,points:[[3000,0],[3000,3000]]}])
+ const {floor,coverage}=await a(read)
+ assert.notEqual(floor.revision,frame.floor.revision)
+ assert.ok(floor.rooms.some(room=>room.room==='1'&&room.closed))
+ assert.equal((await a({...request,floorRevision:floor.revision,graph:coverage.graph},400)).plan,undefined)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('zone cleaning starts the shared watch and flags a write overtaken by Stop',async()=>{
+ for(const late of [false,true]){
+  const started=Promise.withResolvers(),release=Promise.withResolvers(),sent=[]
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',battery:60,dock:'charging'}},
+   async checkRooms(){return '1'},async checkActiveFloor(){},
+   async remote(action){
+    sent.push(action)
+    if(late&&action==='ZoneRun'){started.resolve();await release.promise}
+   }
+  }}
+  const plan={action:'ZoneRun',mid:'1',ids:['1'],until:60000,box:[400,300,1500,1700]}
+  const pending=control(r,{action:'ZoneRun'},()=>true,()=>1000,plan)
+  if(late){
+   await Promise.race([started.promise,pending.then(()=>assert.fail('Mock write never started'))])
+   await control(r,{action:'Stop'},()=>true,()=>1000)
+   release.resolve()
+   await assert.rejects(pending)
+   assert.equal(r.late.action,'ZoneRun')
+   assert.equal(r.startWatch,null)
+  }else{
+   assert.equal((await pending).ack,true)
+   assert.equal(r.startWatch.until,26000)
+  }
+  assert.deepEqual(sent,late?['ZoneRun','Stop']:['ZoneRun'])
+ }
 })
