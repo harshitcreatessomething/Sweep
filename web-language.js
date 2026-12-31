@@ -69,7 +69,7 @@
    return window.sweepPhrase('3D view of your floor. It shows {0}, set in the Yeedi app. Drag or use the arrow keys to turn it. Use the room list to choose rooms.',words)
   }
   if(el.classList.contains('lastRun'))return translate(text)
-  if(el.closest('#todayRooms b,#replayRooms li span,#choices,#list .room b,#avoidList,#scoreRows span,#runList,option[value]:not([value=""]),#language option,#plan,#travel,#roomProfiles strong'))return text
+  if(el.closest('#todayRooms b,#replayRooms li span,#choices button,#list .room b,#avoidList,#scoreRows span,#runList,option[value]:not([value=""]),#language option,#plan,#travel,#roomProfiles strong'))return text
   if(el.closest('#targets button'))return text.endsWith(' · Avoid')?text.slice(0,-8)+' '+lookup('· Avoid'):text
   // A status can end with the rooms of the job. Their names stay as the household wrote them.
   if(el.dataset.label&&text.startsWith(el.dataset.label)){
