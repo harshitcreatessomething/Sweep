@@ -1,9 +1,9 @@
 'use strict'
-const {page:editor}=require('./studio.cjs')
-const fs=require('node:fs'),path=require('node:path')
+const {page:editor,source}=require('./studio.cjs')
+const path=require('node:path')
 function page(){
  const template=editor()
- const auth=fs.readFileSync(path.join(__dirname,'web-login.html'),'utf8')
+ const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
  return template.slice(0,template.indexOf('<section id="pair"'))+markup+
  template.slice(template.indexOf('<main hidden>'),template.indexOf('async function api('))
@@ -17,6 +17,6 @@ function page(){
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+
  script+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
- fs.readFileSync(path.join(__dirname,'web-trail.html'),'utf8')+'</html>'
+ source(path.join(__dirname,'web-trail.html'))+'</html>'
 }
 module.exports={page}

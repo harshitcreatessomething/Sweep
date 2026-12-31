@@ -1,0 +1,5 @@
+# The page is built by matching source text, and the containers run on Linux.
+# Without this, Git for Windows checks these files out with CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
