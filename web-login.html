@@ -891,7 +891,7 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
 drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a stop. A delayed connection can leave the Cube moving.</p>
 <p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
-<div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Stop':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
+<div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
 toolsPanel.append(cleanPane,drivePane)
@@ -903,6 +903,7 @@ for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+const commandOf=button=>button.dataset.cmd==='Stop'&&activeView===4?'StopAll':button.dataset.cmd
 let holdUntil=0
 function buttons(){
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
@@ -923,7 +924,6 @@ function buttons(){
  $('controlNote').textContent=note
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=!running&&(Date.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
- panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4&&idle?'Brake':'Stop'
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
@@ -987,6 +987,7 @@ function updateRemote(result,sent){
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){feedback(statusLine(result.state));expect=null}
   else expireControls()
  }
+ if(result.late)feedback('Your '+result.late+' may have reached the Cube after you stopped it. Watch the Cube and press Stop again if it moves.',true)
  buttons()
 }
 async function operate(e){
@@ -996,14 +997,15 @@ async function operate(e){
  expireControls();buttons()
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
- const action=button.dataset.cmd==='Stop'&&activeView===4&&remoteState?.clean==='idle'?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
+ const action=commandOf(button)
+ const survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
  busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
  try{
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],Dock:['goCharging','goCharge']}[action]
+  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(states)expect={action,states,at:response.at,time:Date.now()}
   feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}

@@ -120,7 +120,7 @@ test('an interrupt cannot release the gate or confirm the old start before it se
  await assert.rejects(run('Start'),{userMessage:/Wait/})
  clock+=701
  await run('Start')
- assert.deepEqual(sent,['Start','Stop','Stop','Start'])
+ assert.deepEqual(sent,['Start','Stop','Start'])
 })
 test('a superseded steering request always brakes, even after its browser goes away',async t=>{
  t.mock.timers.enable({apis:['setTimeout']})
@@ -250,34 +250,41 @@ test('a move that settles before its brake gets exactly one brake, and a failed 
   if(lost)assert.match(result,/unconfirmed/);else assert.equal(result,'ack')
  }
 })
-test('a drive tab brake also ends a cleaning that its old idle status did not show',async()=>{
- const sent=[]
- const r={state:{clean:'idle'},users:new Set(),client:{async handle(){return null},async remote(action){sent.push(action);if(sent.length===3)throw Error()}}}
- await control(r,{action:'Brake'},()=>true,()=>100)
- assert.deepEqual(sent,['Brake','Stop'])
- await assert.rejects(control(r,{action:'Brake'},()=>true,()=>100),{userMessage:/No confirmation/})
- assert.deepEqual(sent,['Brake','Stop','Brake','Stop'])
+test('each stop action sends only what it names, and nothing repeats it',async()=>{
+ for(const [action,expected] of [['Brake',['Brake']],['Stop',['Stop']],['Pause',['Pause']],['StopAll',['Brake','Stop']]])for(const lost of [false,true]){
+  const sent=[]
+  const r={users:new Set(),startUntil:9e9,client:{async handle(){return null},async remote(a){sent.push(a);if(lost)throw Error()}}}
+  const result=await control(r,{action},()=>true,()=>100).then(()=>'ack',e=>e.userMessage)
+  assert.deepEqual(sent,expected)
+  if(lost)assert.match(result,/No confirmation/);else assert.equal(result,'ack')
+  assert.equal(r.startUntil,lost||action==='Brake'?9e9:0)
+ }
+ const {wire,interrupt}=require('./remote.cjs'),{actions}=require('./server.cjs')
+ assert.ok(['Stop','Pause','Brake','StopAll'].every(interrupt))
+ assert.throws(()=>wire('StopAll',actions),{userMessage:/Unknown control/}) // Never one robot command.
 })
-
-test('a start, resume or dock that settles after Stop or Pause is halted once more',async()=>{
- for(const [action,clean] of [['Start','idle'],['Resume','paused'],['Dock','idle']])for(const halt of ['Stop','Pause','Brake'])for(const lost of [false,true]){
+test('a start, resume or dock that settles after a stop is reported and never followed by an automatic command',async()=>{
+ for(const [action,clean] of [['Start','idle'],['Resume','paused'],['Dock','idle']])for(const halt of ['Stop','Pause','StopAll'])for(const lost of [false,true]){
   const sent=[],started=Promise.withResolvers(),late=Promise.withResolvers()
+  let clock=1000
   const r={users:new Set(),client:{
    async handle(){return {clean,dock:'not charging'}},
    async remote(a){sent.push(a);if(a===action){started.resolve();await late.promise}}
   }}
-  const run=a=>control(r,{action:a},()=>true,()=>100)
+  const run=a=>control(r,{action:a},()=>true,()=>clock)
   const old=run(action)
   await started.promise
   await run(halt)
-  const first=sent.length
+  assert.equal(r.late,undefined)
+  const before=[...sent]
   if(lost)late.reject(Error());else late.resolve()
   await assert.rejects(old)
-  assert.deepEqual(sent.slice(first),[halt==='Brake'?'Stop':halt])
-  assert.equal(sent.filter(a=>a===action).length,1)
+  assert.deepEqual(sent,before)
+  assert.deepEqual(r.late,{action,at:clock})
+  await run('Stop') // The owner's own next stop clears the warning.
+  assert.equal(r.late,null)
  }
 })
-
 test('the main button cannot start or resume a cleaning just after it said something else',()=>{
  const html=require('./web-page.cjs').page(),source=html.slice(html.indexOf('let holdUntil=0'),html.indexOf("$('nearby').onchange"))
  let clock=1000,later

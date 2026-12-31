@@ -2,11 +2,16 @@
 // The hosted remote has its own narrow vocabulary. Never accept a cloud payload.
 const moves={Forward:'forward',Back:'backward',Left:'SpinLeft',Right:'SpinRight',Brake:'stop'}
 const settings=['Vacuum','Vac + mop','Quiet','Normal','Max','Low','Mid','High','Once','Twice']
-const allowed=['Start','Resume','Pause','Stop','Dock',...settings,...Object.keys(moves)]
-const interrupt=a=>['Stop','Pause','Brake'].includes(a)
+const commands=['Start','Resume','Pause','Stop','Dock',...settings,...Object.keys(moves)]
+// Every action sends the one command it names, once. StopAll is the exception by
+// design: Stop on the steering screen ends a manual move and a cleaning, because
+// the last status cannot tell which of them is running. It repeats neither.
+const parts={StopAll:['Brake','Stop']}
+const allowed=[...commands,...Object.keys(parts)]
+const interrupt=a=>['Stop','Pause','Brake','StopAll'].includes(a)
 function reject(userMessage){throw Object.assign(Error(),{userMessage})}
 function wire(action,actions){
- if(!allowed.includes(action))reject('Unknown control.')
+ if(!commands.includes(action))reject('Unknown control.')
  if(Object.hasOwn(moves,action))return ['move',{act:moves[action]}]
  return actions[action]
 }
@@ -25,7 +30,8 @@ async function control(r,q,current,now){
   try{await client.remote(action)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
- if(halt)r.halt={id,action:a==='Brake'?'Stop':a}
+ if(halt)r.halted=id
+ if(r.late)r.late=null
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
  r.pending=(r.pending||0)+1
@@ -65,15 +71,13 @@ async function control(r,q,current,now){
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(a==='Start'||a==='Resume')r.startUntil=began+25000
-  // The drive tab shows Brake from its last status. That can be older than a
-  // cleaning started elsewhere, which only Stop ends.
-  const results=await Promise.allSettled((a==='Brake'?['Brake','Stop']:[a]).map(send))
-  // Stop or Pause may have overtaken this command on its way to the Cube. The
-  // gate is still closed, so no newer job can exist. Halt once more.
-  if(['Start','Resume','Dock'].includes(a)&&r.halt?.id>id)await send(r.halt.action)
+  const results=await Promise.allSettled((parts[a]||[a]).map(send))
+  // A stop overtook this command, which may still have reached the Cube last.
+  // Never stop again automatically. Tell the owner instead.
+  if(['Start','Resume','Dock'].includes(a)&&r.halted>id)r.late={action:a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
-  if((a==='Pause'||a==='Stop')&&valid())r.startUntil=0
+  if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
