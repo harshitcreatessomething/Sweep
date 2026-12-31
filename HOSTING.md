@@ -153,3 +153,9 @@ After an acknowledged Start, Resume or room request, Sweep checks for up to 25 s
 Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
 
 Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place. **Delete my Sweep data** removes the history with the maps.
+
+### Public help and privacy
+
+The hosted service and Render edge serve `/privacy` and `/support` before sign-in. Both are informational. Visiting either page must not open a session, read a map or send a robot request. Open both signed out on a phone and verify their links and contact details before publishing.
+
+Set `SWEEP_SUPPORT_EMAIL` only to an approved, monitored public mailbox. Never reuse a pilot invitation address as an automatic fallback. An unconfigured contact is acceptable only for the private pilot. Before App Store submission, confirm the actual hosting and archive configuration, recovery and access-log policies and legacy deletion process with the operator. See `ios/APP-STORE.md`.

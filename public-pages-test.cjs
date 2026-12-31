@@ -1,0 +1,101 @@
+'use strict'
+const test=require('node:test'),assert=require('node:assert/strict')
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const {cloud}=require('./map-mock.cjs')
+const {create}=require('./hosted.cjs')
+const {proxy}=require('./render-edge.cjs')
+const host='synthetic.onrender.com',alias='floor.example.org'
+const listen=s=>new Promise(ok=>s.listen(0,'127.0.0.1',ok))
+
+async function fixture(t,options={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'public-pages-'))
+ const app=create({origin:'https://'+host,dir,key:Buffer.alloc(32,1),testEmail:'private@example.org',...options})
+ await listen(app)
+ const edge=proxy(host,app.address().port,alias)
+ await listen(edge)
+ t.after(()=>{edge.close();app.close();fs.rmSync(dir,{recursive:true,force:true})})
+ return (url,{method='GET',direct=false,headers={}}={})=>new Promise((ok,fail)=>{
+  const req=http.request({host:'127.0.0.1',port:(direct?app:edge).address().port,path:url,method,
+   headers:{host,'x-forwarded-proto':'https',...headers}},res=>{
+    let body=''
+    res.setEncoding('utf8')
+    res.on('data',b=>body+=b)
+    res.on('end',()=>ok({status:res.statusCode,headers:res.headers,body}))
+   })
+  req.on('error',fail);req.end()
+ })
+}
+
+test('public pages need no session and never load account data, scripts or external assets',async t=>{
+ cloud.reset()
+ let reads=0
+ const call=await fixture(t,{archive:{get(){reads++;throw Error('offline')}},supportEmail:'help@example.org'})
+ for(const page of ['/privacy','/support']){
+  const first=await call(page)
+  assert.equal(first.status,200,page)
+  const {headers,body}=first
+  assert.match(headers['content-type'],/^text\/html; charset=utf-8$/)
+  assert.match(headers['content-security-policy'],/default-src 'none'/)
+  assert.match(headers['content-security-policy'],/frame-ancestors 'none'/)
+  assert.doesNotMatch(headers['content-security-policy'],/script-src|connect-src/)
+  assert.equal(headers['x-content-type-options'],'nosniff')
+  assert.equal(headers['referrer-policy'],'no-referrer')
+  assert.match(headers['cache-control'],/no-store/)
+  assert.match(body,/<html lang="en">/)
+  assert.match(body,/name="viewport"/)
+  assert.match(body,/unofficial/i)
+  assert.match(body,/not affiliated with Yeedi or Ecovacs/i)
+  assert.match(body,/href="\/privacy"/)
+  assert.match(body,/href="\/support"/)
+  assert.match(body,/href="mailto:help@example.org"/)
+  assert.doesNotMatch(body,/private@example|<script|<form|<iframe|src=|https?:\/\//i)
+  for(const opts of [{direct:true},{headers:{host:alias}},{headers:{cookie:'__Host-sweep='+'a'.repeat(64)}}]){
+   const r=await call(page,opts)
+   assert.equal(r.status,200)
+   assert.equal(r.body,body)
+   assert.equal(r.headers['set-cookie'],undefined)
+  }
+  const head=await call(page,{method:'HEAD'})
+  assert.equal(head.status,200)
+  assert.equal(head.body,'')
+  assert.equal(head.headers['content-type'],headers['content-type'])
+ }
+ const {body}=await call('/privacy')
+ for(const phrase of ['Delete my Sweep data','id="delete"','30 days','7 days','30 runs','Cloudflare D1','Render','14','signing out','password','room names','account','browser','recovery','Checks','iOS']){
+  assert.ok(body.toLowerCase().includes(phrase.toLowerCase()),phrase)
+ }
+ assert.match((await call('/support')).body,/\/privacy#delete/)
+ assert.deepEqual(cloud.sent,[])
+ assert.equal(reads,0)
+})
+
+test('public pages preserve host, HTTPS and exact route boundaries',async t=>{
+ const call=await fixture(t)
+ for(const direct of [false,true]){
+  for(const page of ['/privacy','/support']){
+   for(const method of ['POST','OPTIONS','PUT','DELETE']){
+    assert.equal((await call(page,{method,direct})).status,direct?403:404)
+   }
+   assert.equal((await call(page,{direct,headers:{host:'other.example.org'}})).status,403)
+   assert.equal((await call(page,{direct,headers:{'x-forwarded-proto':'http'}})).status,403)
+  }
+  for(const path of ['/floor','/privacy/../floor','/support.js','/support/other','/privacy?account=test','/constructor']){
+   assert.equal((await call(path,{direct})).status,direct?403:404)
+  }
+ }
+})
+
+test('a missing or invalid public email never exposes a tester address or unsanitized markup',async t=>{
+ for(const supportEmail of [null,'private@example.org"><script>','help@example.org?bcc=other@example.org']){
+  const call=await fixture(t,{supportEmail})
+  const {body}=await call('/support')
+  assert.match(body,/invitation/i)
+  assert.doesNotMatch(body,/mailto:|private@example|<script|bcc=/)
+  assert.match((await call('/privacy')).body,/cloud backup is off/i)
+ }
+})
+
+test('the public pages ship in the hosted container',()=>{
+ assert.match(fs.readFileSync(path.join(__dirname,'Dockerfile'),'utf8'),/^COPY .*public-pages\.cjs .*\.\/$/m)
+ assert.match(fs.readFileSync(path.join(__dirname,'.dockerignore'),'utf8'),/^!public-pages\.cjs$/m)
+})

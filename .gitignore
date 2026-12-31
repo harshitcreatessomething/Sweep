@@ -30,3 +30,8 @@ local-lab/results/
 local-lab/work/
 local-lab/node24/
 local-lab/lab-files/
+
+# Tracked source assets for the iOS app only.
+!ios/Sweep.swiftpm/Assets.xcassets/Contents.json
+!ios/Sweep.swiftpm/Assets.xcassets/**/Contents.json
+!ios/Sweep.swiftpm/Assets.xcassets/AppIcon.appiconset/Sweep.png
