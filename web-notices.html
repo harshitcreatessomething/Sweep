@@ -1,17 +1,16 @@
 <style>
-#notices{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #dbe3f0}
 #notices h2{margin:0 0 4px}
-#checksView #noticeState{margin:0 0 10px;font-size:16px;font-weight:600;color:#141f36;overflow-wrap:anywhere}
-#checksView #noticeNote{margin:8px 0;color:#19366b}
-#checksView #noticeNote[data-alert=true]{color:#a62a27}
+#checksView #noticeState{margin:0 0 10px;font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+#checksView #noticeNote{margin:8px 0;color:var(--info)}
+#checksView #noticeNote[data-alert=true]{color:var(--bad)}
 #checksView #noticeNote:empty{display:none}
 #noticeButtons{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #noticeButtons button{flex:1 1 180px;min-height:48px}
 #noticeButtons button[aria-disabled=true]{opacity:.55;cursor:default}
-#noticeSwitch[data-on=true]{background:#edf3ff;color:#1740ac}
+#noticeSwitch[data-on=true]{background:var(--tint);color:var(--link)}
 #notices label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px}
-#notices input{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
-#notices small{display:block;font-size:13px;line-height:1.45;color:#52627a;margin-top:6px}
+#notices input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--brand)}
+#notices small{display:block;font-size:13px;line-height:1.45;color:var(--muted);margin-top:6px}
 </style>
 <script>
 ;(()=>{
@@ -25,7 +24,7 @@
 <div id="noticeButtons"><button type="button" class="primary" id="noticeSwitch"></button><button type="button" class="secondary" id="noticeTest">Send a test notice</button></div>
 <label id="noticeRooms"><input type="checkbox" id="noticeNames">Show room names in notices</label></div>
 <p id="noticeNote" role="status"></p><small id="noticeLimits"></small>`
- $('checksView').prepend(card)
+ $('linkPart').before(card)
  $('noticeLimits').textContent='Notices can be missed. '+
   (sleeps?'This free server falls asleep about 15 minutes after the last open Sweep page and then sends nothing. For notices during a cleaning, keep Sweep open and on screen on one device. ':'After a server restart, open Sweep once. ')+
   'Stay signed in on at least one device. A notice can come a minute or more late.'+(reads?'':' Part life is only read when you tap Run checks.')

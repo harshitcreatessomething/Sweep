@@ -1,5 +1,5 @@
 <style>
-.replayRun{display:flex;align-items:center;gap:6px;margin-top:6px;padding:0 14px;border-radius:12px;background:#edf3ff;color:#1740ac;font-size:14px}
+.replayRun{display:flex;align-items:center;gap:6px;margin-top:6px;padding:0 14px;border-radius:12px;background:var(--tint);color:var(--link);font-size:14px}
 .replayRun svg{width:16px;height:16px;fill:currentColor}
 #replayNote:empty,#replayPlanNote:empty,#replayImageNote:empty{display:none}
 #replayStage,#replayPanel{display:none}
@@ -9,43 +9,43 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
 #replayStage h2{font-size:22px}
 #replayStage h2:focus{outline:none}
 #replayStage .between{align-items:flex-start;gap:10px}
-#replayAbout{font-size:13px;color:#52627a;font-variant-numeric:tabular-nums}
-#replayClose{background:#fff;border-radius:14px;padding:0 16px;font-size:14px;flex:none;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
+#replayAbout{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#replayClose{background:var(--raised);border-radius:14px;padding:0 16px;font-size:14px;flex:none;box-shadow:var(--low)}
 #replayView{position:relative;flex:1;min-height:0;margin:8px 0}
 #replayCanvas{position:absolute;inset:0;width:100%;height:100%}
-#replayGap{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap;background:#141f36;color:#fff;border-radius:20px;padding:6px 14px;font-size:13px;font-weight:600}
+#replayGap{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap;background:var(--ink);color:var(--page);border-radius:20px;padding:6px 14px;font-size:13px;font-weight:600}
 #replayGap:empty{display:none}
-#replayBar{background:#fff;border-radius:18px;padding:8px 14px 10px;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
+#replayBar{background:var(--paper);border-radius:18px;padding:8px 14px 10px;box-shadow:var(--low)}
 #replayTrack{position:relative;height:36px}
 /* The thumb is 22px wide, so its middle travels between these two edges. */
-#replayStrip{position:absolute;left:11px;right:11px;top:15px;height:6px;border-radius:6px;background:#dbe3f0;overflow:hidden}
-#replayStrip i{position:absolute;top:0;bottom:0;min-width:2px;background:#7ea2ee}
+#replayStrip{position:absolute;left:11px;right:11px;top:15px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
+#replayStrip i{position:absolute;top:0;bottom:0;min-width:2px;background:var(--data);opacity:.75}
 #replayStage input[type=range]{position:absolute;inset:0;margin:0;padding:0;width:100%;height:36px;min-height:0;border:0;background:none;appearance:none;-webkit-appearance:none}
 #replaySeek::-webkit-slider-runnable-track{background:none;height:22px}
-#replaySeek::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#2455db;border:3px solid #fff;box-shadow:0 1px 5px #10292080}
+#replaySeek::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--brand);border:3px solid #fff;box-shadow:0 1px 5px #10292080}
 #replaySeek::-moz-range-track{background:none}
-#replaySeek::-moz-range-thumb{box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:#2455db;border:3px solid #fff;box-shadow:0 1px 5px #10292080}
+#replaySeek::-moz-range-thumb{box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:var(--brand);border:3px solid #fff;box-shadow:0 1px 5px #10292080}
 #replayKeys{display:flex;align-items:center;gap:10px}
-#replayPlay{width:46px;height:46px;border-radius:50%;background:#2455db;color:#fff;display:grid;place-items:center;flex:none;padding:0}
+#replayPlay{width:46px;height:46px;border-radius:50%;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;flex:none;padding:0}
 #replayPlay svg{fill:currentColor;width:20px;height:20px}
 #replayTime{flex:1;min-width:0;font-size:15px;font-weight:650;line-height:1.25;font-variant-numeric:tabular-nums}
 #replayTime small{display:block;font-size:12px;font-weight:500}
-#replaySpeed{display:flex;background:#f0f4fb;border-radius:13px;padding:3px}
-#replaySpeed button{min-width:38px;min-height:44px;padding:0 4px;font-size:13px;border-radius:10px;color:#52627a}
-#replaySpeed [aria-pressed=true]{background:#fff;color:#1740ac;box-shadow:0 1px 4px #0002}
-#replayPanel{border-top:1px solid #dbe3f0;padding-top:16px;margin-top:4px}
+#replaySpeed{display:flex;background:var(--fill);border-radius:13px;padding:3px}
+#replaySpeed button{min-width:38px;min-height:44px;padding:0 4px;font-size:13px;border-radius:10px;color:var(--muted)}
+#replaySpeed [aria-pressed=true]{background:var(--raised);color:var(--link);box-shadow:var(--low)}
+#replayPanel{border-top:1px solid var(--line);padding-top:16px;margin-top:4px}
 #replayPanel h3{font-size:18px;letter-spacing:-.35px;margin:0 0 4px}
 #replayPanel p{font-size:14px;line-height:1.45;margin:4px 0 8px}
 #replayPanel label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px}
-#replayPanel input{width:21px;height:21px;margin:0;flex:none;accent-color:#2455db}
+#replayPanel input{width:21px;height:21px;margin:0;flex:none;accent-color:var(--brand)}
 #replayRooms{list-style:none;margin:4px 0 12px;padding:0}
 #replayRooms li{display:grid;grid-template-columns:minmax(0,1fr) 30% 44px;align-items:center;gap:10px;min-height:38px;font-size:15px}
 #replayRooms span{overflow-wrap:anywhere}
 #replayRooms b{text-align:right;font-variant-numeric:tabular-nums}
-#replayRooms i{display:block;height:8px;border-radius:8px;background:linear-gradient(90deg,#d9713c var(--share),#e8edf6 0)}
-#replayPlan,#replaySave{width:100%;color:#1740ac}
-#replayPlan:disabled{color:#52627a}
-#replayReport{border-top:1px solid #dbe3f0;margin-top:18px;padding-top:16px}
+#replayRooms i{display:block;height:8px;border-radius:8px;background:linear-gradient(90deg,var(--unseen) var(--share),var(--track) 0)}
+#replayPlan,#replaySave{width:100%;color:var(--link)}
+#replayPlan:disabled{color:var(--muted)}
+#replayReport{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
 @media(max-width:760px){
  main.replaying .stage{height:62dvh;min-height:440px;max-height:640px}
  #replayStage h2{font-size:20px}
@@ -125,12 +125,16 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
    return result?[{id:String(r.room),...result}]:[]
   }).sort((a,b)=>b.percent-a.percent)
  }
- // One description of the floor for the screen and for the saved picture.
+ // One description of the floor for the screen and for the saved picture. Only the colours
+ // differ: the screen follows the page and the picture is always light.
+ const print={rooms:colors,floor:'#d4e5ff',edge:'#fff',wall:'#141f36',path:'#1740ac',hatch:'#fff1e8e6',unseen:'#cf5f22',plate:'#ffffffd9',ink:'#141f36'}
+ const screen=()=>({rooms:colors.map((_,i)=>themed('--room-'+i)),floor:themed('--track'),edge:themed('--casing'),wall:themed('--wall'),path:themed('--trail'),
+  hatch:night.matches?'#2b1a12e6':print.hatch,unseen:themed('--unseen'),plate:night.matches?'#101929d9':print.plate,ink:themed('--ink')})
  function scene(map,path,scores){
   const rooms=(map?.rooms||[]).flatMap((r,i)=>r.closed?[{r,i}]:[]).map(({r,i},n)=>{
    const change=map.edits[r.room],parts=pieces(r,change)
    return {id:String(r.room),number:n+1,points:r.points,missed:scores.find(s=>s.id===String(r.room)),
-    parts:(parts||[r.points]).map((points,k)=>({points,color:color(i,k),name:(parts&&change?.names?.[k])||roomLabel(r)}))}
+    parts:(parts||[r.points]).map((points,k)=>({points,tint:(i+k*4)%colors.length,name:(parts&&change?.names?.[k])||roomLabel(r)}))}
   })
   const walls=(map?.walls||[]).map(w=>w.points)
   let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
@@ -144,15 +148,15 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   const s=Math.min(width/(b-a),height/(d-c))
   return {s,unit,xy:(x,y)=>[left+width/2+(x-(a+b)/2)*s,top+height/2-(y-(c+d)/2)*s]}
  }
- function hatch(c,unit){
+ function hatch(c,unit,skin){
   const tile=document.createElement('canvas'),n=Math.max(4,Math.round(6*unit)),g=tile.getContext('2d')
   tile.width=tile.height=n
-  g.fillStyle='#fff1e8e6';g.fillRect(0,0,n,n)
-  g.strokeStyle='#cf5f22';g.lineWidth=Math.max(1.2,unit*1.1)
+  g.fillStyle=skin.hatch;g.fillRect(0,0,n,n)
+  g.strokeStyle=skin.unseen;g.lineWidth=Math.max(1.2,unit*1.1)
   for(const k of [-1,0,1]){g.beginPath();g.moveTo(k*n-1,n+1);g.lineTo(k*n+n+1,-1);g.stroke()}
   return c.createPattern(tile,'repeat')
  }
- function paintFloor(c,plan,map,shade){
+ function paintFloor(c,plan,map,shade,skin){
   const {xy,s,unit}=map
   const outline=points=>{c.beginPath();points.forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](...xy(x,y)))}
   const cells=runs=>{
@@ -163,41 +167,41 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
    // No outline yet. Show where the track went, so that the dots have a floor.
    const seen=plan.path.seen,runs=[]
    for(let i=0;i<seen.length;i+=3)for(const k of [-1,0,1])runs.push([seen[i+1]-1,seen[i]+k,seen[i+2]+2])
-   cells(runs);c.fillStyle='#d4e5ff';c.fill()
+   cells(runs);c.fillStyle=skin.floor;c.fill()
   }
-  for(const room of plan.rooms)for(const part of room.parts){outline(part.points);c.closePath();c.fillStyle=part.color;c.fill()}
+  for(const room of plan.rooms)for(const part of room.parts){outline(part.points);c.closePath();c.fillStyle=skin.rooms[part.tint];c.fill()}
   if(shade)for(const room of plan.rooms)if(room.missed){
    c.save();outline(room.points);c.closePath();c.clip()
-   cells(room.missed.runs);c.fillStyle=hatch(c,unit);c.fill();c.restore()
+   cells(room.missed.runs);c.fillStyle=hatch(c,unit,skin);c.fill();c.restore()
   }
   c.lineJoin=c.lineCap='round'
-  c.strokeStyle='#fff';c.lineWidth=2.4*unit
+  c.strokeStyle=skin.edge;c.lineWidth=2.4*unit
   for(const room of plan.rooms)for(const part of room.parts){outline(part.points);c.stroke()}
-  c.strokeStyle='#141f36';c.lineWidth=3*unit
+  c.strokeStyle=skin.wall;c.lineWidth=3*unit
   for(const wall of plan.walls){outline(wall);c.stroke()}
  }
  // Above the dots, so that a name stays readable.
- function paintNames(c,plan,{xy,s,unit},label){
+ function paintNames(c,plan,{xy,s,unit},label,skin){
   c.textAlign='center';c.textBaseline='middle'
   for(const room of plan.rooms)for(const part of room.parts){
    const spot=labelPoint(part.points),[x,y]=xy(spot.x,spot.y),text=String(label(part,room))
    c.font='650 '+14*unit+'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
    const fits=c.measureText(text).width+20*unit<spot.width*s,shown=fits?text:String(room.number)
    const w=Math.max(24*unit,c.measureText(shown).width+14*unit),h=24*unit
-   c.fillStyle='#ffffffd9';c.beginPath();c.roundRect(x-w/2,y-h/2,w,h,h/2);c.fill()
-   c.fillStyle='#141f36';c.fillText(shown,x,y+unit)
+   c.fillStyle=skin.plate;c.beginPath();c.roundRect(x-w/2,y-h/2,w,h,h/2);c.fill()
+   c.fillStyle=skin.ink;c.fillText(shown,x,y+unit)
   }
   c.textBaseline='alphabetic';c.textAlign='left'
  }
- function paintPath(c,{path},{xy,unit},last){
+ function paintPath(c,{path},{xy,unit},last,skin){
   const list=path.points
   // Join close readings only. Never across a gap, and not where thinning left out turns.
   c.beginPath()
   for(let i=1;i<=last;i++)if(!list[i].gap&&list[i].t-list[i-1].t<=7000){
    c.moveTo(...xy(list[i-1].x,list[i-1].y));c.lineTo(...xy(list[i].x,list[i].y))
   }
-  c.strokeStyle='#1740ac4d';c.lineWidth=1.5*unit;c.lineCap='round';c.stroke()
-  c.fillStyle='#1740ac'
+  c.globalAlpha=.3;c.strokeStyle=skin.path;c.lineWidth=1.5*unit;c.lineCap='round';c.stroke();c.globalAlpha=1
+  c.fillStyle=skin.path
   c.beginPath()
   for(let i=0;i<=last;i++){
    const [x,y]=xy(list[i].x,list[i].y),r=2.1*unit
@@ -220,18 +224,18 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   const c=image.getContext('2d'),font=(size,bold)=>{c.font=(bold?'bold ':'')+size+'px sans-serif'}
   const line=(text,x,y,size,color,bold)=>{font(size,bold);c.fillStyle=color;c.fillText(text,x,y,1440-64-x)}
   c.fillStyle='#fff';c.fillRect(0,0,image.width,image.height)
-  line('Sweep  /  Cleaning report',64,80,46,'#141f36',true)
+  line(document.documentElement.dataset.demo?'Demo · '+window.sweepText('Sweep / Cleaning report'):'Sweep  /  Cleaning report',64,80,46,'#141f36',true)
   line(new Date(run.at).toLocaleString(undefined,{dateStyle:'full',timeStyle:'short'}),64,130,30,'#141f36')
   line(runFacts(run)+(run.partial?'  ·  Partial':''),64,174,30,'#52627a')
   const map=project(plan,[64,210,1312,tall],2)
-  paintFloor(c,plan,map,true)
-  paintPath(c,plan,map,path.points.length-1)
-  paintNames(c,plan,map,(part,room)=>withNames?part.name:room.number)
+  paintFloor(c,plan,map,true,print)
+  paintPath(c,plan,map,path.points.length-1,print)
+  paintNames(c,plan,map,(part,room)=>withNames?part.name:room.number,print)
   const key=250+tall
   c.fillStyle='#1740ac';c.beginPath();c.arc(76,key-8,8,0,Math.PI*2);c.fill()
   line('Reported position',98,key,26,'#141f36')
   if(plan.rooms.some(r=>r.missed)){
-   c.fillStyle=hatch(c,2);c.fillRect(380,key-24,40,30)
+   c.fillStyle=hatch(c,2,print);c.fillRect(380,key-24,40,30)
    line('Not seen in this run (estimate)',434,key,26,'#141f36')
   }
   rooms.forEach((room,i)=>{
@@ -281,11 +285,11 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   if(!w||!h)return null
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;base=null}
   if(!base){
-   const layer=document.createElement('canvas')
+   const layer=document.createElement('canvas'),skin=screen()
    layer.width=w;layer.height=h
    const map=project(open.scene,[8*ratio,8*ratio,w-16*ratio,h-16*ratio],ratio)
-   paintFloor(layer.getContext('2d'),open.scene,map,$('replayShade').checked)
-   base={layer,map}
+   paintFloor(layer.getContext('2d'),open.scene,map,$('replayShade').checked,skin)
+   base={layer,map,skin}
   }
   return base
  }
@@ -296,8 +300,8 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
    const c=canvas.getContext('2d')
    c.clearRect(0,0,canvas.width,canvas.height)
    c.drawImage(ready.layer,0,0)
-   paintPath(c,open.scene,ready.map,now.index)
-   paintNames(c,open.scene,ready.map,part=>part.name)
+   paintPath(c,open.scene,ready.map,now.index,ready.skin)
+   paintNames(c,open.scene,ready.map,part=>part.name,ready.skin)
    paintRobot(c,ready.map,now)
   }
   const clock=new Date(open.path.at+time).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'})
@@ -396,6 +400,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
  }
  for(const b of $('replaySpeed').children)b.onclick=()=>{speed=Number(b.dataset.speed);speeds()}
  $('replayShade').onchange=()=>{base=null;show()}
+ night.addEventListener?.('change',()=>{base=null;show()})
  $('replayClose').onclick=()=>close()
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open)close()})
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause()})
@@ -420,7 +425,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
     if(open!==from)return
     if(!blob){message.textContent='Could not save the picture. Try again.';return}
     const link=document.createElement('a'),day=new Date(from.run.at)
-    link.download='Sweep-cleaning-'+[day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+'.png'
+    link.download=(document.documentElement.dataset.demo?'Sweep-Demo-cleaning-':'Sweep-cleaning-')+[day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+'.png'
     link.href=URL.createObjectURL(blob)
     document.body.append(link);link.click();link.remove()
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)

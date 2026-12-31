@@ -157,7 +157,8 @@ function connectionDoctor({panel,checks,account,main,drive,view,waiting}){
  const home=card('doctorHome'),always=card('doctorChecks'),live=node('p','doctorLive')
  live.setAttribute('role','status')
  home.el.hidden=true
- checks.prepend(always.el);document.body.append(live)
+ const place=checks.querySelector('#linkPart')||checks
+ place.prepend(always.el);document.body.append(live)
  const now=()=>{facts.online=navigator.onLine;facts.waiting=waiting();facts.pending=flying.values().next().value;return diagnose(facts,Date.now())}
  function render(){
   if(document.hidden){since=0;return}
@@ -172,7 +173,7 @@ function connectionDoctor({panel,checks,account,main,drive,view,waiting}){
   else if(home.el.previousSibling!==panel)panel.after(home.el)
   home.el.hidden=!shown||!main.hidden&&view()===2
   if(shown)home.show(result)
-  always.show(result)
+  always.show(result);checks.dataset.problem=String(result.problem)
   const state=wrong?result.code:result.problem?announced:'ok'
   if(state!==announced){announced=state;put(live,wrong?result.title+'. '+result.text+' '+result.next:'Connection is back.')}
  }

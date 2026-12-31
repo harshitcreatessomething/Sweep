@@ -9,7 +9,9 @@
  for(const [index,label] of ['English','Français','Español','Deutsch','हिन्दी','ગુજરાતી'].entries()){
   picker.add(new Option(label,codes[index]))
  }
- document.querySelector('.logo').after(picker)
+ const short=document.createElement('span')
+ short.id='languageCode';short.setAttribute('aria-hidden','true')
+ document.querySelector('.logo').after(short,picker)
  let locale='en',column=-1,rules=new Intl.PluralRules('en')
  const originals=new WeakMap()
  const lookup=key=>Object.hasOwn(table,key)&&column>=0?table[key][column]:key
@@ -33,7 +35,8 @@
   })
  const templates=formats.map(f=>f.source.replaceAll('([0-9]', '(?:[0-9]')).join('|')
  const amounts='(\\d+) (cleaning run|room|doorway crossing|crossing|run|turn|second|minute|hour)s?'
- const pieces=new RegExp('(^|[^a-zA-Z])(?:('+templates+')|'+amounts+'|('+pattern+'))(?=$|[^a-zA-Z])','gi')
+ // A key such as “. Cube reports” starts with its own full stop, right after a word.
+ const pieces=new RegExp('(^|[^a-zA-Z]|(?=[.]))(?:('+templates+')|'+amounts+'|('+pattern+'))(?=$|[^a-zA-Z])','gi')
  function translate(text){
   if(column<0)return text
   const label=text.trim()
@@ -68,11 +71,12 @@
    return window.sweepPhrase('3D view of your floor. It shows {0}, set in the Yeedi app. Drag or use the arrow keys to turn it. Use the room list to choose rooms.',words)
   }
   if(el.classList.contains('lastRun'))return translate(text)
-  if(el.closest('#todayRooms b,#replayRooms li span,#choices,#list .room b,#avoidList,#scoreRows span,#runList,option[value]:not([value=""]),#language option,#plan,#travel,#roomProfiles strong'))return text
+  if(el.closest('#todayRooms b,#replayRooms li span,#choices button,#list .room b,#avoidList,#scoreRows span,#runList,option[value]:not([value=""]),#language option,#plan,#travel,#roomProfiles strong'))return text
   if(el.closest('#targets button'))return text.endsWith(' · Avoid')?text.slice(0,-8)+' '+lookup('· Avoid'):text
-  if(el.id==='status'&&el.dataset.label&&text.startsWith(el.dataset.label)){
+  // A status can end with the rooms of the job. Their names stay as the household wrote them.
+  if(el.dataset.label&&text.startsWith(el.dataset.label)){
    const label=el.dataset.label
-   return label.split(' · ').map(lookup).join(' · ')+text.slice(label.length)
+   return label.split(' · ').map(translate).join(' · ')+text.slice(label.length)
   }
   if(el.closest('#todayText,#zoneInfo,#areaCover,#replayPlanNote,#result,#legList,#leastCovered,#focusGaps,#coverageHint,#swapNotice,#scoreRows progress')){
    // Shield dynamic names even when a room is called “Stop” or “Cleaning”.
@@ -127,20 +131,22 @@
   column=index-1;locale=code;rules=new Intl.PluralRules(code)
   document.documentElement.lang=code
   picker.value=code
+  short.setAttribute('data-code',['EN','FR','ES','DE','हि','ગુ'][index])
   render(document.documentElement)
   observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:attributes})
-  if(save){
+  /*LIVE_ONLY*/if(save){
    try{localStorage.setItem('sweep.language',code)}catch{}
    try{document.cookie='sweepLang='+code+'; Path=/; Max-Age=31536000; SameSite=Strict; Secure'}catch{}
-  }
+  }/*END_LIVE*/
   return true
  }
  window.sweepLanguage=code=>change(code,true)
  picker.onchange=()=>{
-  if(change(picker.value,true))window.webkit?.messageHandlers?.sweepLanguage?.postMessage(picker.value)
+  if(!change(picker.value,true))return
+  /*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepLanguage?.postMessage(picker.value)/*END_LIVE*/
  }
- let saved
- try{saved=localStorage.getItem('sweep.language')}catch{}
+ let saved=document.documentElement.dataset?.demo
+ /*LIVE_ONLY*/try{saved=localStorage.getItem('sweep.language')}catch{}/*END_LIVE*/
  const preferred=navigator.languages.map(l=>l.split('-')[0]).find(l=>codes.includes(l))
  change(codes.includes(saved)?saved:preferred||'en',false)
 })()

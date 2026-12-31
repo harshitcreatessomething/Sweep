@@ -87,6 +87,8 @@ def check_page(t):
             assert t.get_attribute('#solidToggle','aria-label')==label('3D view')
             assert t.get_attribute('#solidToggle','aria-pressed')=='false'
         assert t.inner_text('#go').strip()==label('Clean all')
+        # Logo, language and Sign out share one row, also with the longest words.
+        assert t.evaluate("document.querySelector('#signout').getBoundingClientRect().top<document.querySelector('.logo').getBoundingClientRect().bottom"),code
         assert t.get_attribute('#go','data-cmd')=='Start'
         assert t.inner_text('#status')==label('Charging')
         for msg in ['The Cube did not start.', 'A brief fault cleared', 'Stop all', 'Brake', 'Sending…']:
@@ -116,7 +118,7 @@ def check_page(t):
             button=t.locator('#tabs button').nth(i)
             assert button.inner_text().strip()==label(key),(code,key,button.inner_text())
             button.click()
-            if i==0:t.evaluate("document.querySelector('#preferences').open=true")
+            if i==0:t.evaluate("document.querySelector('#preferences').open=document.querySelector('#todayWhy').open=true")
             if i==0 and t.locator('#today').count():
                 assert t.inner_text('#today h2')==label('Today')
                 assert t.inner_text('#todayRooms b')=='Stop'
@@ -207,6 +209,30 @@ def check_viewer_stop(page):
     assert calls == ['Stop'] * 12 and not errors, (calls, errors)
 
 
+def check_choices(page):
+    """The names of the Cubes stay. The message that there is none is translated."""
+    devices = []
+
+    def stub(route):
+        if route.request.url == 'https://test.invalid/':
+            return route.fulfill(content_type='text/html', body=HTML)
+        return route.fulfill(json=dict(binding='test', role='owner', devices=devices))
+
+    page.route('**/*', stub)
+    page.set_default_timeout(5000)
+    for found in ([], [dict(index=i, name=name, allowed=True, cacheId='c%d' % i) for i, name in enumerate(['Stop', 'Dock'])]):
+        devices[:] = found
+        page.goto('https://test.invalid/')
+        page.wait_for_selector('#choices')
+        for i, code in enumerate(CODES[1:]):
+            page.evaluate('c=>sweepLanguage(c)', code)
+            page.evaluate('()=>new Promise(requestAnimationFrame)')
+            if found:
+                assert [x.split()[0] for x in page.locator('#choices button').all_inner_texts()] == ['Stop', 'Dock'], code
+            else:
+                assert page.inner_text('#choices') == TABLE['No supported Cube was found for this account.'][i], code
+
+
 if __name__=='__main__':
     check_table()
     with sync_playwright() as p:
@@ -217,6 +243,10 @@ if __name__=='__main__':
             check_page(page)
             print('All six languages passed',width,flush=True)
             page.close()
+        page = browser.new_page(service_workers='block')
+        check_choices(page)
+        page.close()
+        print('Cube choices in six languages passed', flush=True)
         for width in (320, 390, 820, 1366):
             page = browser.new_page(viewport=dict(width=width, height=568), has_touch=True, service_workers='block')
             check_viewer_stop(page)

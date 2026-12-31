@@ -1,58 +1,53 @@
 <style>
-#account{max-width:425px;margin:8vh auto;padding:24px}#account h1{font-size:34px;margin-bottom:12px}#account button{margin:18px 0 0;width:100%}#account p{margin-top:14px}#account small{display:block;margin:18px 0;font-size:13px}#account #error{color:#b4232c}#status{font-size:13px;line-height:1.5;overflow-wrap:anywhere}#account input{text-transform:none}#signout{font-size:14px}header{gap:10px}#badge{margin-left:auto}#summary{margin-bottom:20px;padding:14px 16px;background:#f0f4fb;border-radius:16px}#summary p{margin-top:4px;font-size:13px}#choices button{background:white;text-align:left;padding:17px;border-radius:14px}#back{color:#1740ac}
-#routeView p,#checksView p{font-size:14px;margin:8px 0 14px}#reports h3{margin:22px 0 0;font-size:16px}#reports section>div{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;font-size:14px;padding:14px 0;border-bottom:1px solid #dbe3f0}#reports span{text-align:right;overflow-wrap:anywhere;color:#52627a}#status,#targets .room,#result{overflow-wrap:anywhere}#targets .room:after{display:none}#targets .room[aria-pressed=true] .swatch{color:white;background:#2455db}#routeView select{width:100%;min-height:44px;font:inherit;font-size:16px;background:white;border:1px solid #dbe3f0;border-radius:12px;padding:8px;margin:6px 0 10px}#compare{margin-top:14px;width:100%}#layer{font-size:13px;color:#2455db;text-decoration:underline}#summary{padding:0 0 12px;border-radius:0;background:none;margin:0}#tabs{margin-top:0;margin-bottom:18px}#connection{font-variant-numeric:tabular-nums}#travel{pointer-events:none}#account{margin-top:clamp(10px,5vh,60px)}#account small{line-height:1.45}#account h1{letter-spacing:-1.6px}#account input{height:50px}#account button.primary{background:#2455db}
+#account{max-width:425px;margin:8vh auto;padding:24px}#account h1{font-size:34px;margin-bottom:12px}#account button{margin:18px 0 0;width:100%}#account p{margin-top:14px}#account small{display:block;margin:18px 0;font-size:13px}#account #error{color:var(--bad)}#status{font-size:13px;line-height:1.5;overflow-wrap:anywhere}#account input{text-transform:none}#signout{font-size:14px}header{gap:10px}#badge{margin-left:auto}#summary{margin-bottom:20px;padding:14px 16px;background:var(--fill);border-radius:16px}#summary p{margin-top:4px;font-size:13px}#choices button{background:var(--paper);text-align:left;padding:17px;border-radius:14px}#back{color:var(--link)}
+#routeView p,#checksView p{font-size:14px;margin:8px 0 14px}#reports section>div{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;font-size:14px;padding:14px 0;border-bottom:1px solid var(--line)}#reports span{text-align:right;overflow-wrap:anywhere;color:var(--muted)}#status,#targets .room,#result{overflow-wrap:anywhere}#targets .room:after{display:none}#targets .room[aria-pressed=true] .swatch{color:var(--on-brand);background:var(--brand)}#routeView select{width:100%;min-height:44px;font:inherit;font-size:16px;background:var(--field);border:1px solid var(--edge);border-radius:12px;padding:8px;margin:6px 0 10px}#compare{margin-top:14px;width:100%}#layer{font-size:13px;color:var(--link);text-decoration:underline}#summary{padding:0 0 12px;border-radius:0;background:none;margin:0}#tabs{margin-top:0;margin-bottom:18px}#connection{font-variant-numeric:tabular-nums}#travel{pointer-events:none}#account{margin-top:clamp(10px,5vh,60px)}#account small{line-height:1.45}#account h1{letter-spacing:-1.6px}#account input{height:50px}#account button.primary{background:var(--brand)}
 @media(max-width:760px){#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px}#summary p{margin:0}#status{font-size:14px}#summary p{font-size:12px}#layer{line-height:1.15;padding:0 5px;max-width:85px}#meta{max-width:39%}.tools{flex:none}#tabs{position:sticky;top:6px;z-index:2}#account{padding:20px}}
-#account .remember{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}#account .remember input{width:20px;height:20px;margin:0;accent-color:#2455db}#backupStatus{font-size:13px;color:#52627a;flex-basis:100%}
-body{background:#f0f4fb}
-.stage{background-image:radial-gradient(#23433412 .8px,transparent 1px);background-size:18px 18px}
+#account .remember{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}#account .remember input{width:20px;height:20px;margin:0;accent-color:var(--brand)}#backupStatus{font-size:13px;color:var(--muted);flex-basis:100%}
+body{background:var(--page)}
+.stage{background-image:radial-gradient(var(--grid) .8px,transparent 1px);background-size:18px 18px}
 .stage h1{font-size:22px;letter-spacing:-.8px}
 #summary{display:block;padding:0}
 #status{font-size:17px;letter-spacing:-.45px}
-#connection,#backupStatus{font-size:12px;color:#52627a}
+#connection,#backupStatus{font-size:12px;color:var(--muted)}
 #deck{display:grid;grid-template-columns:1fr 2.1fr 1fr;gap:10px;margin:15px 0 10px}
-#deck button{display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:12px;gap:2px;min-height:59px;border-radius:18px;color:#141f36;background:#f0f4fb}
-#deck #go{background:#2455db;color:white;font-size:17px;letter-spacing:-.35px;flex-direction:row;gap:8px}
+#deck button{display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:12px;gap:2px;min-height:59px;border-radius:18px;color:var(--ink);background:var(--fill)}
+#deck #go{background:var(--brand);color:var(--on-brand);font-size:17px;letter-spacing:-.35px;flex-direction:row;gap:8px}
 #go svg{fill:currentColor}
 #go[data-cmd=Pause] svg{stroke-width:4}
-#tabs{border-radius:0;background:white;border-bottom:1px solid #dbe3f0;margin:6px 0 18px;padding:0;gap:0;top:0}
-#tabs button{font-size:14px;min-height:46px;padding:0 3px;border-radius:0;color:#52627a}
-#tabs button[aria-pressed=true]{box-shadow:inset 0 -2.5px #2455db;color:#2455db}
+#tabs{border-radius:0;background:var(--paper);border-bottom:1px solid var(--line);margin:6px 0 18px;padding:0;gap:0;top:0}
+#tabs button{font-size:14px;min-height:46px;padding:0 3px;border-radius:0;color:var(--muted)}
+#tabs button[aria-pressed=true]{box-shadow:inset 0 -2.5px var(--link);color:var(--link)}
 #toolsPanel p,#feedback{font-size:14px;line-height:1.45;margin:6px 0 12px}
 #checkFilters{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
-#checkFilters button{font-size:14px;min-height:44px;padding:8px 10px;border-radius:12px;color:#36547d;background:#f0f4fb}
-#checkFilters button[aria-pressed=true]{background:#2455db;color:white}
-#reports [data-kind=attention] span{color:#9b390c;font-weight:650}
-#reports [data-kind=missing] span{color:#52627a}
+#checkFilters button{font-size:14px;min-height:44px;padding:8px 10px;border-radius:12px;color:var(--soft);background:var(--fill)}
+#checkFilters button[aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
+#reports [data-kind=attention] span{color:var(--warn);font-weight:650}
+#reports [data-kind=missing] span{color:var(--muted)}
 #reports section>div>*{min-width:0;overflow-wrap:anywhere}
-#cleaningHistory summary{font-weight:650;padding:12px 0;cursor:pointer}
-#cleaningHistory small{display:block;line-height:1.45;color:#52627a}
+#cleaningHistory small{display:block;line-height:1.45;color:var(--muted)}
 #runHistory{list-style:none;margin:8px 0;padding:0}
-#runHistory li{padding:12px 0;border-top:1px solid #dbe3f0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 #runHistory time{font-weight:650}
 #runHistory span{display:block;font-variant-numeric:tabular-nums}
 #feedback:empty,#steerNote:empty{display:none}
-#feedback,#steerNote,#driveReady{color:#19366b}
-#feedback[data-alert=true],#steerNote[data-alert=true]{color:#a62a27}
-#remote #controlNote{font-size:13px;color:#52627a}
+#feedback,#steerNote,#driveReady{color:var(--info)}
+#feedback[data-alert=true],#steerNote[data-alert=true]{color:var(--bad)}
+#remote #controlNote{font-size:13px;color:var(--muted)}
 #controlNote:empty{display:none}
-#surveyButton{width:100%;background:#e6eeff;color:#2455db}
-#preferences{margin-top:19px;border-top:1px solid #dbe3f0}
 #preferences summary{cursor:pointer;font-weight:600;padding:17px 0}
 .options{display:flex;align-items:center;gap:4px;margin:9px 0;font-size:14px}
 .options b{width:58px}
-.options button{flex:1;background:#f0f4fb;border-radius:10px;font-size:13px}
-.options button[aria-pressed=true]{background:#2455db;color:white;font-weight:700}
-#currentSettings{display:block;font-size:14px;font-weight:400;line-height:1.45;padding-top:5px;color:#52627a}
+.options button{flex:1;background:var(--fill);border-radius:10px;font-size:13px}
+.options button[aria-pressed=true]{background:var(--brand);color:var(--on-brand);font-weight:700}
 #settingsNote:empty{display:none}
-#settingsNote[data-alert=true]{color:#a61d2a;font-weight:600}
+#settingsNote[data-alert=true]{color:var(--bad);font-weight:600}
 #arm{display:flex;align-items:center;font-size:14px;gap:10px;margin:14px 0}
-#nearby{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
+#nearby{width:22px;height:22px;flex:none;margin:0;accent-color:var(--brand)}
 #pad{margin:16px auto;display:grid;max-width:236px;grid-template-columns:repeat(3,1fr);gap:5px}
-#pad button{border-radius:22px;background:#e6eeff;min-height:70px;touch-action:manipulation;user-select:none}
+#pad button{border-radius:22px;background:var(--tint);min-height:70px;touch-action:manipulation;user-select:none}
 #pad button:first-child,#pad button:last-child{grid-column:2}
 #pad button:nth-child(2){grid-column:1}
 #pad button:nth-child(2) svg{transform:rotate(-90deg)}
-#pad button:nth-child(3){background:#b4232c;color:#fff}
+#pad button:nth-child(3){background:var(--stop);color:var(--on-brand)}
 #pad button:nth-child(4) svg{transform:rotate(90deg)}
 #pad button:last-child svg{transform:rotate(180deg)}
 #pad button:active{transform:scale(.94)}
@@ -65,87 +60,76 @@ aside{border-radius:24px 24px 0 0;padding:18px 18px max(36px,env(safe-area-inset
 .stage:has(+aside #pad:not([hidden])){transition:height .2s}
 .stage:has(+aside #nearby:checked){height:30dvh;min-height:220px}
 }
-#firmware{border-block:1px solid #87948744;padding:10px 0;margin:12px 0}
-#firmware h3{font-size:16px;margin:0}#firmware .between{flex-wrap:wrap}
 #firmware button{min-height:44px}#firmware small{display:block;line-height:1.45}
 #checksView #fwResult{margin:5px 0;font-variant-numeric:tabular-nums}
 /* Map workspace and device sheet */
-body{background:#f0f4fb;color:#141f36}
-header{background:#f0f4fb;border:none}
-#badge{margin-left:auto;margin-right:14px;color:#52627a}
+body{background:var(--page);color:var(--ink)}
+header{background:var(--page);border:none}
+#badge{margin-left:auto;margin-right:14px;color:var(--muted)}
 #badge:not([hidden]){font-weight:600}
-#signout{font-size:13px;font-weight:500;padding:0 2px;color:#52627a}
-.stage{background-color:#f0f4fb;background-image:radial-gradient(#29413415 .85px,transparent 1px);background-size:16px 16px}
+#signout{font-size:13px;font-weight:500;padding:0 2px;color:var(--muted)}
+.stage{background-color:var(--page);background-image:radial-gradient(var(--grid) .85px,transparent 1px);background-size:16px 16px}
 .stage h1{font-size:26px;letter-spacing:-1.2px;line-height:1.2}
 #total,#title,#meta{font-size:13px;font-weight:500;letter-spacing:-.15px}
 #total{margin-top:3px}#title{align-self:flex-end}
-#plan polygon[opacity="1"][stroke="#52627a"]{stroke:#fff;stroke-width:2.4;vector-effect:non-scaling-stroke}
-#plan polygon:focus-visible{outline:none;stroke:#2455db;stroke-width:3}
-#plan{filter:drop-shadow(0 4px 4px #1d413820)}
-#plan text{font-weight:650;fill:#141f36}
+#plan polygon:focus-visible{outline:none;stroke:var(--focus);stroke-width:3}
+#plan{filter:drop-shadow(0 4px 4px #0002)}
+#plan text{font-weight:650;fill:var(--ink)}
 .stage>.between:last-child{gap:8px;flex-wrap:wrap}
-.tools,#layer{background:white;border-radius:14px;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
-#layer{display:flex;gap:6px;align-items:center;justify-content:center;max-width:none;text-decoration:none;padding:0 12px;color:#141f36;margin-left:auto}
+.tools,#layer{background:var(--raised);border-radius:14px;box-shadow:var(--low)}
+#layer{display:flex;gap:6px;align-items:center;justify-content:center;max-width:none;text-decoration:none;padding:0 12px;color:var(--ink);margin-left:auto}
 #layer svg{width:18px}
 #meta{font-size:12px;max-width:none}
 .tools{flex-shrink:0}
 #device{display:flex;align-items:center;gap:13px;min-height:56px}
 #device strong{font-size:21px;letter-spacing:-.8px;line-height:1.25}
 #device>div{min-width:0}
-#status{display:block;color:#52627a;font-weight:500;letter-spacing:-.15px;font-size:14px}
-.cubeArt{display:block;width:56px;filter:drop-shadow(0 3px 3px #15281f30)}
+#status{display:block;color:var(--muted);font-weight:500;letter-spacing:-.15px;font-size:14px}
+.cubeArt{display:block;width:56px;filter:drop-shadow(0 3px 3px #0003)}
 #charge{margin-left:auto;display:flex;gap:7px;align-items:center;font-size:15px;font-weight:600;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
-#charge i{width:24px;height:13px;border:1px solid #52627a;display:block;border-radius:4px;position:relative;padding:2px}
-#charge i:before{content:"";display:block;height:100%;background:#2455db;width:var(--level);border-radius:1px}
-#charge i:after{content:"";position:absolute;right:-3px;top:3px;height:5px;width:2px;border-radius:2px;background:#52627a}
+#charge i{width:24px;height:13px;border:1px solid var(--muted);display:block;border-radius:4px;position:relative;padding:2px}
+#charge i:before{content:"";display:block;height:100%;background:var(--data);width:var(--level);border-radius:1px}
+#charge i:after{content:"";position:absolute;right:-3px;top:3px;height:5px;width:2px;border-radius:2px;background:var(--muted)}
 /* Keep the original command buttons in reach as the page or the side panel scrolls. */
 #remote{display:contents}
-#deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:10px 0 7px;padding-block:7px;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;background:white}
+#deck{grid-template-columns:1fr 2.4fr 1fr;gap:9px;margin:10px 0 7px;padding-block:7px;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;background:var(--paper)}
 html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden])){scroll-padding-top:calc(80px + env(safe-area-inset-top,0px))}
-#householdRole{font-size:13px;font-weight:600;color:#1740ac;overflow-wrap:anywhere}
-#household{border-bottom:1px solid #dbe3f0;margin-bottom:16px;overflow-wrap:anywhere}
-#household summary{font-weight:650;cursor:pointer;padding:13px 0}
-#household select{width:100%;min-height:46px;font:inherit;font-size:16px;font-weight:450;background:white;color:inherit;border:1px solid #ccc;border-radius:13px;padding:8px;margin-top:6px}
+#householdRole{font-size:13px;font-weight:600;color:var(--link);overflow-wrap:anywhere}
+#household{overflow-wrap:anywhere}
+#household select{width:100%;min-height:46px;font:inherit;font-size:16px;font-weight:450;background:var(--field);color:inherit;border:1px solid var(--edge);border-radius:13px;padding:8px;margin-top:6px}
 #household ul{padding:0;margin:0;list-style:none}
-#household li{font-size:14px;border-top:1px solid #dbe3f0;padding:12px 0}
+#household li{font-size:14px;border-top:1px solid var(--line);padding:12px 0}
 #household small{display:block;font-size:14px;margin-top:4px}
 #household .actions{margin:5px 0 0}
 #household button{min-height:44px}
-#household .remove{color:#a62a27}
+#household .remove{color:var(--bad)}
 #household button.primary{width:100%;margin-top:14px}
-#household :focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#household :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #deck:has(#go[hidden]){grid-template-columns:1fr}
 #deck:has(#go[hidden]) button{flex-direction:row;font-size:17px;gap:8px}
 #list .room:disabled{opacity:1}
 #plan polygon[aria-disabled=true]{cursor:default}
-#deck button{background:#f0f4fb;border-radius:17px;min-height:59px;letter-spacing:-.15px}
-#deck #go{background:#2455db;border-radius:18px}
+#deck button{background:var(--fill);border-radius:17px;min-height:59px;letter-spacing:-.15px}
+#deck #go{background:var(--brand);border-radius:18px}
 #deck #go svg{width:18px}
-#deck button[data-cmd=Stop]{color:#b4232c;background:#fff0f1}
+#deck button[data-cmd=Stop]{color:var(--stop-ink);background:var(--stop-face)}
 #tabs{margin:2px 0 18px;gap:0;position:static}
-#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;min-height:64px;gap:4px;color:#52627a;padding-bottom:7px}
+#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;min-height:64px;gap:4px;color:var(--muted);padding-bottom:7px}
 #tabs svg{width:21px;height:21px}
-#tabs button[aria-pressed=true]{color:#2455db;box-shadow:inset 0 -3px #2455db}
-#overview h2{font-size:19px;letter-spacing:-.65px}
+#tabs button[aria-pressed=true]{color:var(--link);box-shadow:inset 0 -3px var(--link)}
 #cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
-#cleanPane #preferences{margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
-#preferences summary{position:relative;padding:0 0 16px;font-size:16px;list-style:none}
-#preferences summary::-webkit-details-marker{display:none}
-#preferences summary:after{content:"⌄";position:absolute;top:5px;right:0;transform:translateY(-4px);font-size:19px}
-#preferences[open] summary:after{transform:rotate(180deg)}
-#preferences summary{min-height:44px;padding-top:6px}
 #preferences button{min-height:44px}
 #account{margin:3vh auto;padding:24px}
 #account .cubeArt{width:84px;margin:0 auto 18px}
 #account h1{text-align:center;font-size:29px;letter-spacing:-1.1px}
 #signin>p{text-align:center;font-size:15px;margin:7px auto 23px;max-width:290px}
 #account label{font-size:14px}
-#account input{border-color:#dbe3f0}
+#account input{border-color:var(--edge)}
 #account button.primary{margin-top:8px}
 #account details{margin-top:6px}
 #signin[hidden]~#sessionDetails{display:none}
 #account #error:empty{margin-top:0}
-#account summary{font-size:14px;min-height:44px;padding-block:12px;color:#1740ac;cursor:pointer}
+#account summary{font-size:14px;min-height:44px;padding-block:12px;color:var(--link);cursor:pointer}
 #choices button{overflow-wrap:anywhere}
 @media(max-width:760px) and (max-height:760px){
  #account{margin:0 auto;padding:8px 16px}
@@ -157,16 +141,16 @@ html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden
  #account .remember{margin-top:4px}
 }
 @media(min-width:761px){
- aside{position:relative;border-left:1px solid #dbe3f0;padding-inline:clamp(20px,2vw,32px);padding-top:0}
+ aside{position:relative;border-left:1px solid var(--line);padding-inline:clamp(20px,2vw,32px);padding-top:0}
  #summary{padding-top:32px}
- header{border-bottom:1px solid #dbe3f0;background:#fff}
+ header{border-bottom:1px solid var(--line);background:var(--paper)}
  .stage h1{font-size:31px}
 }
 @media(max-width:760px){
- .stage{height:clamp(314px,46dvh,540px);padding:10px 18px 16px}
+ .stage{height:clamp(338px,46dvh + 24px,564px);padding:10px 18px 16px}
  /* Until a floor or a coverage layer arrives, Clean already explains mapping. */
  main:has(#remote:not([hidden])) .stage:has(#waiting:not([hidden])){display:none}
- aside{box-shadow:0 -5px 22px #14352709;padding:18px 20px max(44px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0}
+ aside{box-shadow:0 -5px 22px #0001;padding:18px 20px max(44px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0}
  #canvas{margin:2px -8px 6px}
  #title{font-size:12px}
  #meta{flex:1}
@@ -184,130 +168,110 @@ html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden
  #device strong{font-size:18px}
  #deck #go{font-size:16px}
 }
-#plan polygon.included[role=button]{stroke:#2455db;stroke-width:3}
+#plan polygon.included[role=button]{stroke:var(--focus);stroke-width:3}
 #plan polygon.excluded{fill-opacity:.35}
-#plan polygon:focus-visible[role=button]{stroke:#2455db}
+#plan polygon:focus-visible[role=button]{stroke:var(--focus)}
 #targets button,#routeView #result{overflow-wrap:anywhere}
 #routeView select{min-width:0;width:100%;font-size:16px;text-overflow:ellipsis}
 #routeView .between{flex-wrap:wrap;gap:4px}
 #routeView .link{min-height:44px;padding:0 4px}
-#routeView h2{margin:0}
 #endpoints{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #endpoints label{min-width:0}
 #endpoints select{padding-inline:8px}
 #routeView #compare{margin-top:14px;width:100%}
-#routeView #result:not(:empty){background:#edf3ff;border-radius:14px;padding:14px;color:#19366b;white-space:pre-line;line-height:1.55}
-#targets button[aria-pressed=true] .swatch{background:#2455db;color:white}
+#routeView #result:not(:empty){background:var(--tint);border-radius:14px;padding:14px;color:var(--info);white-space:pre-line;line-height:1.55}
+#targets button[aria-pressed=true] .swatch{background:var(--brand);color:var(--on-brand)}
 #routeView #routeCount{font-size:14px;font-weight:600}
 #canvas{position:relative}
 #cubePin{position:absolute;pointer-events:none;width:22px;height:22px;border:2px solid white;border-radius:50%;background:#2455db;box-shadow:0 1px 5px #10292080,0 0 0 6px #2455db50;transform:translate(-50%,-50%)}
 #cubePin:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#ffffff}
 #cubePin.stale{box-shadow:0 0 0 4px #363f4240;background:#6f7774}
 #cubePin.stale:after{background:#eee}
-#routine{border-top:1px solid #dae4f4;margin-top:18px;padding-top:4px}
-#routine h3{font-size:18px;letter-spacing:-.35px;margin-bottom:4px}
-#routine summary{min-height:44px;padding:12px 0;color:#2455db;font-weight:600;cursor:pointer}
-#lanePreview small{display:block;color:#52627a;line-height:1.42;margin:6px 0}
+#lanePreview small{display:block;color:var(--muted);line-height:1.42;margin:6px 0}
 #laneRoom{max-width:100%;min-height:44px;font-size:16px}
 #lanePreview .edgeRow{display:flex;align-items:center;gap:10px;margin:0;min-height:44px}
-#laneEdge{width:22px;height:22px;accent-color:#2455db}
-#laneDrawing{display:block;width:100%;height:clamp(175px,30vh,260px);background:#f3f7ff;border-radius:16px}
+#laneEdge{width:22px;height:22px;accent-color:var(--brand)}
+#laneDrawing{display:block;width:100%;height:clamp(175px,30vh,260px);background:var(--tint);border-radius:16px}
 #laneDrawing[hidden]{display:none}
 #laneDrawing :is(polyline,path){vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;fill:none}
-#laneDrawing .laneFloor{fill:#d4e5ff}
-#laneDrawing .lanePath{stroke:#1550cc;stroke-width:1.7}
-#laneDrawing .laneWall{stroke:#132848;stroke-width:3}
-#laneNote{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.45;color:#19366b;margin:10px 0}
+#laneDrawing .laneFloor{fill:var(--track)}
+#laneDrawing .lanePath{stroke:var(--link);stroke-width:1.7}
+#laneDrawing .laneWall{stroke:var(--ink);stroke-width:3}
+#laneNote{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.45;color:var(--info);margin:10px 0}
 #runList{font-weight:600;overflow-wrap:anywhere}
 #routine input[type=datetime-local]{box-sizing:border-box;max-width:100%;font-size:16px}
 #routine label:has(#runConsent){display:flex;align-items:center;gap:10px;min-height:44px}
-#runConsent{width:22px;height:22px;accent-color:#2455db;flex:none}
-#runHint,#calendarNote{display:block;color:#52627a;margin:8px 0}
-#locationLine{font-size:12px;color:#52627a;margin:7px 0 4px;font-variant-numeric:tabular-nums}
-#plan polygon[opacity="1"][stroke="#52627a"]{stroke:transparent}
-#plan polygon.area[opacity="1"][stroke="#52627a"]{stroke:#52627a;stroke-width:1.3;stroke-dasharray:4 4}
+#runConsent{width:22px;height:22px;accent-color:var(--brand);flex:none}
+#plan polygon[opacity="1"][stroke="var(--muted)"]{stroke:transparent}
+#plan polygon.area[opacity="1"][stroke="var(--muted)"]{stroke:var(--room-note);stroke-width:1.3;stroke-dasharray:4 4}
 #plan polyline:not(.reportedWall){stroke-dasharray:3 5}
-#plan polygon.included[role=button][data-room],#plan polygon[role=button][data-room]:focus-visible{stroke:#2455db;stroke-dasharray:5 3}
+#plan polygon.included[role=button][data-room],#plan polygon[role=button][data-room]:focus-visible{stroke:var(--focus);stroke-dasharray:5 3}
 #plan .reportedWall{pointer-events:none}
-#mapBackups{border-top:1px solid #dbe3f0;padding:16px 0;margin-top:14px}
-#mapBackups h3{font-size:17px;margin:0 0 8px}
-#mapBackups small{display:block;color:#52627a;font-size:13px;line-height:1.4;margin:4px 0}
+#mapBackups small{display:block;color:var(--muted);font-size:13px;line-height:1.4;margin:4px 0}
 #mapBackups .actions{margin:12px 0;gap:8px}
 #mapBackups button{min-height:44px;padding:10px 6px;font-size:15px;border-radius:13px}
-#mapBackups .secondary{color:#1740ac}
-#mapBackups .warn{color:#a62a27}
+#mapBackups .secondary{color:var(--link)}
+#mapBackups .warn{color:var(--bad)}
 #mapFileNote:empty,#imageNote:empty,#eraseNote:empty{display:none}
-#eraseData summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:#a3262a}
+#eraseData summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:var(--bad)}
 #eraseData p{margin:0 0 10px;font-size:14px;line-height:1.45}
 #eraseData label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
-#eraseData input{width:22px;height:22px;margin:0;flex:none;accent-color:#a3262a}
-#eraseNow{width:100%;min-height:44px;background:#a3262a;color:#fff;border-radius:12px;font-weight:600}
-#eraseNow:disabled{opacity:.45}
-#erasedNote{padding:12px 14px;background:#e4edfa;border-radius:12px}
-#offlineCopy summary,#offlineCopy label{cursor:pointer;min-height:44px;padding-block:12px;color:#1740ac}
+#eraseData input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--stop)}
+#eraseNow{width:100%;min-height:44px;background:var(--stop);color:var(--on-brand);border-radius:12px;font-weight:600}
+#erasedNote{padding:12px 14px;background:var(--track);border-radius:12px}
+#offlineCopy summary,#offlineCopy label{cursor:pointer;min-height:44px;padding-block:12px;color:var(--link)}
 #offlineCopy label{display:flex;align-items:center;gap:10px;font-size:15px}
-#offlineCopy input{width:20px;height:20px;margin:0;accent-color:#2455db}
+#offlineCopy input{width:20px;height:20px;margin:0;accent-color:var(--brand)}
 #exportFloor{width:100%}
 #roomCoverage[open] + #coverageHint{display:none}
-#roomCoverage summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:#2455db}
 #scoreRows>div{display:grid;grid-template-columns:minmax(0,1fr) 33% 48px;align-items:center;gap:10px;min-height:36px;font-size:14px}
 #focusGaps{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #scoreRows span{overflow-wrap:anywhere}
 #scoreRows b{font-variant-numeric:tabular-nums;text-align:right}
-#scoreRows progress{width:100%;height:8px;border:none;background:#e4edfa;border-radius:8px;overflow:hidden;accent-color:#2455db}
-#scoreRows progress::-webkit-progress-bar{background:#e4edfa}
-#scoreRows progress::-webkit-progress-value{background:#2455db;border-radius:8px}
+#scoreRows progress{width:100%;height:8px;border:none;background:var(--track);border-radius:8px;overflow:hidden;accent-color:var(--brand)}
+#scoreRows progress::-webkit-progress-bar{background:var(--track)}
+#scoreRows progress::-webkit-progress-value{background:var(--data);border-radius:8px}
 #coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
 #routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
-#avoidPanel summary,#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
 #legList{padding:0;margin:0 0 12px;counter-reset:stops;list-style:none}
-#legList li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e1e7f2;font-size:15px}
-#legList li:before{counter-increment:stops;content:counter(stops);border-radius:50%;line-height:28px;text-align:center;background:#edf3ff;color:#1740ac;font-weight:600}
+#legList li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+#legList li:before{counter-increment:stops;content:counter(stops);border-radius:50%;line-height:28px;text-align:center;background:var(--tint);color:var(--link);font-weight:600}
 #legList li:last-child:before{content:"↩"}
 #legList strong,#legList small{overflow-wrap:anywhere}
-#legList span,#legList small{font-size:13px;color:#52627a}
+#legList span,#legList small{font-size:13px;color:var(--muted)}
 #legList small{grid-column:2/-1;margin-top:4px}
 #useOrder{width:100%}
 #avoidList label{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;overflow-wrap:anywhere;font-size:16px}
-#avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:#2455db}
+#avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:var(--brand)}
 #avoidPanel small{display:block;line-height:1.45;margin-bottom:6px}
-#plan polygon.avoided[role=button][data-room]{fill:#9ba7bb;fill-opacity:.65}
-#today{margin:0 0 16px;padding:14px 16px;background:#edf3ff;border-radius:16px}
-#today h2{font-size:19px;letter-spacing:-.65px;margin:0}
-#todayText{margin:6px 0 0;font-size:16px;line-height:1.45;color:#141f36;overflow-wrap:anywhere}
+#plan polygon.avoided[role=button][data-room]{fill:var(--avoided);fill-opacity:.65}
+#todayText{margin:6px 0 0;font-size:16px;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
 #todayRooms{list-style:none;margin:8px 0 0;padding:0}
 #todayRooms:empty{display:none}
-#todayRooms li{padding:7px 0;border-top:1px solid #d3def5;font-size:14px;overflow-wrap:anywhere}
-#todayRooms small,#today>small{display:block;font-size:13px;line-height:1.4;color:#52627a}
-#planDue{width:100%;min-height:44px;margin-top:10px;background:#2455db}
+#todayRooms li{padding:7px 0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+#todayRooms small,#today>small{display:block;font-size:13px;line-height:1.4;color:var(--muted)}
 #todayNote{margin-top:8px}
 #todayNote:empty{display:none}
 /* Before the first map this card has nothing to suggest. Setup comes first. */
-main:has(#waiting:not([hidden])) #today{order:1;margin:16px 0 0}
-#targets .lastRun{color:#52627a}
+#targets .lastRun{color:var(--muted)}
 #routeView #routeTime{margin:10px 0 0}
-#weekSummary,#care{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #dbe3f0}
-#weekSummary h2,#care h2{margin:0 0 8px}
 #weekSummary h3{font-size:14px;margin:12px 0 6px}
 #weekTotals{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px;font-variant-numeric:tabular-nums}
 #weekTotals dt{font-weight:650}
 #weekTotals dd{margin:0}
 #weekChart{display:block;width:100%;max-width:440px}
-#weekChart .bar{fill:#2455db}
-#weekChart .axis{stroke:#c5d0e4}
-#weekChart text{font-size:11px;fill:#52627a;text-anchor:middle}
-#weekChart .value{font-weight:650;fill:#141f36}
-#weekSummary summary{min-height:44px;padding:12px 0;cursor:pointer;color:#1740ac;font-size:14px}
+#weekChart .bar{fill:var(--data)}
+#weekChart .axis{stroke:var(--edge)}
+#weekChart text{font-size:11px;fill:var(--muted);text-anchor:middle}
+#weekChart .value{font-weight:650;fill:var(--ink)}
 #weekList{margin:0 0 8px;padding-left:18px;font-size:14px;line-height:1.5}
-#weekSummary>small,#care>small{display:block;font-size:13px;line-height:1.45;color:#52627a}
+#weekSummary>small,#care>small{display:block;font-size:13px;line-height:1.45;color:var(--muted)}
 #careList{list-style:none;margin:0 0 8px;padding:0}
-#careList li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;border-top:1px solid #dbe3f0;font-size:14px}
+#careList li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
 #careList li p{flex-basis:100%;margin:0;line-height:1.45}
-#careList li[data-soon] span{color:#9b390c;font-weight:650}
+#careList li[data-soon] span{color:var(--warn);font-weight:650}
 /* Touch targets: the narrow map tools and the steering confirmation. */
 .tools button,#arm{min-height:44px}
-#targets button:disabled{color:#52627a;opacity:1}
-#spot{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid #dbe3f0}
 #spot p{margin:6px 0;font-size:14px;line-height:1.45}
 #spot button{min-height:44px}
 #spot .between{gap:12px;flex-wrap:wrap}
@@ -315,33 +279,129 @@ main:has(#waiting:not([hidden])) #today{order:1;margin:16px 0 0}
 #spot #zoneCancel{padding-inline:6px}
 #cleanPane:has(#zoneCancel:not([hidden])) #preferences{grid-row:auto}
 #spot label{display:flex;gap:10px;align-items:center;min-height:44px;margin:8px 0}
-#spot input{width:20px;height:20px;flex:none;margin:0;accent-color:#2455db}
+#spot input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--brand)}
 #zoneNow{width:100%}
-#zoneInfo{color:#1740ac}
-#zoneWarn{color:#9b390c;font-weight:600}
+#zoneInfo{color:var(--link)}
+#zoneWarn{color:var(--warn);font-weight:600}
 #zoneWarn:empty{display:none}
 #spot #areaChoice label{display:block;min-height:0;margin:14px 0 6px}
 #areaChoice .between{flex-wrap:nowrap}
-#areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
-#areaPick:focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:0 10px}
+#areaPick:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #spot #areaUse{flex:none}
 #nearStop{position:fixed;z-index:30;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));max-width:calc(100vw - 28px);display:flex;align-items:center;gap:8px;pointer-events:none}
 #remote{scroll-margin-top:10px}
-#nearStop span{background:#fff;color:#19366b;border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 10px #10292040}
-#nearStop span[data-alert=true]{color:#a62a27}
+#nearStop span{background:var(--paper);color:var(--info);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--high)}
+#nearStop span[data-alert=true]{color:var(--bad)}
 #nearStop span:empty{display:none}
-#nearStop button{pointer-events:auto;flex:none;display:flex;align-items:center;gap:6px;min-height:54px;padding:0 20px;border-radius:18px;background:#b4232c;color:#fff;box-shadow:0 2px 10px #10292060}
+#nearStop button{pointer-events:auto;flex:none;display:flex;align-items:center;gap:6px;min-height:54px;padding:0 20px;border-radius:18px;background:var(--stop);color:var(--on-brand);box-shadow:var(--high)}
 body:has(#nearStop:not([hidden])) aside{padding-bottom:110px}
+/* Shared pieces, so that every part looks like one product: three sizes of heading, one
+   quiet button, one way to open more, one line between parts. */
+#toolsPanel h2,#overview h2,#edit h2{font-size:20px;letter-spacing:-.5px;line-height:1.25;margin:0}
+#toolsPanel h3,#replayPanel h3{font-size:16px;letter-spacing:-.2px;margin:0}
+#toolsPanel :is(p,small),#replayPanel p{font-size:14px;line-height:1.45}
+#toolsPanel small{display:block;font-size:13px;color:var(--muted)}
+.secondary{background:var(--tint);color:var(--link)}
+:is(.primary,.secondary,#deck button,#pad button,.options button,#dividerKeys button,#targetRow button,#eraseNow):disabled:not([aria-pressed=true]){background:none!important;color:var(--muted)!important;box-shadow:inset 0 0 0 1.5px var(--line)}
+:is(main,#account) summary{position:relative;display:block;min-height:44px;padding:11px 28px 11px 0;font-size:15px;font-weight:600;line-height:1.45;color:var(--ink);cursor:pointer;list-style:none}
+:is(main,#account) summary::-webkit-details-marker{display:none}
+:is(main,#account) summary:after{content:"";position:absolute;right:5px;top:17px;width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg)}
+:is(main,#account) details[open]>summary:after{transform:translateY(4px) rotate(-135deg)}
+#cleanPane{display:flex;flex-direction:column;align-items:stretch}
+#cleanPane>:is(section,details):not(#today),#checksView>section~section,#checksView>#linkPart,#routine{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+#cleanPane>#preferences{padding-top:9px;margin-bottom:9px}
+#mapping[hidden]{display:none}
+#surveyButton{padding-inline:22px}
+#today{margin:0;padding:16px;background:var(--tint);border-radius:18px}
+#planDue{width:100%;margin-top:12px;background:var(--lift)}
+#overview>#today{margin:18px 0}
+#todayText{font-size:15px}
+#today summary{font-size:14px;color:var(--soft)}
+#household>summary{font-size:20px;letter-spacing:-.5px;line-height:1.25;padding-top:9px}
+#preferences summary b{display:block;font-size:20px;font-weight:700;letter-spacing:-.5px;line-height:1.25}
+#currentSettings{display:block;margin-top:4px;font-size:14px;font-weight:400;color:var(--muted)}
+/* Before the first map, setup comes first and the rest waits. */
+main:has(#waiting:not([hidden])) #cleanPane>#mapping{order:-1;border:0;margin:0;padding:0}
+main:has(#waiting:not([hidden])) #surveyButton{width:100%}
+main:has(#waiting:not([hidden])) #today{order:1;margin:20px 0 0}
+main:has(#waiting:not([hidden])) #spot{order:0}
+#checksView{display:flex;flex-direction:column}
+#checksView[hidden]{display:none}
+#checksView>*{min-width:0}
+/* Something is wrong with the connection: that comes before everything else here. */
+#checksView[data-problem=false] .doctorChecks h3{font-size:20px;letter-spacing:-.5px}
+#checksView[data-problem=true] .doctorChecks{border-color:var(--bad)}
+#checksView[data-problem=true] #linkPart{order:-1;border:0;margin:0 0 20px;padding:0}
+#checksView[data-problem=false] .doctorChecks{border:0;padding:0;margin:8px 0 0}
+#checksView[data-problem=false] .doctorChecks :is(.doctorChain,.doctorNext){display:none}
+#runChecks{background:var(--tint);border-radius:13px;padding:0 16px}
+#reports h3{margin:22px 0 2px}
+#reports section>div{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#reports b{hyphens:auto}
+#care{margin:20px 0 4px}
+#firmware{margin-top:22px}
+#firmware .between{flex-wrap:wrap}
+#fwInstalled{font-size:14px}
+#weekSummary h2{margin-bottom:8px}
+#weekSummary h3{margin:16px 0 6px}
+#careList li:first-child{border-top:0}
+#eraseData summary{color:var(--bad)}
+#spot>.between{margin-top:10px}
+#weekSummary+#cleaningHistory,#runsPart details{border-top:1px solid var(--line);margin-top:10px}
+#runHistory li{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#connection{margin-top:10px}
+#runHint,#calendarNote{margin:8px 0}
+#runNow{width:100%}
+#routeView>:is(details,label,small,#endpoints){margin-top:10px}
+#routeView #compare{margin-top:18px}
+#routeView #useOrder{margin-top:6px}
+#mapFacts{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;min-height:44px;font-size:13px;line-height:1.3;color:var(--muted);font-variant-numeric:tabular-nums}
+#mapFacts #meta{font-size:13px;max-width:none;flex:none;margin-left:auto;text-align:right}
+/* While it cleans, the trail takes the place of the time of the last map. */
+#mapFacts:has(#trailBar:not([hidden])) #meta,.stage:not(:has(#travel[style*=block])) #trailNote{display:none}
+/* While a room is edited or the Cube is steered, the drawing needs the space. */
+.stage:has(+aside :is(#edit:not([hidden]),#nearby:checked)) :is(#mapFacts,#mapZoneNote){display:none}
+#swapNames:not([hidden])~#firstLabel{margin-top:0}
+#swapNames:not([hidden])~#firstLabel>span{display:block;line-height:46px}
+#swapNames:not([hidden])~#firstLabel>input{display:block;margin-top:2px}
+.stage>.between .tools{margin-left:auto}
+#layer:not([hidden])+.tools{margin-left:0}
+/* Without a map there is nothing to zoom and nothing to say about it. */
+.stage:has(#waiting:not([hidden])) :is(#mapFacts,.tools){display:none}
+#tabs [aria-pressed=true]{background:none}
+#reports span::first-letter{text-transform:uppercase}
+#mapFacts #trailBar{order:2;margin:0 0 0 auto}
+#status[data-tone=bad]{color:var(--bad);font-weight:650}
+#status[data-tone=warn]{color:var(--warn);font-weight:650}
+#badge{color:var(--soft)}
+#languageCode{display:none}
+/* A narrow phone shows the language as two letters. The menu itself lies over them. */
+@media(max-width:480px){
+ header{flex-wrap:nowrap}
+ #languageCode{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-left:2px;border-radius:12px;font-size:13px;font-weight:650;color:var(--link)}
+ #languageCode:before{content:attr(data-code)}
+ #languageCode+#language{flex:none;width:44px;height:44px;margin:0 auto 0 -48px;padding:0;opacity:0}
+ #languageCode:has(+#language:focus-visible){outline:3px solid var(--focus);outline-offset:-3px}
+ #badge{flex:0 1 auto;min-width:0;margin-right:6px}
+ #signout{flex:0 1 auto;min-width:0;text-align:right}
+}
+@media(max-width:400px){header:has(#badge:not([hidden])) .logo{font-size:0}}
+#choices button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+#choices button:after{content:"›";font-size:22px;color:var(--muted)}
+@media(prefers-color-scheme:dark){.cubeArt{filter:drop-shadow(0 0 1.5px #c9daffb0)}}
+@media(max-width:760px) and (max-height:700px){main .stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
+@media(max-width:760px) and (max-height:480px){.stage{min-height:410px}}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
-.publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
-#account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
+.publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:var(--link);text-underline-offset:3px}
+#account .independent{display:block;color:var(--muted);margin:8px 0 0;font-size:13px;line-height:1.45}
 #roomProfiles{margin:14px 0;overflow-wrap:anywhere}
 #roomProfiles h4{font-size:15px;margin:0}
 #roomProfiles ol{margin:4px 0 8px;padding-left:23px}
-#roomProfiles li{padding:9px 0;border-bottom:1px solid #dbe3f0;font-size:14px}
-#roomProfiles li::marker{color:#2455db;font-weight:650}
-#roomProfiles li span{display:block;font-variant-numeric:tabular-nums;color:#40516d;margin-top:2px}
-#language{margin:0 0 0 8px;padding:0 5px;min-height:44px;width:auto;max-width:108px;font:inherit;font-size:14px;background:transparent;border:0;color:#1740ac}
+#roomProfiles li{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+#roomProfiles li::marker{color:var(--link);font-weight:650}
+#roomProfiles li span{display:block;font-variant-numeric:tabular-nums;color:var(--soft);margin-top:2px}
+#language{margin:0 0 0 8px;padding:0 5px;min-height:44px;width:auto;max-width:108px;font:inherit;font-size:14px;background:transparent;border:0;color:var(--link)}
 header{flex-wrap:wrap;min-height:55px;height:auto;gap:4px}
 #choices button,html:not(:lang(en)) body{overflow-wrap:anywhere}
 html:not(:lang(en)) :is(button,label,.between>*,.segments>*,#device>*,.options>*,#checkFilters>*){min-width:0;white-space:normal}
@@ -366,19 +426,19 @@ html:not(:lang(en)) .tools button{width:auto;min-width:44px;padding-inline:5px}
  header{padding-inline:10px}
  #language{max-width:82px;margin-left:2px;font-size:13px}
  html:not(:lang(en)) .actions{flex-direction:column;align-items:stretch}
- html:not(:lang(en)) #tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
- html:not(:lang(en)) #signout{max-width:80px}
- html:not(:lang(en)) #badge{max-width:74px}
+ html:not(:lang(en)) #tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr))}
+ html:not(:lang(en)) #signout{max-width:92px;font-size:12px;overflow-wrap:normal}
+ html:not(:lang(en)) #badge{max-width:125px}
 }
 </style>
 <style>
-.doctor{margin:14px 0;padding:14px 16px;background:#fff;border:1px solid #dbe3f0;border-radius:18px;text-align:left;width:100%;flex-basis:100%}
-.doctor h3{margin:0;font-size:16px}:is(#account,#checksView,#overview,aside) .doctor p{font-size:14px;line-height:1.45;margin:8px 0 0;color:#354666}:is(#account,#checksView,#overview,aside) .doctor .doctorNext{color:#141f36;font-weight:600}
+.doctor{margin:14px 0;padding:14px 16px;background:var(--paper);border:1px solid var(--line);border-radius:18px;text-align:left;width:100%;flex-basis:100%}
+.doctor h3{margin:0;font-size:16px}:is(#account,#checksView,#overview,aside) .doctor p{font-size:14px;line-height:1.45;margin:8px 0 0;color:var(--soft)}:is(#account,#checksView,#overview,aside) .doctor .doctorNext{color:var(--ink);font-weight:600}
 .doctorChain{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
-.doctorChain li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #eef2f8}
-.doctorChain b{font-weight:600;color:#52627a;white-space:nowrap}.doctorChain [data-state=working] b{color:#146c43}.doctorChain [data-state=broken] b{color:#b4232c}
+.doctorChain li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line)}
+.doctorChain b{font-weight:600;color:var(--muted);white-space:nowrap}.doctorChain [data-state=working] b{color:var(--good)}.doctorChain [data-state=broken] b{color:var(--bad)}
 .doctorChain [data-state=working] b:before{content:'✓ '}.doctorChain [data-state=broken] b:before{content:'✕ '}.doctorChain [data-state=unknown] b:before{content:'? '}
-.doctor .doctorCopy{display:block;width:100%;margin:12px 0 0;min-height:44px;border-radius:14px;background:#edf3ff;color:#1740ac;font-size:14px}
+.doctor .doctorCopy{display:block;width:100%;margin:12px 0 0;min-height:44px;border-radius:14px;background:var(--tint);color:var(--link);font-size:14px}
 :is(#account,#checksView,#overview,aside) .doctor .doctorSaid:empty{margin:0}.doctor textarea{width:100%;margin-top:8px;font:12px/1.4 ui-monospace,monospace}
 aside:has(#edit:not([hidden]))>.doctor{display:none}
 .doctorLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -410,6 +470,7 @@ aside:has(#edit:not([hidden]))>.doctor{display:none}
 <nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>
 <!--client-->
 let tabBinding,cacheKey,writer,backupVersion,recovering=false
+/*LIVE_ONLY*/
 const backupKey=id=>id?'sweep.map.v1.'+id:null
 function readBackup(id){
  // Only authorize writes after reading this device's existing copy successfully.
@@ -439,7 +500,9 @@ function saveBackup(packet){
   $('backupStatus').textContent='Map saved on this device'
  }catch{$('backupStatus').textContent='Could not save a backup. Check browser storage.'}
 }
+/*END_LIVE*/
 const account=$('account'),login=$('signin'),verification=$('verify'),choices=$('choices')
+/*LIVE_ONLY*/
 addEventListener('storage',e=>{
  if(cacheKey&&e.storageArea===localStorage&&e.key===cacheKey+'.writer'&&e.oldValue===writer&&e.newValue===null){
   tabBinding=undefined;fileEpoch++;promptUser()
@@ -447,6 +510,7 @@ addEventListener('storage',e=>{
 })
 const out=document.createElement('button');out.id='signout';out.textContent='Sign out';out.hidden=true
 document.querySelector('header').append(out)
+/*END_LIVE*/
 const summary=document.createElement('section');summary.id='summary'
 summary.innerHTML='<div id="device"><span id="portrait"></span><div><strong>Yeedi Cube</strong><b id="status">Checking Cube…</b><small id="householdRole" hidden></small></div><span id="charge" hidden><i></i><span></span></span></div><p id="connection"></p><small id="backupStatus"></small>'
 const portrait=account.querySelector('.cubeArt').cloneNode(true)
@@ -510,10 +574,17 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <button class="secondary" id="addReminder">Save calendar reminder</button>
 <small role="status" id="calendarNote"></small></details></section></section>
 <section id="checksView" hidden>
-<details id="cleaningHistory" hidden><summary>Cleaning history</summary>
+<section id="robotChecks"><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
+<button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
+<p id="checkEmpty" hidden></p><div id="reports"></div>
+<section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
+<strong id="fwInstalled">Installed version unavailable</strong>
+<p id="fwResult" role="status"></p>
+<small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section></section>
+<section id="runsPart"><details id="cleaningHistory" hidden><summary>Cleaning history</summary>
 <small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw. Runs with a Replay button keep the reported positions, for up to 6 of the latest runs.</small>
-<p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
-<details id="household" hidden><summary>Household access</summary>
+<p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details></section>
+<section id="householdPart"><details id="household" hidden><summary>Household access</summary>
 <p>Invite up to 10 people. They sign in with their own Yeedi account and see only Cubes they already have access to. Everyone can use Stop when controls are enabled.</p>
 <form id="inviteForm" hidden autocomplete="off">
 <label>Yeedi email<input id="inviteEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="254"></label>
@@ -522,13 +593,8 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small>Access starts now. Let them know they can sign in. Sweep won’t send an email.</small>
 <button class="primary" type="submit">Invite</button></form>
 <p id="familyNote" role="status"></p><ul id="familyList" aria-label="Household members"></ul>
-</details>
-<div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
-<button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
-<p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
-<strong id="fwInstalled">Installed version unavailable</strong>
-<p id="fwResult" role="status"></p>
-<small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section><div id="reports"></div>
+</details></section>
+<section id="linkPart"></section>
 <nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>`
 $('overview').prepend(toolsPanel)
 const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
@@ -652,6 +718,11 @@ function roomLabel(r){return r.name||reportedName(r.room).slice(0,32).trim()}
 function names(id){
  const custom=floor?.previous?null:floor?.edits[id]?.names
  return custom?.join(' / ')||reportedName(id)
+}
+// In a plan. The number only helps when two rooms share a name.
+function stopName(id){
+ const name=names(id)
+ return (cover.rooms||[]).filter(r=>names(r.id)===name).length>1?name+' (#'+id+')':name
 }
 function highlightRoute(){
  for(const shape of $('plan').querySelectorAll('polygon[data-room]')){
@@ -798,7 +869,7 @@ function showProfiles(route){
  for(const id of route.ids){
   const row=document.createElement('li'),name=document.createElement('strong'),details=document.createElement('span')
   const v=route.roomProfiles?.[id]
-  name.textContent=names(id)+' (#'+id+')'
+  name.textContent=stopName(id)
   const known=v&&[1,2].includes(v.passes)&&[0,1,1000].includes(v.speed)&&[0,1,2].includes(v.water)
   details.textContent=known?({1000:'Quiet',0:'Normal',1:'Max'})[v.speed]+' suction · '+
    ['Low','Mid','High'][v.water]+' water · '+v.passes+(v.passes===1?' pass':' passes'):'Not reported'
@@ -815,7 +886,7 @@ function hideRun(){
 function showRun(r){
  readyLanes(r.ids)
  $('routine').hidden=false
- $('runList').textContent=r.ids.map(id=>names(id)+' (#'+id+')').join(' → ')
+ $('runList').textContent=r.ids.map(stopName).join(' → ')
  $('reviewRun').hidden=!ownsMap()||!r.plan||!!cover.waiting||!!floor?.previous
  showProfiles($('reviewRun').hidden?null:r)
  runExpiry=performance.now()+60000
@@ -830,6 +901,7 @@ function runReady(){
   busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
 }
 $('runConsent').onchange=runReady
+/*LIVE_ONLY*/
 $('addReminder').onclick=()=>{
  const when=$('runWhen').value,note=$('calendarNote')
  if(!shownRoute||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when)||!(Date.parse(when)>Date.now())){
@@ -849,6 +921,7 @@ $('addReminder').onclick=()=>{
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  note.textContent='Open Sweep-weekly.ics in your calendar to finish.'
 }
+/*END_LIVE*/
 function clearPlan(){
  hideRun()
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
@@ -1019,7 +1092,7 @@ function describe(row){
   if(v.area!=null)stats.push(v.area+' m²')
   if(v.time!=null){
    const seconds=Math.floor(Number(v.time))
-   stats.push(seconds<60?seconds+' s':Math.floor(seconds/60)+' min '+seconds%60+' s')
+   stats.push(seconds<60?seconds+' s':seconds<7200?Math.floor(seconds/60)+' min '+seconds%60+' s':Math.round(seconds/3600)+' hours')
   }
   if(v.count!=null)stats.push(v.count+(Number(v.count)===1?' run':' runs'))
   if(stats.length)return stats.join(' · ')
@@ -1031,10 +1104,12 @@ function describe(row){
   if(n!=null&&/^([0-9]{1,2}|100)$/.test(String(n)))return n+'%'+([1,'1',true].includes(v.isLow)?' · Low':'')
  }
  if(row.key==='Faults'&&Array.isArray(v.code))return v.code.length?'Code '+v.code.join(', '):'None reported'
+ const words={Suction:['speed',{1000:'Quiet',0:'Normal',1:'Max'}],Water:['amount',['Low','Mid','High']],Passes:['count',{1:'Once',2:'Twice'}],Mode:['mode',['Vac + mop','Vacuum']]}[row.key]
  return Object.entries(v).map(([k,x])=>{
   const label=k.replace('deebotPos.','Robot ').replace('chargePos.','Dock ').replace('cleanState.','').replace('content.','').replace(/([a-z])([A-Z])/g,'$1 $2')
   const flag=typeof x==='boolean'||(['enable','boost','autoBoost','isLow'].includes(k)&&[0,1,'0','1'].includes(x))
-  return label+' '+(flag?(Number(x)?'On':'Off'):String(x))
+  if(k===words?.[0]&&words[1][x])return words[1][x]
+  return (k==='enable'&&flag||Object.keys(v).length===1?'':label+' ')+(flag?(Number(x)?'On':'Off'):String(x))
  }).join(' · ')
 }
 function reportSection(key){
@@ -1091,14 +1166,16 @@ $('runChecks').onclick=async()=>{
     const el=document.createElement('div'),key=document.createElement('b'),val=document.createElement('span')
     key.textContent=row.key
     el.dataset.kind=checkKind(row)
-    val.textContent=describe(row)
+    // The Care list right above has every part. Here only the ones that need something.
+    const low=row.key==='Consumables'&&row.status==='reported'?Object.entries(row.values).filter(([,left])=>left<=5):null
+    val.textContent=low&&insights.care(row.values).length?low.length?describe({...row,values:Object.fromEntries(low)}):'Care ↑':describe(row)
     el.append(key,val);reportSection(row.key).append(el)
     if(row.key==='Consumables'&&row.status==='reported')showCare(row.values)
    }
    filterChecks($('checkFilters').querySelector('[aria-pressed=true]').dataset.filter)
    if(!data.more)break
   }
-  $('progress').textContent=reported+' of '+count+' checks returned data. Snapshot taken at '+new Date().toLocaleTimeString()+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
+  $('progress').textContent=reported+' of '+count+' checks returned data. Snapshot taken at '+new Date().toLocaleTimeString().replace(/\.$/,'')+'.'+(reported<count?' Missing readings can mean this model does not share them.':'')
  }catch(e){if(scan===token)$('progress').textContent=e.message}
  finally{if(scan===token){button.textContent='Run checks';delete button.dataset.running}}
 }
@@ -1132,7 +1209,7 @@ function paint(){
    path+='M'+x+' '+(-y)+'h'+n+'v-1h-'+n+'Z'
   }
   const p=document.createElementNS(travel.namespaceURI,'path')
-  p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'#2455db':color(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
+  p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'var(--data)':roomColor(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
  }
  if(b>a)travel.setAttribute('viewBox',[a-2,c-2,b-a+4,d-c+4].join(' '))
  travel.style.width=travel.style.height=100*zoom+'%'
@@ -1175,7 +1252,7 @@ function placeStop(){
 if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
 backups.id='mapBackups'
-backups.innerHTML=`<h3>Map backups</h3>
+backups.innerHTML=`<h2>Map backups</h2>
 <small id="cloudMap" role="status" hidden></small>
 <div class="actions"><button id="saveMapFile" class="secondary" disabled>Save file</button><button class="secondary" id="pickMapFile">Restore file</button></div>
 <input type="file" hidden id="mapFile" accept=".sweep,.json,application/json">
@@ -1193,8 +1270,9 @@ backups.innerHTML=`<h3>Map backups</h3>
 <label><input type="checkbox" id="eraseConfirm">I understand that this can’t be undone.</label>
 <button id="eraseNow" disabled>Delete my Sweep data</button>
 <p id="eraseNote" role="status"></p></details>`
-backups.querySelector('h3').after(summary.querySelector('#backupStatus'))
-$('checksView').append(summary.querySelector('#connection'),backups)
+backups.querySelector('h2').after(summary.querySelector('#backupStatus'))
+$('linkPart').append(summary.querySelector('#connection'))
+$('linkPart').after(backups)
 function cloudText(state){
  switch(state){
   case 'off':return 'Cloud backup is off. Save a file to keep another copy.'
@@ -1244,6 +1322,7 @@ function resetFiles(){
  clearFile();showCloud();setFileSource()
  importing=false;$('pickMapFile').disabled=false
 }
+/*LIVE_ONLY*/
 $('saveMapFile').onclick=()=>{
  try{
   const data=mapExport(fileScope,lastMap)
@@ -1254,6 +1333,7 @@ $('saveMapFile').onclick=()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  }catch{clearFile('Couldn’t prepare this file. Check your saved map and try again.')}
 }
+/*END_LIVE*/
 // Paint only closed room fills and observed open wall segments. Never copy
 // the live DOM, credentials, robot marker, breadcrumbs or pending edits.
 function floorImage(map,includeNames){
@@ -1274,7 +1354,7 @@ function floorImage(map,includeNames){
  const c=canvas.getContext('2d')
  c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height)
  c.fillStyle='#141f36';c.font='bold 46px sans-serif'
- c.fillText(window.sweepText('Sweep / Saved floor plan'),64,74,1312)
+ c.fillText((document.documentElement.dataset.demo?'Demo · ':'')+window.sweepText('Sweep / Saved floor plan'),64,74,1312)
  c.font='27px sans-serif';c.fillStyle='#52627a'
  c.fillText(window.sweepText((map.previous?'Previous map':'Map snapshot')+'  ·  '+new Date().toLocaleDateString()+'  ·  '+(walls.length?'Dark lines are reported walls':'No reported walls')),64,120,1312)
  function path(points){
@@ -1306,13 +1386,14 @@ $('exportFloor').onclick=()=>{
    if(session!==fwSession)return
    if(!blob||map!==floor){note.textContent='Could not save this snapshot. Try again.';return}
    const link=document.createElement('a')
-   link.download='Sweep-floor.png';link.href=URL.createObjectURL(blob)
+   link.download=document.documentElement.dataset.demo?'Sweep-Demo-floor.png':'Sweep-floor.png';link.href=URL.createObjectURL(blob)
    document.body.append(link);link.click();link.remove()
    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
    note.textContent='Image prepared. Keep your floor plan private.'
   },'image/png')
  }catch{note.textContent='Could not prepare the image.'}
 }
+/*LIVE_ONLY*/
 $('cancelFile').onclick=()=>clearFile()
 // A yes belongs to the session it was given in. Another account may be signed in next.
 let eraseFor=null
@@ -1380,6 +1461,7 @@ $('mergeFile').onclick=async()=>{
  }
 }
 
+/*END_LIVE*/
 const cleanTab=document.createElement('button'),driveTab=document.createElement('button')
 cleanTab.textContent='Clean';driveTab.textContent='Drive'
 cleanTab.hidden=driveTab.hidden=true
@@ -1403,8 +1485,8 @@ cleanPane.innerHTML=`<section id="mapping"><div class="between"><h2 id="surveyTi
 <section id="guide" hidden>
 <p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
-<div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section></section>
-<details id="preferences"><summary>Cleaning settings<span id="currentSettings">Settings unknown</span></summary>
+<div class="actions"><button id="dismiss" class="link">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section></section>
+<details id="preferences"><summary><b>Cleaning settings</b><span id="currentSettings">Settings unknown</span></summary>
 <button class="secondary" type="button" id="readSettings">Check settings on Cube</button>
 <p>Tap a setting to change it while idle. Water controls mop flow.</p></details>`
 drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake stops steering only. Stop all also ends cleaning.</p>
@@ -1414,7 +1496,7 @@ drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idl
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
 const spot=document.createElement('section')
 spot.id='spot';spot.hidden=true
-spot.innerHTML=`<div class="between"><button type="button" class="secondary" id="zoneDraw">Draw a spot</button>
+spot.innerHTML=`<h2>One spot</h2><div class="between"><button type="button" class="secondary" id="zoneDraw">Draw a spot</button>
 <button type="button" class="link" id="zoneCancel" hidden>Cancel</button></div>
 <div id="areaChoice" hidden><label for="areaPick">Or choose one of your areas</label>
 <div class="between"><select id="areaPick"></select><button type="button" class="secondary" id="areaUse">Review area</button></div></div>
@@ -1665,7 +1747,7 @@ function intended(e,button,action){
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
 for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
 document.addEventListener('pointercancel',()=>{press=null},true)
-let holdUntil=0
+let holdUntil=0,stopShown='Stop'
 function buttons(){
  notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
@@ -1686,15 +1768,16 @@ function buttons(){
  if(!canSteer||Date.now()>=armedUntil)arm.checked=false
  arm.disabled=!canSteer||busy
  const remaining=Math.ceil((armedUntil-Date.now())/1000)
- const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
+ const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
  const reviewing=activeView===1||!!selected
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
- const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
- if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
+ // The page may show this label in another language, so never compare with its text.
+ const stopLabel=activeView===4?'Stop all':'Stop'
+ if(stopShown!==stopLabel)panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=stopShown=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=go.hidden||reviewing||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
@@ -1733,6 +1816,7 @@ window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
 $('surveyButton').onclick=()=>{$('guide').hidden=false;$('surveyButton').hidden=true}
 $('dismiss').onclick=()=>{$('guide').hidden=true;$('surveyButton').hidden=false}
+/*LIVE_ONLY*/
 $('saveDrawing').onclick=()=>{
  const svg=document.createElementNS(travel.namespaceURI,'svg')
  const runs=cover.survey?.loose
@@ -1746,8 +1830,10 @@ $('saveDrawing').onclick=()=>{
  link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
-function feedback(text,alert=false){
- for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert)}
+/*END_LIVE*/
+// The label is the part before any room names. Only that part may be translated.
+function feedback(text,alert=false,label=''){
+ for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert);el.dataset.label=label}
 }
 function updateRemote(result,sent){
  rememberShortcutSample(result,sent)
@@ -1762,7 +1848,7 @@ function updateRemote(result,sent){
  // Keep Today available when there is no Clean tab. Its room choices
  // only open a route comparison and cannot authorize a room run.
  const home=controls?cleanPane:$('overview')
- if(todayCard.parentNode!==home)home.prepend(todayCard)
+ if(todayCard.parentNode!==home){if(controls)home.prepend(todayCard);else toolsPanel.after(todayCard)}
  todayCard.hidden=!controls&&activeView!==0
  panel.hidden=!controls&&result.canStop!==true
  cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
@@ -1792,7 +1878,7 @@ function updateRemote(result,sent){
   }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
-   feedback(statusLine(result.state));expect=null
+   feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null
   }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
@@ -1848,6 +1934,10 @@ for(const el of [panel,cleanPane,drivePane,nearStop])el.addEventListener('click'
 
 $('overview').before(summary,panel)
 $('badge').textContent='Cube'
+// The name of the Cube is already on its card. Only something else is worth a place here.
+new MutationObserver(()=>{$('badge').hidden=$('badge').textContent==='Cube'}).observe($('badge'),{childList:true,characterData:true,subtree:true})
+$('badge').hidden=true
+new MutationObserver(()=>{$('status').dataset.tone=remoteState?.clean==='error'?'bad':$('charge').hidden?'warn':''}).observe($('status'),{childList:true})
 // Connection doctor. It only listens to requests the page already makes.
 const doctor=connectionDoctor({panel,checks:$('checksView'),account,main,drive:drivePane,view:()=>activeView,waiting:()=>busy||!!expect})
 toolsPanel.addEventListener('click',()=>doctor.render())
@@ -1856,22 +1946,26 @@ const marker=document.createElement('div'),locationLine=document.createElement('
 marker.id='cubePin';marker.hidden=true;marker.setAttribute('aria-hidden','true')
 locationLine.id='locationLine'
 $('canvas').append(marker)
-$('device').after(locationLine)
+// Facts about the map stay under the map. A line above the controls would move Stop.
+const mapFacts=document.createElement('div')
+mapFacts.id='mapFacts'
+document.querySelector('.stage>.between:last-of-type').before(mapFacts)
+mapFacts.append(locationLine,$('meta'))
 let fix=null
 function positionView(){
  marker.hidden=true
  const age=fix?Math.max(0,Math.ceil((Date.now()-fix.time)/1000)):Infinity
  const travelVisible=travel.style.display==='block'
  const walls=floor?.previous?'Saved map':floor?.walls?.length?'Reported walls':'No wall data'
- const label=age>=120?'Position unavailable':age>=15?'Last seen '+age+'s ago':'Position · '+age+'s ago'
- locationLine.textContent=label+'  /  '+walls
+ const label=age>=120?'Position unavailable':age>=15?'Last seen '+age+'s ago':''
+ locationLine.textContent=label?label+' · '+walls:walls
  if(age>=120||floor?.previous||!projectPoint&&!travelVisible||main.hidden)return
  const svg=travelVisible?travel:$('plan'),matrix=svg.getScreenCTM()
  if(!matrix)return
  const [x,y]=travelVisible?[fix.x/100,-fix.y/100]:projectPoint([fix.x,fix.y])
  const bounds=svg.viewBox.baseVal
  if(x<bounds.x||x>bounds.x+bounds.width||y<bounds.y||y>bounds.y+bounds.height){
-  locationLine.textContent=label+' · Outside this view'
+  locationLine.textContent=(label||'Position')+' · Outside this view'
   return
  }
  const pixel=new DOMPoint(x,y).matrixTransform(matrix),canvas=$('canvas'),box=canvas.getBoundingClientRect()
@@ -1889,7 +1983,7 @@ function showHistory(rows,replays=[]){
  const panel=$('cleaningHistory'),list=$('runHistory')
  // Day labels and room sizes can change while the history does not.
  runLog=rows;showInsights()
- const key=JSON.stringify([rows,replays])
+ const key=JSON.stringify([rows,replays,(cover.rooms||[]).map(r=>names(r.id))])
  if(key===renderedHistory)return
  renderedHistory=key
  panel.hidden=!rows
@@ -1903,7 +1997,8 @@ function showHistory(rows,replays=[]){
   time.dateTime=date.toISOString()
   time.textContent=date.toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})
   details.textContent=runFacts(run)
-  rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):run.spot?'One spot':'Rooms unknown'
+  rooms.textContent=run.rooms.length?run.rooms.map(id=>cover.rooms?.some(r=>r.id===id)?names(id):'#'+id).join(', '):run.spot?'One spot':'Rooms unknown'
+  rooms.translate=!run.rooms.length // Never translate a room's name.
   item.append(time,run.partial?' · Partial':'',details,rooms)
   if(replays.includes(run.at)){
    const again=document.createElement('button')
@@ -1940,6 +2035,7 @@ function publicActivity(state){
 // Native history receives IDs only. The page owns authentication and reads
 // a single path when someone opens a replay. Drop late replies on a reset.
 let nativeCatalog=null
+/*LIVE_ONLY*/
 window.sweepNativeReplay=async(run,version)=>{
  const catalog=nativeCatalog
  const current=()=>catalog&&catalog===nativeCatalog&&catalog.binding===tabBinding&&
@@ -1962,11 +2058,13 @@ window.sweepNativeReplay=async(run,version)=>{
   return {run,at,points,gaps}
  }catch{return null}
 }
+/*END_LIVE*/
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
  showHistory(history,Array.isArray(result?.replays)?result.replays:[])
  window.sweepReplay?.sync(!!history)
  const trail=window.sweepTrail?.(result,sent)||[]
+/*LIVE_ONLY*/
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
  if(!result){nativeCatalog=null;bridge.postMessage(null);return}
@@ -1999,13 +2097,16 @@ function publishFrame(result,sent=Date.now()){
    }))
   }):[]
  })
+/*END_LIVE*/
 }
 // An empty frame can also mean a sleeping server. Only this ends what the app
 // shares with its widgets, and it must not wait for the next page to load.
+/*LIVE_ONLY*/
 function forgetNative(){
  publishFrame(null)
  window.webkit?.messageHandlers?.sweepFrame?.postMessage('signedOut')
 }
+/*END_LIVE*/
 setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
 new MutationObserver(positionView).observe($('plan'),{childList:true})
 let fwSession=0
@@ -2027,6 +2128,7 @@ $('fwCheck').onclick=async()=>{
  }catch(e){if(session===fwSession)message.textContent=e.message}
  finally{if(session===fwSession)button.disabled=false}
 }
+/*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
  clearFamily(true)
@@ -2050,6 +2152,7 @@ function promptUser(){
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function requestFloor(q,binding){
+ if($('demoDialog')?.open)throw Error('Exit demo')
  const post=()=>fetch('/floor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...q,binding}),signal:AbortSignal.timeout(35000)})
  // A cold host may time out before it can check the cookie. Never replay a command.
  if(q.op!=='session')return post()
@@ -2077,6 +2180,8 @@ async function api(q){
   // A restarted server refused this command before it reached the Cube. Bring the
   // controls back and ask for a new press. Never repeat a command by itself.
   if(!main.hidden)feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+  // No session came back, so the sign-in form covers the controls. Say it there.
+  else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
   throw Error('Nothing was sent.')
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
@@ -2102,6 +2207,8 @@ async function api(q){
  }
  return data
 }
+/*END_LIVE*/
+/*TRANSPORT*/
 async function sync(){
  if(main.hidden||saving||reading||importing||document.hidden)return
  reading=true
@@ -2141,8 +2248,9 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
+/*LIVE_ONLY*/
 $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){
  const kept=location.hash!=='#deleted'
@@ -2185,7 +2293,7 @@ async function boot(q={op:'session'}){
   if(!allowed.length)choices.textContent='No supported Cube was found for this account.'
   const choose=d=>boot({op:'select',index:d.index,backup:ownsMap()?readBackup(d.cacheId):undefined})
   for(const d of allowed){
-   const button=document.createElement('button');button.textContent=d.name+'  ›'
+   const button=document.createElement('button');button.textContent=d.name
    button.onclick=()=>choose(d);choices.append(button)
   }
   if(allowed.length===1)await choose(allowed[0])
@@ -2210,3 +2318,5 @@ out.onclick=$('back').onclick=async()=>{
  leaving=true
  try{await api({op:'logout'});promptUser();forgetNative();location.replace('/')}catch{leaving=false;$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }
+
+/*END_LIVE*/

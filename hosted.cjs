@@ -1,9 +1,9 @@
 'use strict'
 // One loopback process behind a dedicated HTTPS reverse proxy. No generic robot RPC.
-const http=require('node:http'),crypto=require('node:crypto'),path=require('node:path')
+const http=require('node:http'),crypto=require('node:crypto'),path=require('node:path'),zlib=require('node:zlib')
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
-const {page}=require('./web-page.cjs')
+const {page,demo}=require('./web-page.cjs')
 const {documents,publicPageRequest,publicLanguage,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
@@ -53,6 +53,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  const alerts=notices?notifier.create({origin,aliases,key,hash,boxes,archive,ledger,erasedAt,now,...(notices===true?{}:notices)}):null
  const html=alerts?alerts.page(plain):plain
+ // With notices off and no archive, only the disk knows this device. Signing out must still
+ // remove it, or it would be told again once they are on. An archive keeps the sign-out.
+ function dropNotices(s){
+  if(archive||!s.client.identity())return
+  try{
+   const own=ledger(s.country,s.client.identity()),device=notifier.deviceId(hash,s.family)
+   for(const name of notifier.ledgerNames)if(own.read(name)?.device===device)own.remove(name)
+  }catch{} // An unreadable disk must not hold up a sign-out.
+ }
  const filed=(country,uid)=>{try{return ledger(country,uid).read('floors')||[]}catch{return []}}
  function floorStore(country,uid,alias){
   const store=disk(alias),known=new Set()
@@ -414,6 +423,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   }
  }
  const timer=setInterval(tick,60000);timer.unref()
+ // Fixed documents without any secret. Phones get them compressed, each packed once.
+ const sample=demo(),packed=new Map()
+ function deliver(req,res,type,text){
+  const coding=/\bbr\b/.test(req.headers['accept-encoding'])?'br':/\bgzip\b/.test(req.headers['accept-encoding'])?'gzip':null
+  let body=text
+  if(coding){
+   if(!packed.has(coding))packed.set(coding,new Map())
+   const known=packed.get(coding)
+   if(!known.has(text))known.set(text,coding==='br'?zlib.brotliCompressSync(text,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}):zlib.gzipSync(text))
+   body=known.get(text);res.setHeader('Content-Encoding',coding)
+  }
+  const vary=res.getHeader('Vary')
+  res.setHeader('Vary',(vary?vary+', ':'')+'Accept-Encoding')
+  return res.writeHead(200,{'Content-Type':type+'; charset=utf-8'}).end(body)
+ }
  const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store')
   res.setHeader('Referrer-Policy','no-referrer')
@@ -428,11 +452,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    res.setHeader('Content-Security-Policy',policy)
    res.setHeader('Content-Language',language)
    res.setHeader('Vary','Accept-Language, Cookie')
-   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get(language)[req.url])
+   return deliver(req,res,'text/html',pages.get(language)[req.url])
   }
   if(alerts?.known(req.method,req.url))return alerts.serve(req.url,res)
   if(alerts&&req.url==='/')res.setHeader('Content-Security-Policy',alerts.policy(res.getHeader('Content-Security-Policy')))
-  if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html)
+  if(req.method==='GET'&&req.url==='/')return deliver(req,res,'text/html',html)
+  // Plain text, so that a browser never runs it outside the sandbox of the demo window.
+  if(req.method==='GET'&&req.url==='/demo')return deliver(req,res,'text/plain',sample)
   if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true})
   if(req.method!=='POST'||req.url!=='/floor'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return send(403)
   let s,locked=false
@@ -487,6 +513,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      await revoke(family,until)
     }else if(s)forget(s)
     if(alerts&&(s||t))await alerts.leave(s?.family||t.family||t.token,s)
+    else if(s)dropNotices(s)
     issue('',0);return send(200)
    }
    const unavailable=()=>send(503,{error:'Unable to confirm household access.'})
@@ -617,9 +644,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
-    // A Stop ends the same job for all accounts on this Cube. Share only
-    // that fact, never the other account's notices, readings or recipients.
-    if(q.action==='Stop'||q.action==='StopAll'){
+    // A Stop ends the same job for all accounts on this Cube, and a Pause holds a start
+    // that one of them still checks. Share only that fact, never the other account's
+    // notices, readings or recipients.
+    if(['Stop','StopAll','Pause'].includes(q.action)){
      for(const peer of r.gate.peers){
       peer.startWatch=null
       alerts?.ordered(peer,q.action)

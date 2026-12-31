@@ -22,7 +22,7 @@ function clearLanes(){
 function readyLanes(ids){
  clearLanes()
  previewRevision=floor?.revision
- for(const id of ids)laneRoom.add(new Option(names(id)+' (#'+id+')',id))
+ for(const id of ids)laneRoom.add(new Option(stopName(id),id))
 }
 function drawLanes(outline,plan){
  const canvas=$('laneDrawing')

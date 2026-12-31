@@ -19,11 +19,11 @@ function language(notices){
  const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
  return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
 }
-function page({notices=false}={}){
+function build({notices=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
- return template.slice(0,template.indexOf('<section id="pair"'))+markup+
+ const shared=template.slice(0,template.indexOf('<section id="pair"'))+markup+
  template.slice(template.indexOf('<main hidden>'),template.indexOf('async function api('))
  .replace('\n draw()\n}\nfunction mode','\n draw();routes(false);paint();view(activeView)\n}\nfunction mode')
  .replace('if(!r.closed||saving)return','if(!ownsMap()||floor?.previous||!r.closed||saving)return')
@@ -39,6 +39,10 @@ function page({notices=false}={}){
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
- source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices)+'</html>'
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices)
+ return shared
 }
-module.exports={page}
+const page=options=>build(options)+require('./web-demo.cjs').launcher()+'</html>'
+// The sample home for visitors, made from the same page. It throws if real input or output got in.
+const demo=()=>require('./web-demo.cjs').sample(build()+'</html>')
+module.exports={page,demo}
