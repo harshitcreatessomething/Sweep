@@ -326,15 +326,22 @@ async function site(t,options={},edgeOn=false,aliases=[]){
   q.on('error',no);q.end()
  })
 }
-// The server writes the label of its own page where the source has a placeholder.
-const unlabelled=r=>Buffer.from(r.body,'latin1').toString().replace(/const pageBuild='[0-9a-f]{12}'/,"const pageBuild='SWEEP_BUILD'")
+// Verify the server's build label over the entire delivered page before
+// comparing the generated template, with and without the opt-in controls.
+function unmarked(r){
+ const text=Buffer.from(r.body,'latin1').toString()
+ const [,label]=/const pageBuild='([0-9a-f]{12})'/.exec(text)
+ const template=text.replace("const pageBuild='"+label+"'","const pageBuild='SWEEP_BUILD'")
+ assert.equal(hash('page',template).slice(0,12),label)
+ return template
+}
 const old="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; worker-src blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 const added=['/notice-worker.js','/sweep.webmanifest']
 test('off is the default, and then nothing about notices is there',async t=>{
  assert.equal(switched({}),null);assert.equal(switched({SWEEP_NOTICES:'0'}),null);assert.equal(switched({SWEEP_NOTICES:'true',SWEEP_NOTICE_READS:'1'}),null)
  assert.deepEqual(switched({SWEEP_NOTICES:'1'}),{extraReads:false});assert.deepEqual(switched({SWEEP_NOTICES:'1',SWEEP_NOTICE_READS:'1'}),{extraReads:true})
  const get=await site(t),r=await get('/')
- assert.equal(unlabelled(r),require('./web-page.cjs').page(),'the page is the same as before')
+ assert.equal(unmarked(r),require('./web-page.cjs').page(),'the page is the same as before')
  assert.equal(r.headers['content-security-policy'],old);assert.doesNotMatch(r.body,/notice-worker|webmanifest|Turn on notices|serviceWorker/)
  for(const url of added){assert.equal((await get(url)).status,404);assert.equal((await get(url,{direct:true})).status,403)}
  assert.doesNotMatch((await get('/privacy')).body,/<strong>Notices/)
@@ -349,7 +356,7 @@ test('on: the content policy gains two exact addresses and nothing else',async t
  assert.match((await get('/privacy')).body,/<strong>Notices/)
  assert.throws(()=>require('./notice-files.cjs').policy("default-src 'self'",['https://a.b']),/policy/)
  // The page is otherwise what it was.
- const body=unlabelled(r),plain=require('./web-page.cjs').page({notices:true}),end=plain.lastIndexOf('</html>'),start=plain.indexOf('<title>')
+ const body=unmarked(r),plain=require('./web-page.cjs').page({notices:true}),end=plain.lastIndexOf('</html>'),start=plain.indexOf('<title>')
  assert.ok(body.startsWith(plain.slice(0,start)));assert.ok(body.includes(plain.slice(start,end)));assert.equal(body.split('</html>').length,2)
  assert.doesNotMatch(body,/\/\*(SLEEPS|READS)\*\//)
 })

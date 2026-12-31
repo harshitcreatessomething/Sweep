@@ -1,99 +1,63 @@
+/*LIVE_ONLY*/
 // Mount only for the selected owner with Cube settings enabled. refresh() is
 // the first read. Call reset() on any session, account or device change.
 ;(()=>{
  'use strict'
  const languages=['en','fr','es','de','hi','gu']
- // These labels travel with the optional panel. The page translator must
- // leave the panel alone, especially a room whose name is also a button.
+ // Private room names bypass both the shared text lookup and the page translator.
  const words={
-  title:['Cube schedules','Programmes du Cube','Horarios del Cube','Zeitpläne des Cube','Cube के शेड्यूल','Cubeનાં શેડ્યૂલ'],
-  warning:[
-   'The Cube starts by itself at the scheduled time, even when Sweep is closed.',
-   'Le Cube démarre tout seul à l’heure prévue, même si Sweep est fermé.',
-   'El Cube empieza a limpiar solo a la hora programada, aunque Sweep esté cerrado.',
-   'Der Cube startet zur geplanten Uhrzeit von selbst, auch wenn Sweep geschlossen ist.',
-   'Sweep बंद होने पर भी Cube तय समय पर अपने आप सफ़ाई शुरू करता है।',
-   'Sweep બંધ હોય તોપણ Cube નક્કી કરેલા સમયે જાતે સફાઈ શરૂ કરે છે.'
-  ],
-  refresh:['Check Cube','Vérifier le Cube','Consultar el Cube','Cube prüfen','Cube जाँचें','Cube તપાસો'],
-  reading:['Checking the Cube…','Vérification du Cube…','Consultando el Cube…','Cube wird geprüft…','Cube की जाँच हो रही है…','Cube તપાસી રહ્યા છીએ…'],
-  empty:['The Cube reports no schedules.','Le Cube n’indique aucun programme.','El Cube no indica ningún horario.','Der Cube meldet keine Zeitpläne.','Cube ने कोई शेड्यूल नहीं बताया।','Cube પર કોઈ શેડ્યૂલ મળ્યું નથી.'],
-  readOnly:['Check this schedule in the Yeedi app.','Vérifiez ce programme dans l’appli Yeedi.','Revisa este horario en la app de Yeedi.','Diesen Zeitplan in der Yeedi-App prüfen.','यह शेड्यूल Yeedi ऐप में देखें।','આ શેડ્યૂલ Yeedi ઍપમાં જુઓ.'],
-  unsupported:[
-   'Sweep can’t show every schedule. Check the Yeedi app for the others.',
-   'Certains programmes ne peuvent pas s’afficher ici. Consultez-les dans l’appli Yeedi.',
-   'Sweep no puede mostrar todos los horarios. Consulta los demás en la app de Yeedi.',
-   'Sweep kann einige Zeitpläne nicht anzeigen. Prüfe sie in der Yeedi-App.',
-   'Sweep सभी शेड्यूल नहीं दिखा सकता। बाकी शेड्यूल Yeedi ऐप में देखें।',
-   'Sweep બધાં શેડ્યૂલ બતાવી શકતું નથી. બાકીનાં શેડ્યૂલ Yeedi ઍપમાં જુઓ.'
-  ],
-  add:['Add schedule','Ajouter un programme','Añadir horario','Zeitplan hinzufügen','शेड्यूल जोड़ें','શેડ્યૂલ ઉમેરો'],
-  edit:['Edit','Modifier','Editar','Bearbeiten','बदलें','ફેરફાર કરો'],
-  delete:['Delete','Supprimer','Eliminar','Löschen','हटाएँ','કાઢી નાખો'],
-  on:['On','Activé','Activo','Ein','चालू','ચાલુ'],
-  off:['Off','Désactivé','Inactivo','Aus','बंद','બંધ'],
-  enable:['Turn on','Activer','Activar','Einschalten','चालू करें','ચાલુ કરો'],
-  disable:['Turn off','Désactiver','Desactivar','Ausschalten','बंद करें','બંધ કરો'],
-  time:['Time on the Cube','Heure du Cube','Hora del Cube','Uhrzeit am Cube','Cube की घड़ी के अनुसार समय','Cubeની ઘડિયાળ મુજબનો સમય'],
-  days:['Repeat on','Répéter les jours suivants','Repetir los días','Wiederholen am','इन दिनों दोहराएँ','આ દિવસોએ ફરી કરો'],
-  every:['Every day','Tous les jours','Todos los días','Täglich','हर दिन','દરરોજ'],
-  where:['Where to clean','Zone à nettoyer','Dónde limpiar','Reinigungsbereich','कहाँ सफ़ाई करें','ક્યાં સફાઈ કરવી'],
-  all:['Whole home','Tout le logement','Toda la casa','Ganzes Zuhause','पूरा घर','આખું ઘર'],
-  rooms:['Pick rooms','Choisir des pièces','Elegir habitaciones','Räume wählen','कमरे चुनें','રૂમ પસંદ કરો'],
-  room:['Room','Pièce','Habitación','Raum','कमरा','રૂમ'],
-  review:['Review','Vérifier','Revisar','Prüfen','जाँचें','તપાસો'],
-  back:['Back','Retour','Atrás','Zurück','पीछे','પાછા'],
-  cancel:['Cancel','Annuler','Cancelar','Abbrechen','रद्द करें','રદ કરો'],
-  save:['Save changes','Enregistrer les modifications','Guardar cambios','Änderungen speichern','बदलाव सहेजें','ફેરફારો સાચવો'],
-  create:['Add and turn on','Ajouter et activer','Añadir y activar','Hinzufügen und einschalten','जोड़ें और चालू करें','ઉમેરો અને ચાલુ કરો'],
-  remove:['Delete schedule','Supprimer le programme','Eliminar horario','Zeitplan löschen','शेड्यूल हटाएँ','શેડ્યૂલ કાઢી નાખો'],
-  validTime:['Choose a time.','Choisissez une heure.','Elige una hora.','Uhrzeit wählen.','समय चुनें।','સમય પસંદ કરો.'],
-  validDays:['Choose at least one day.','Choisissez au moins un jour.','Elige al menos un día.','Mindestens einen Tag wählen.','कम से कम एक दिन चुनें।','ઓછામાં ઓછો એક દિવસ પસંદ કરો.'],
-  validRooms:['Choose 1 to 12 rooms.','Choisissez de 1 à 12 pièces.','Elige entre 1 y 12 habitaciones.','1 bis 12 Räume wählen.','1 से 12 कमरे चुनें।','1 થી 12 રૂમ પસંદ કરો.'],
-  unchanged:['Nothing has changed.','Aucune modification.','No hay cambios.','Keine Änderungen.','कुछ नहीं बदला।','કોઈ ફેરફાર નથી.'],
-  writing:[
-   'Sending once and checking the Cube…',
-   'Envoi unique et vérification du Cube…',
-   'Enviando una sola vez y consultando el Cube…',
-   'Einmal senden und Cube prüfen…',
-   'एक बार भेजकर Cube की जाँच कर रहे हैं…',
-   'એક વાર મોકલીને Cube તપાસી રહ્યા છીએ…'
-  ],
-  confirmed:['The Cube reports the change.','Le Cube confirme la modification.','El Cube confirma el cambio.','Der Cube bestätigt die Änderung.','Cube ने बदलाव की पुष्टि की।','Cubeએ ફેરફારની પુષ્ટિ કરી.'],
-  different:[
-   'The Cube reports something different. Check the schedules below.',
-   'Le Cube indique autre chose. Vérifiez les programmes ci-dessous.',
-   'El Cube indica algo distinto. Revisa los horarios de abajo.',
-   'Der Cube meldet etwas anderes. Prüfe die Zeitpläne unten.',
-   'Cube ने कुछ और बताया है। नीचे दिए गए शेड्यूल जाँचें।',
-   'Cubeએ અલગ માહિતી આપી છે. નીચેનાં શેડ્યૂલ તપાસો.'
-  ],
-  stale:[
-   'The schedule or map changed. Nothing was sent. Check the Cube again.',
-   'Le programme ou la carte a changé. Aucun envoi. Vérifiez à nouveau le Cube.',
-   'El horario o el mapa ha cambiado. No se envió nada. Vuelve a consultar el Cube.',
-   'Zeitplan oder Karte geändert. Nichts gesendet. Prüfe den Cube erneut.',
-   'शेड्यूल या नक्शा बदल गया। कुछ नहीं भेजा गया। Cube फिर से जाँचें।',
-   'શેડ્યૂલ કે નકશો બદલાયો છે. કંઈ મોકલ્યું નથી. Cube ફરી તપાસો.'
-  ],
-  failed:[
-   'Couldn’t read the schedules. Check the Cube again.',
-   'Lecture des programmes impossible. Vérifiez à nouveau le Cube.',
-   'No se pudieron leer los horarios. Vuelve a consultar el Cube.',
-   'Zeitpläne nicht lesbar. Prüfe den Cube erneut.',
-   'शेड्यूल पढ़ नहीं सके। Cube फिर से जाँचें।',
-   'શેડ્યૂલ વાંચી શકાયાં નથી. Cube ફરી તપાસો.'
-  ],
-  unknown:[
-   'Change unconfirmed. The Cube may still start. Check the Cube before making another change.',
-   'Modification non confirmée. Le Cube peut démarrer. Vérifiez-le avant toute autre modification.',
-   'Cambio sin confirmar. El Cube podría empezar a limpiar. Compruébalo antes de hacer otro cambio.',
-   'Änderung unbestätigt. Der Cube könnte starten. Prüfe ihn vor weiteren Änderungen.',
-   'बदलाव की पुष्टि नहीं हुई। Cube फिर भी शुरू हो सकता है। अगला बदलाव करने से पहले Cube जाँचें।',
-   'ફેરફારની પુષ્ટિ થઈ નથી. Cube હજી પણ શરૂ થઈ શકે છે. બીજો ફેરફાર કરતાં પહેલાં Cube તપાસો.'
-  ]
+  title:'Schedules on your Cube',
+  warning:'The Cube starts by itself at the scheduled time, even when Sweep is closed.',
+  refresh:'Check Cube',
+  reading:'Checking the Cube…',
+  empty:'The Cube reports no schedules.',
+  readOnly:'Check this schedule in the Yeedi app.',
+  unsupported:'Sweep can’t show every schedule. Check the Yeedi app for the others.',
+  add:'Add schedule',
+  edit:'Edit',
+  delete:'Delete',
+  on:'On',
+  off:'Off',
+  enable:'Turn on',
+  disable:'Turn off',
+  time:'Time on the Cube',
+  days:'Repeat on',
+  every:'Every day',
+  where:'Where to clean',
+  all:'Whole home',
+  rooms:'Pick rooms',
+  room:'Room',
+  review:'Review',
+  back:'Back to editing',
+  cancel:'Cancel',
+  save:'Save changes',
+  create:'Add and turn on',
+  remove:'Delete schedule',
+  validTime:'Choose a time.',
+  validDays:'Choose at least one day.',
+  validRooms:'Choose 1 to 12 rooms.',
+  unchanged:'Nothing has changed.',
+  writing:'Sending once and checking the Cube…',
+  confirmed:'The Cube reports the change.',
+  different:'The Cube reports something different. Check the schedules below.',
+  stale:'The schedule or map changed. Nothing was sent. Check the Cube again.',
+  failed:'Couldn’t read the schedules. Check the Cube again.',
+  unknown:'Change unconfirmed. The Cube may still start. Check the Cube before making another change.',
+  once:'One time',
+  editTitle:'Edit schedule',
+  automatic:'The Cube starts by itself at that time, even when nobody is at home.',
+  closed:'Sweep can be closed.'
  }
+ const errors=new Set([
+  'This list is out of date. Read the schedules again.',
+  'Check the time, days and rooms. Nothing was sent.',
+  'Sweep can’t read the schedules on this Cube. Nothing was changed.',
+  'Another request is running. Nothing was sent.',
+  'Cancelled. Nothing was sent.',
+  'No answer from your Cube. Check that it is online.'
+ ])
  const style=`
+ #cubeSchedules>summary{font-size:20px;font-weight:700;letter-spacing:-.5px;line-height:1.25;cursor:pointer;min-height:44px}
  .cubeSchedule{min-width:0;color:var(--ink);font-size:15px;line-height:1.45;overflow-wrap:anywhere;padding:10px 0}
  .cubeSchedule *{box-sizing:border-box;min-width:0}
  .cubeSchedule h3,.cubeSchedule h4,.cubeSchedule ul,.cubeSchedule fieldset{margin:0;padding:0;border:0;list-style:none}
@@ -106,10 +70,11 @@
  .cubeSchedule [role=status]{color:var(--info)}
  .cubeSchedule li{border-top:1px solid var(--line);padding:14px 0 10px}
  .cubeSchedule time{font-size:21px;font-weight:650;font-variant-numeric:tabular-nums}
- .cubeSchedule .csState{font-weight:650;color:var(--muted)}
+ .cubeSchedule .csState{display:flex;align-items:center;gap:8px;font-weight:650;color:var(--muted)}
  .cubeSchedule .csState[data-on=true]{color:var(--good)}
+ .cubeSchedule .flip{cursor:pointer}
  .cubeSchedule .csControls,.cubeSchedule .csChoices{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
- .cubeSchedule button{font:inherit;font-weight:600;min-height:44px;min-width:min(44px,100%);max-width:100%;padding:8px 10px;white-space:normal;overflow-wrap:anywhere;color:var(--link);background:var(--fill);border:0;border-radius:12px;cursor:pointer}
+ .cubeSchedule button:not(.flip){font:inherit;font-weight:600;min-height:44px;min-width:min(44px,100%);max-width:100%;padding:8px 10px;white-space:normal;overflow-wrap:anywhere;color:var(--link);background:var(--fill);border:0;border-radius:12px;cursor:pointer}
  .cubeSchedule .csControls button{flex:1 1 auto}
  .cubeSchedule [data-action=refresh]{background:transparent;padding-inline:0}
  .cubeSchedule [data-action=delete]{color:var(--bad)}
@@ -149,9 +114,13 @@
   panel.append(css,head,status,alert,body)
   root.hidden=true
   root.replaceChildren(panel)
-  const t=key=>words[key][column]
+  function t(key){
+   const text=errors.has(key)?key:words[key]
+   return window.sweepPhrase?.(text)??text
+  }
   function setLanguage(code){
    if(dead)return
+   if(panel.lang===code)return
    column=Math.max(0,languages.indexOf(code))
    panel.lang=languages[column]
    if(!root.hidden)render()
@@ -173,14 +142,14 @@
    panel.remove()
   }
   const weekday=(day,width='short')=>new Intl.DateTimeFormat(languages[column],{weekday:width,timeZone:'UTC'}).format(Date.UTC(2024,0,7+day))
-  const daysText=days=>days.length===7?t('every'):days.map(day=>weekday(day)).join(' · ')
+  const daysText=item=>item.once?t('once'):item.days.length===7?t('every'):item.days.map(day=>weekday(day)).join(' · ')
   const roomText=id=>{
    const found=data.rooms.find(room=>room.id===id)
    const name=found?.name?.trim()
-   return name?name+' · '+id:t('room')+' '+id
+   return name||t('room')+' '+id
   }
   // A read-only schedule can reference a different floor with the same IDs.
-  const targetText=item=>item.rooms===null?t('all'):item.rooms.map(id=>item.editable===false?t('room')+' '+id:roomText(id)).join(', ')
+  const targetText=item=>item.rooms===null?t('all'):item.rooms.map(id=>item.editable===false&&!(item.once&&item.onMap===true)?t('room')+' '+id:roomText(id)).join(', ')
   function tell(key){
    message=key
    const plain=['reading','writing','confirmed'].includes(key)
@@ -203,8 +172,15 @@
   function showItem(container,item){
    const row=box('csRow'),state=element('span',t(item.enabled?'on':'off'),'csState')
    state.dataset.on=item.enabled
+   if(item.editable&&!item.once&&!review){
+    const toggle=button('toggle',()=>open('toggle',item),'','flip')
+    toggle.setAttribute('role','switch')
+    toggle.setAttribute('aria-checked',String(item.enabled))
+    toggle.setAttribute('aria-label',[item.time,daysText(item),targetText(item)].join(' · '))
+    state.append(toggle)
+   }
    row.append(element('time',item.time),state)
-   container.append(row,element('div',daysText(item.days)),element('div',targetText(item)))
+   container.append(row,element('div',daysText(item)),element('div',targetText(item)))
   }
   function list(){
    if(data.unsupported)body.append(element('div',t('unsupported'),'csNote csWarn'))
@@ -214,12 +190,12 @@
     const li=element('li')
     li.dataset.sid=item.sid
     showItem(li,item)
-    if(item.editable){
+    if(item.editable&&!item.once){
      const actions=box('csControls')
-     for(const op of ['edit','toggle','delete']){
-      const name=t(op==='toggle'?(item.enabled?'disable':'enable'):op)
+     for(const op of ['edit','delete']){
+      const name=t(op)
       const action=button(op,()=>open(op,item),name)
-      action.setAttribute('aria-label',[name,item.time,daysText(item.days),targetText(item)].join(' · '))
+      action.setAttribute('aria-label',[name,item.time,daysText(item),targetText(item)].join(' · '))
       actions.append(action)
      }
      li.append(actions)
@@ -256,7 +232,7 @@
    time.type='time'
    time.required=true
    time.value=draft.time
-   time.oninput=()=>{if(panel.contains(time)){draft.time=time.value;tell(null)}}
+   time.oninput=time.onchange=()=>{if(panel.contains(time)){draft.time=time.value;tell(null)}}
    label.append(time)
    body.append(label)
    const days=group('days')
@@ -315,7 +291,7 @@
   function confirm(){
    const {op,enabled}=draft
    const label=op==='add'?'create':op==='edit'?'save':op==='delete'?'remove':enabled?'enable':'disable'
-   body.append(element('h4',t(label)))
+   title.textContent=t(label)
    showItem(body,draft)
    body.append(element('div',t('time'),'csNote'))
    const actions=box('csControls')
@@ -337,13 +313,14 @@
    body.append(actions)
   }
   function render(focus=false){
-   title.textContent=t('title')
+   title.textContent=t(!draft?'title':draft.op==='add'?'add':'editTitle')
+   title.classList.toggle('csHidden',!draft)
    head.querySelector('button')?.remove()
    body.replaceChildren()
    tell(message)
    if(!busy&&!draft)head.append(button('refresh',refresh))
    if(!busy&&data){
-    body.append(element('div',t('warning'),'csNote csWarn'))
+    body.append(element('div',review?t('automatic')+' '+t('closed'):t('warning'),'csNote csWarn'))
     if(!draft)list()
     else if(review)confirm()
     else edit()
@@ -361,12 +338,14 @@
    data=draft=review=null
    message=reading?'reading':'writing'
    render(hadFocus)
-   let result
-   try{result=await api(request)}catch{}
+   let result,error
+   try{result=await api(request)}
+   catch(e){if(e?.scheduleError===true&&errors.has(e.message))error=e.message}
    if(current!==epoch)return
    busy=false
    const list=result&&typeof result.version==='string'&&result.version&&Array.isArray(result.items)&&Array.isArray(result.rooms)
-   if(reading)message=list?null:'failed'
+   if(error)message=error
+   else if(reading)message=list?null:'failed'
    else if(result?.outcome==='stale')message='stale'
    else message=list&&['confirmed','different'].includes(result.outcome)?result.outcome:'unknown'
    if(list&&message!=='unknown')data=result
@@ -377,3 +356,57 @@
  }
  window.SweepSchedule={mount}
 })()
+// Keep the calendar reminder tied to its reviewed route. This shortcut
+// brings the existing form into reach from Clean when a route is ready.
+const schedulePanel=(()=>{
+ const part=document.createElement('section')
+ part.id='schedulePart';part.hidden=true
+ part.innerHTML=`<details id="cubeSchedules"><summary>Schedules on your Cube</summary>
+<div id="scheduleBody" hidden></div>
+<button type="button" class="link" id="scheduleReminder" hidden>Weekly reminder</button></details>`
+ $('preferences').after(part)
+ const box=$('cubeSchedules'),reminder=$('scheduleReminder')
+ const language=()=>document.documentElement.lang
+ // A rename or a remap can arrive while the review is open. The Cube
+ // cannot check Sweep's private labels. Invalidate the local review too.
+ const labels=()=>JSON.stringify([cover.floorVersion,cover.graph,cover.waiting,!!floor?.previous,
+  cover.rooms?.map(r=>[r.id,names(r.id)])])
+ let reviewed
+ const widget=window.SweepSchedule.mount($('scheduleBody'),{language,api:async request=>{
+  if(request.do!=='list'&&reviewed!==labels())
+   throw Object.assign(Error('This list is out of date. Read the schedules again.'),{scheduleError:true})
+  const view=await api(request)
+  if(!Array.isArray(view.rooms))return view
+  // Match the labels used in Route, including Sweep's private split names.
+  // A schedule still targets the original room, never a subdivision.
+  const rooms=view.rooms.map(({id,name})=>{
+   const matched=!floor?.previous&&!cover.waiting&&cover.rooms?.some(r=>r.id===id)
+   return {id,name:matched?stopName(id):name||'Room '+roomNo(id)}
+  })
+  reviewed=labels()
+  return {...view,rooms}
+ }})
+ const updateReminder=()=>{reminder.hidden=$('routine').hidden}
+ reminder.onclick=()=>{
+  if($('routine').hidden)return
+  view(1,true)
+  const target=$('addReminder').closest('details')
+  target.open=true;target.querySelector('summary').focus()
+ }
+ new MutationObserver(updateReminder).observe($('routine'),{attributes:true,attributeFilter:['hidden']})
+ new MutationObserver(()=>widget.setLanguage(language())).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})
+ box.addEventListener('toggle',()=>{
+  if(!part.hidden&&box.open){updateReminder();widget.refresh()}
+ })
+ function reset(){
+  reviewed=undefined;part.hidden=true;box.open=false;widget.reset()
+ }
+ return {reset,read(frame){
+  if(frame.cubeEnabled!==true||!ownsMap()||accessRole!=='owner'){
+   if(!part.hidden)reset()
+   return
+  }
+  part.hidden=false
+ }}
+})()
+/*END_LIVE*/

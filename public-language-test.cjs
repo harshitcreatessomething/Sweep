@@ -104,3 +104,14 @@ test('support names the actual localized controls and only offers browser notice
   }
  }
 })
+
+test('the compressed page restores the exact translation table with or without notices',()=>{
+ const dictionary=require('./ios/Sweep.swiftpm/SweepText.json')
+ for(const notices of [false,true]){
+  const html=require('./web-page.cjs').page({notices})
+  const line=html.split('\n').find(line=>line.startsWith(' const table='))
+  const actual=JSON.parse(require('node:vm').runInNewContext(line+';JSON.stringify(table)'))
+  const expected=Object.fromEntries(Object.entries(dictionary).filter(([key])=>notices||!/\bnotices?\b/i.test(key)))
+  assert.deepEqual(actual,expected)
+ }
+})

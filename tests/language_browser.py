@@ -44,7 +44,8 @@ def check_page(t):
             assert q['ids']==['1'] and q['base']=='0'
             return r.fulfill(json=dict(plan='fake',ids=['1'],before=2,after=2,legs=[]))
         if q['op']=='cubeLog':
-            return r.fulfill(json=dict(rows=[dict(at=1710000000000,seconds=1500,area=31,kind='home',end='finished')]))
+            assert q==dict(op='cubeLog',binding='x')
+            return r.fulfill(json=dict(rows=[]))
         if q['op']=='cube':
             return r.fulfill(json=dict(values=dict(quiet=dict(on=True,to='08:00',**{'from':'22:00'}),childLock=False,volume=4,resume=True,
                 carpetBoost=True,autoEmpty=True,washEvery=15,dryFor=180,updates=False),parts=[dict(type='brush',name='Main brush',left=5)]))
@@ -166,7 +167,8 @@ def check_page(t):
                 assert t.get_attribute(selector,'aria-label')==label('Move divider '+direction+' by 1%'),code
             fit('editor')
         t.click('#cancel')
-    assert not errors and set(ops)<={'session','read','route','cube','cubeLog','cubeZones','cubeSchedule'} and ops.count('cube')==1,(errors,ops)
+    assert ops.count('cubeLog')==1 and ops.count('cube')==1,ops
+    assert not errors and set(ops)<={'session','read','route','cube','cubeLog','cubeZones','cubeSchedule'},(errors,ops)
 
 
 def check_public(browser):

@@ -2176,6 +2176,8 @@ function forgetNative(){
  window.webkit?.messageHandlers?.sweepFrame?.postMessage('signedOut')
 }
 /*END_LIVE*/
+setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
+new MutationObserver(positionView).observe($('plan'),{childList:true})
 /*LIVE_ONLY*/
 // The server puts its own page label here. A reading with another label means that Sweep was
 // updated while this page stayed open. Never reload by itself: Stop has to stay on the screen.
@@ -2191,8 +2193,6 @@ $('getVersion').onclick=()=>{
  location.reload()
 }
 /*END_LIVE*/
-setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
-new MutationObserver(positionView).observe($('plan'),{childList:true})
 let fwSession=0
 function showInstalled(value){
  $('fwInstalled').textContent=value?'Installed · '+value:'Installed version unavailable'
@@ -2215,6 +2215,7 @@ $('fwCheck').onclick=async()=>{
 }
 /*CUBE_PANEL*/
 /*ZONE_EDIT*/
+/*SCHEDULE_PANEL*/
 /*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
@@ -2226,7 +2227,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- newVersion.hidden=true;cubePanel.reset();cubeLog.reset();zoneEditor.reset()
+ newVersion.hidden=true;cubePanel.reset();cubeLog.reset();zoneEditor.reset();schedulePanel.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -2275,6 +2276,11 @@ async function api(q){
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
+ if(q.op==='cubeSchedule'&&(result.status===400||result.status===409)){
+  const {error}=await result.json()
+  if(binding!==tabBinding)throw Error('Session changed')
+  throw Object.assign(Error(error||(result.status===409?'Another request is running. Nothing was sent.':'')),{scheduleError:true})
+ }
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
@@ -2324,6 +2330,7 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
   updateRemote(result,sent)
+  /*LIVE_ONLY*/schedulePanel.read(result)/*END_LIVE*/
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)
@@ -2337,7 +2344,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString(document.documentElement?.lang||undefined)
- }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/schedulePanel.reset();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 /*LIVE_ONLY*/
 $('retrySession').onclick=()=>boot()
@@ -2359,6 +2366,7 @@ async function boot(q={op:'session'}){
   const result=await api(q)
   if(!result.reconnected)doctor.session(result)
   if(result.binding){
+   if(tabBinding!==result.binding||q.op==='select')schedulePanel.reset()
    if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
    tabBinding=result.binding
   }

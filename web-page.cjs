@@ -16,8 +16,15 @@ function language(notices){
  const table=require('./ios/Sweep.swiftpm/SweepText.json')
  // Do not advertise the optional notices feature when it is switched off.
  const visible=notices?table:Object.fromEntries(Object.entries(table).filter(([key])=>!/\bnotices?\b/i.test(key)))
- const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
- return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
+ // Put each language together so the page compressor sees repeated
+ // phrases side by side. Rebuild the exact shared table before first use.
+ const keys=Object.keys(visible)
+ const columns=[0,1,2,3,4].map(i=>keys.map(key=>visible[key][i]))
+ // A future translation containing a pipe keeps its column as an array.
+ const packed=[keys,...columns].map(values=>values.some(v=>v.includes('|'))?values:values.join('|'))
+ const safe=JSON.stringify(packed).replaceAll('<','\\u003c')
+ const unpack='(([keys,...columns])=>Object.fromEntries(keys.map((key,i)=>[key,columns.map(col=>col[i])])))('+safe+'.map(c=>Array.isArray(c)?c:c.split("|")))'
+ return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>unpack)+'</script>'
 }
 function build({notices=false}={}){
  const template=editor()
@@ -38,6 +45,7 @@ function build({notices=false}={}){
  .replace('/*ZONE_DRAWING*/',()=>source(path.join(__dirname,'web-zone.js')))
  .replace('/*CUBE_PANEL*/',()=>source(path.join(__dirname,'web-cube.js'))+source(path.join(__dirname,'web-log.js')))
  .replace('/*ZONE_EDIT*/',()=>source(path.join(__dirname,'web-zone-edit.js')))
+ .replace('/*SCHEDULE_PANEL*/',()=>source(path.join(__dirname,'web-schedule.js')))
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
