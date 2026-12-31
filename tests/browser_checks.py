@@ -229,11 +229,97 @@ def check_route(t):
     assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
     assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
     assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def check_controls(t):
+    """Only a synthetic response can receive an action. Reject every other URL."""
+    errors, actions = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    room = dict(room='1', closed=True, name='Private Study', points=[[0,0],[4000,0],[4000,3000],[0,3000],[0,0]])
+    floor = dict(revision=1, rooms=[room], walls=[dict(points=[[0,0],[4000,0]])], edits={}, at=120)
+    state = dict(clean='idle', battery=80)
+    frame = dict(state=state, ticket='mock', at=100, floor=floor, coverage=dict(revision=1, rooms=[]))
+    rows = [
+        dict(key='Battery', status='reported', values=dict(value=5,isLow=1)),
+        dict(key='Position', status='unavailable', values={}),
+        dict(key='Faults', status='reported', values=dict(code=[])),
+        dict(key='Consumables', status='reported', values=dict(Filter=4)),
+        dict(key='Cleaning', status='reported', values=dict(reading='paused')),
+        dict(key='Coverage', status='reported', values=dict(time=95, area=12))
+    ]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True, at=101))
+        if q['op'] == 'diagnostics':
+            i = 2*q['batch']
+            return r.fulfill(json=dict(rows=rows[i:i+2],total=len(rows),more=i+2<len(rows)))
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#go')
+    assert t.is_disabled('#go') and 'Dock status unknown' in t.inner_text('#controlNote')
+    state['dock'] = 'not charging'
+    t.evaluate('sync()')
+    t.locator('#tabs button', has_text='Drive').click()
+    t.check('#nearby')
+    assert t.is_enabled('[data-cmd=Forward]')
+    t.evaluate("window.dispatchEvent(new Event('blur'))")
+    assert t.is_disabled('[data-cmd=Forward]') and not t.is_checked('#nearby')
+    t.check('#nearby')
+    t.evaluate('ticketUntil=Date.now()-1;expireControls()')
+    assert t.is_disabled('[data-cmd=Forward]') and t.is_enabled('[data-cmd=Brake]')
+    t.evaluate('sync()')
+    t.locator('#tabs button',has_text='Clean').click()
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    t.evaluate('sync()')
+    assert t.is_disabled('#go') and t.is_enabled('[data-cmd=Stop]')
+    t.evaluate('expect.time-=26000;expireControls()')
+    assert '25 seconds' in t.inner_text('#feedback') and actions == ['Start']
+    frame.update(at=110, state=dict(clean='paused',dock='charging',battery=83))
+    t.evaluate('sync()')
+    assert t.inner_text('#go').strip() == 'Resume'
+    assert 'Paused job on dock' in t.inner_text('#status')
+    t.locator('#tabs button',has_text='Checks').click()
+    t.click('#runChecks')
+    t.wait_for_function("document.querySelector('#progress').textContent.includes('Snapshot')")
+    assert '1 min 35 s' in t.inner_text('#reports')
+    t.click('[data-filter=attention]')
+    assert t.locator('#reports [data-kind]:visible').count() == 2
+    t.click('[data-filter=missing]')
+    assert t.locator('#reports [data-kind]:visible').count() == 1
+    assert 'No reply' in t.inner_text('#reports')
+    t.click('#offlineCopy summary')
+    assert not t.is_checked('#includeNames')
+    t.evaluate("""() => {
+      window.labels=[]
+      const draw=CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText=function(...args){window.labels.push(args[0]);return draw.apply(this,args)}
+    }""")
+    with t.expect_download() as event:
+        t.click('#exportFloor')
+    assert event.value.path().read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    assert 'Private Study' not in str(t.evaluate('window.labels'))
+    t.check('#includeNames')
+    with t.expect_download() as event:
+        t.click('#exportFloor')
+    assert 'Private Study' in str(t.evaluate('window.labels'))
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert not errors and actions == ['Start'], (errors,actions)
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width in (320, 390, 820, 1366):
-            for check in (check_editor, check_route):
+            for check in (check_controls, check_editor, check_route):
                 page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
                 try:
                     check(page)

@@ -1,5 +1,11 @@
 # Working without the Yeedi app
 
+## What can be used without a server
+
+After opening a saved floor in hosted Sweep, use **Checks → Map backups → Offline floor plan**. Save the PNG while the page is available. The image can then be opened independently of both Sweep and Yeedi. It contains the layout, measured wall segments, room sizes and optional labels. It has no live position and cannot restore a map. A previous floor is labelled accordingly.
+
+The hosted app still needs its server to sign in and access encrypted backups. The table below includes features of the desktop installation.
+
 ## Today
 
 | Need | Yeedi app | Yeedi cloud | Internet |
@@ -17,9 +23,15 @@ Sweep replaces the app for daily use. It does not replace the cloud: **every liv
 
 **Unverified for this Cube.** Two newer Bumper repositories list the black Cube in their catalogs. The MQTT attribute format matches. A working local connection and raw sensor access remain unconfirmed. See the [Sweep Local lab](SWEEP-LOCAL.md) for pinned source versions, an offline Windows test and the separate passive receiver.
 
-The only documented route is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. The official app loses its normal connection while redirected. No report of any Yeedi model working with it was found in its compatibility table.
+The candidate examined here is Bumper, a self-hosted stand-in for the vendor cloud. It leaves the firmware alone, but it needs DNS redirection and works only if the robot accepts a certificate that is not from the vendor. The official app loses its normal connection while redirected. No report of any Yeedi model working with it was found in its compatibility table.
 
 It should stay a separate, reversible experiment on a spare network, and only if the owner asks for it.
+
+### Evidence for the black Cube
+
+The [Bumper model table](https://github.com/MVladislav/bumper/blob/2d5c174d6c0d2179212896370de3afaf8dcb6f8d/docs/reference/models.md) does not list the black Cube as working. Its product catalog includes the model. The two facts are compatible. Recognizing a model is only a prerequisite for a connection. The [network requirements](https://github.com/MVladislav/bumper/blob/2d5c174d6c0d2179212896370de3afaf8dcb6f8d/docs/getting_started/dns.md) also explain why deploying a replacement server alone leaves a stock robot contacting its original endpoint.
+
+With no additional home server and no router changes, a supported direct path would need a documented robot endpoint setting or a compatible protocol built into this firmware. Neither was verified. Keep the broker private. Do not reset the Cube to test this. See [the validation report](LOCAL-VALIDATION.md) for the distinction between a simulation, a subscription and an actual device report.
 
 ## Steps
 
