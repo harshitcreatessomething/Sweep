@@ -24,6 +24,12 @@ body{background:#f0f4fb}
 #reports [data-kind=attention] span{color:#9b390c;font-weight:650}
 #reports [data-kind=missing] span{color:#52627a}
 #reports section>div>*{min-width:0;overflow-wrap:anywhere}
+#cleaningHistory summary{font-weight:650;padding:12px 0;cursor:pointer}
+#cleaningHistory small{display:block;line-height:1.45;color:#52627a}
+#runHistory{list-style:none;margin:8px 0;padding:0}
+#runHistory li{padding:12px 0;border-top:1px solid #dbe3f0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#runHistory time{font-weight:650}
+#runHistory span{display:block;font-variant-numeric:tabular-nums}
 #feedback:empty,#steerNote:empty{display:none}
 #feedback,#steerNote,#driveReady{color:#19366b}
 #feedback[data-alert=true],#steerNote[data-alert=true]{color:#a62a27}
@@ -239,7 +245,7 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps and edits in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -328,7 +334,11 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <label>First reminder<input type="datetime-local" id="runWhen"></label>
 <button class="secondary" id="addReminder">Save calendar reminder</button>
 <small role="status" id="calendarNote"></small></details></section></section>
-<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
+<section id="checksView" hidden>
+<details id="cleaningHistory" hidden><summary>Cleaning history</summary>
+<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw.</small>
+<p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
+<div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
@@ -1260,7 +1270,42 @@ function positionView(){
  marker.classList.toggle('stale',age>=15)
  marker.hidden=false
 }
+let renderedHistory
+function showHistory(rows){
+ const panel=$('cleaningHistory'),list=$('runHistory')
+ const key=JSON.stringify(rows)
+ if(key===renderedHistory)return
+ renderedHistory=key
+ panel.hidden=!rows
+ if(!rows)panel.open=false
+ list.replaceChildren()
+ $('noRuns').hidden=!!rows?.length
+ for(const run of rows||[]){
+  const item=document.createElement('li'),time=document.createElement('time')
+  const details=document.createElement('span'),rooms=document.createElement('small')
+  const date=new Date(run.at)
+  time.dateTime=date.toISOString()
+  time.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+  const minutes=run.seconds===null?'Time unknown':
+   (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported')
+  details.textContent=minutes+' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+  rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):'Rooms unknown'
+  item.append(time,run.partial?' · Partial':'',details,rooms)
+  list.append(item)
+ }
+}
+// Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
+function historyRows(rows){
+ if(!Array.isArray(rows)||floor?.previous||cover.waiting)return null
+ const quantity=n=>Number.isFinite(n)&&n>=0&&n<1e12?n:null
+ return rows.slice(0,30).filter(r=>Number.isSafeInteger(r?.at)&&r.at>0&&r.at<=253402300799999).map(r=>({
+  at:r.at,seconds:quantity(r.seconds),area:quantity(r.area),partial:r.partial===true,observed:r.observed===true,
+  rooms:Array.isArray(r.rooms)?r.rooms.slice(0,80).filter(id=>typeof id==='string'&&/^\d{1,8}$/.test(id)):[]
+ }))
+}
 function publishFrame(result,sent=Date.now()){
+ const history=historyRows(result?.history)
+ showHistory(history)
  const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
@@ -1271,7 +1316,7 @@ function publishFrame(result,sent=Date.now()){
   mapState:selected?'editing':floor?.previous?'saved':cover.waiting?'waiting':
    (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
    (cover.survey||cover.learning)?'coverage':'waiting',
-  floorVersion,trail:floorVersion?trail:[],
+  floorVersion,trail:floorVersion?trail:[],history,
   state:result.state?statusLine(result.state,true):'Status unavailable',
   battery:result.state?.battery??null,
   location:valid&&fix?{x:fix.x,y:fix.y,age:Math.max(0,Date.now()-fix.time)}:null,
@@ -1408,7 +1453,10 @@ async function boot(q={op:'session'}){
  $('error').textContent=''
  try{
   const result=await api(q)
-  if(result.binding)tabBinding=result.binding
+  if(result.binding){
+   if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
+   tabBinding=result.binding
+  }
   if(result.login){promptUser();if(result.expired)$('error').textContent='Yeedi could not resume this session. Sign in again to reopen your map.';return}
   login.hidden=true;$('back').hidden=false
   if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
@@ -1447,5 +1495,5 @@ for(const form of [login,verification])form.onsubmit=async e=>{
  try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
 }
 out.onclick=$('back').onclick=async()=>{
- try{await api({op:'logout'});location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+ try{await api({op:'logout'});promptUser();location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }

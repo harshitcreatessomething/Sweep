@@ -9,6 +9,7 @@
 !map-feed.cjs
 !model.cjs
 !floor-book.cjs
+!cleaning-history.cjs
 !studio.cjs
 !studio.html
 !web-page.cjs

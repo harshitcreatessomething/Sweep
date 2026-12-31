@@ -99,3 +99,54 @@ struct RoomDirectory: View {
         .presentationDragIndicator(.visible)
     }
 }
+
+struct CleaningHistoryView: View {
+    let runs: [CleaningHistory.Run]?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+
+    private func row(_ run: CleaningHistory.Run) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(run.date.formatted(date: .abbreviated, time: .shortened)).font(.headline)
+            if run.partial { Label("Partial record", systemImage: "clock.badge.questionmark") }
+            if let minutes = run.minutes {
+                let value = minutes > 0 && minutes < 1 ? "Under 1" :
+                    minutes.formatted(.number.precision(.fractionLength(0...1)))
+                Text(value + (run.observed ? " min observed" : " min reported"))
+            } else {
+                Text("Duration unknown")
+            }
+            if let area = run.area {
+                Text("\(area, format: .number.precision(.fractionLength(0...2))) m² reported")
+            } else {
+                Text("Area unknown")
+            }
+            Text(run.rooms.isEmpty ? "Rooms unknown" :
+                "Robot rooms " + run.rooms.map { "#" + $0 }.joined(separator: ", "))
+                .foregroundStyle(.secondary)
+        }
+        .font(.subheadline).monospacedDigit().padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Text("Sweep keeps up to 30 runs by the time it first saw them. Runs while Sweep was asleep are missing. Observed minutes cover only the time Sweep saw the Cube cleaning.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let runs {
+                    if runs.isEmpty { Text("No runs recorded yet.") }
+                    ForEach(runs.indices, id: \.self) { index in row(runs[index]) }
+                } else {
+                    Text("Cleaning history is unavailable for this floor.")
+                }
+            }
+            .navigationTitle("Cleaning history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
+    }
+}

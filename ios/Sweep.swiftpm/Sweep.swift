@@ -346,6 +346,7 @@ struct Dashboard: View {
     @Binding var showing: Bool
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
+    @State private var showingHistory = false
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
@@ -385,6 +386,7 @@ struct Dashboard: View {
                             }
                             Spacer()
                             Menu {
+                                Button("Cleaning history", systemImage: "calendar") { showingHistory = true }
                                 Toggle("Room colours",isOn:$showRooms)
                                 Toggle("Recent positions · 5 min", isOn: $showTrail)
                                 Picker("Appearance",selection:$finish) {
@@ -395,7 +397,7 @@ struct Dashboard: View {
                             } label: {
                                 Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
                                     .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
-                            }.accessibilityLabel("Map layers and appearance")
+                            }.accessibilityLabel("Cleaning history, map layers and appearance")
                         }.padding(.horizontal,22)
                         if let notice = frame.mapNotice {
                             noticeView(notice)
@@ -415,6 +417,7 @@ struct Dashboard: View {
                 }
             }
         }.background(finish.canvas.ignoresSafeArea()).foregroundStyle(finish.ink).tint(finish.accent).preferredColorScheme(.light)
+        .sheet(isPresented: $showingHistory) { CleaningHistoryView(runs: frame.history?.runs) }
     }
 
     private func statusPanel(age: Int, place: String, stale: Bool) -> some View {

@@ -127,3 +127,9 @@ Before testing movement in person, confirm the physical stop button works, the r
 The browser works on a 5 cm grid, with a modelled 34 cm body and 20 cm brush. It starts in the largest connected area that fits that body. Unknown spaces, narrow gaps, unobserved obstacles and inaccessible sections can affect the result. Only the original room shape is used, even after a split in Sweep. The preview has a six-second limit and clears on remapping, a changed selection or sign-out.
 
 A room preview uses an isolated browser worker bundled in the page. The service allows blob workers while retaining the same script and connection restrictions. If the browser blocks the worker, the rest of Route stays available. The preview never represents a finished cleaning.
+
+### Cleaning history
+
+Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
+
+Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place.
