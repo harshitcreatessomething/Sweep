@@ -12,10 +12,11 @@ from browser_checks import until
 from stop_browser import open_page, REACH
 
 # Check guidance the owner can actually see, not the text of hidden #error.
-GUIDANCE = """()=>[...document.querySelectorAll('#error,.doctorHome .doctorNext,#feedback,#account p,main p')]
+GUIDANCE = """()=>[...document.querySelectorAll('#error,#noStop,.doctorHome .doctorNext,#feedback,#account p,main p')]
  .some(e=>{
    const r=e.getBoundingClientRect()
    return r.width && r.height && r.top>=0 && r.bottom<=innerHeight &&
+     e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
      /power button|button on (it|the Cube)/i.test(e.innerText)
  })"""
 
@@ -87,6 +88,8 @@ class Recovery(unittest.TestCase):
         for response in (401, 503, 'drop'):
             with self.subTest(response=response):
                 page, seen = self.interrupted(response)
+                # The fixed bar is transparent during its initial CSS delay.
+                page.wait_for_timeout(850)
                 self.assertTrue(page.evaluate(REACH) or page.evaluate(GUIDANCE),
                                 (seen, page.inner_text('#status'), page.is_visible('#error'),
                                  page.text_content('#error')))
