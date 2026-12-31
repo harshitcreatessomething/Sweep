@@ -121,12 +121,33 @@ def check_restart(b, width, height):
     t.close()
 
 
+
+def check_still(b, width, height):
+    # The trail of a cleaning appears with the first positions. It must not push Stop away.
+    t = open_page(b, width, height)
+    top = "document.querySelector('#deck [data-cmd=\\'Stop\\']').getBoundingClientRect().top+scrollY"
+    idle = t.evaluate(top)
+    t.state.update(clean='cleaning', dock='not charging')
+    t.frame.update(at=120, location=dict(x=3000, y=2000, age=500), trail=[dict(x=1000+i*200, y=2000, age=9000-i*900) for i in range(9)])
+    t.evaluate('sync()')
+    until(t, "!document.querySelector('#trailBar').hidden")
+    assert t.evaluate(top) == idle, (width, idle, t.evaluate(top))
+    t.state.update(clean='error')
+    t.frame['at'] = 140
+    t.evaluate('sync()')
+    until(t, "document.querySelector('#status').dataset.tone==='bad'")
+    assert t.evaluate(top) == idle and not t.errors, t.errors
+    t.close()
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for size in [(320, 568), (390, 844), (667, 375), (844, 390), (1366, 768)]:
             check_reach(b, *size)
             print('Stop in reach', *size, 'passed', flush=True)
+        for size in [(320, 568), (390, 844), (1366, 768)]:
+            check_still(b, *size)
+        print('Stop stays in place passed', flush=True)
         check_restart(b, 390, 844)
         print('Stop after a server restart passed', flush=True)
         b.close()
