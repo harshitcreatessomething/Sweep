@@ -197,6 +197,15 @@ def check_route(t):
     for n in [1, 2]:
         t.locator('#targets button').nth(n).click()
     assert '30%' in t.inner_text('#coverageHint')
+    t.click('#roomCoverage summary')
+    assert t.locator('#scoreRows progress').count() == 2
+    assert t.locator('#scoreRows b').all_text_contents() == ['30%', '100%']
+    t.click('#focusGaps')
+    assert t.evaluate('chosen.join()') == '2'
+    assert set(ops) == {'session', 'read'}
+    t.click('#routeAll')
+    for n in [1, 2]:
+        t.locator('#targets button').nth(n).click()
     t.select_option('#lastRoom', '2')
     assert not t.is_visible('#leastCovered')
     t.select_option('#lastRoom', '1')

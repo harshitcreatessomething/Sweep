@@ -185,6 +185,15 @@ header{background:#f0f4fb;border:none}
 #offlineCopy label{display:flex;align-items:center;gap:10px;font-size:15px}
 #offlineCopy input{width:20px;height:20px;margin:0;accent-color:#2455db}
 #exportFloor{width:100%}
+#roomCoverage[open] + #coverageHint{display:none}
+#roomCoverage summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:#2455db}
+#scoreRows>div{display:grid;grid-template-columns:minmax(0,1fr) 33% 48px;align-items:center;gap:10px;min-height:36px;font-size:14px}
+#focusGaps{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#scoreRows span{overflow-wrap:anywhere}
+#scoreRows b{font-variant-numeric:tabular-nums;text-align:right}
+#scoreRows progress{width:100%;height:8px;border:none;background:#e4edfa;border-radius:8px;overflow:hidden;accent-color:#2455db}
+#scoreRows progress::-webkit-progress-bar{background:#e4edfa}
+#scoreRows progress::-webkit-progress-value{background:#2455db;border-radius:8px}
 #coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
 #routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
 #avoidPanel summary,#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
@@ -271,7 +280,14 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <div id="avoidList"></div></details>
 <label id="priorityRow" hidden>Priority room<select id="priorityRoom" aria-describedby="priorityHelp"></select></label>
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
-<small id="coverageHint" hidden></small>
+<details id="roomCoverage" hidden>
+<summary>Compare track coverage</summary>
+<div id="scoreRows"></div>
+<small id="scoreScope"></small>
+<p>A gap can mean furniture or a missed reading. Coverage doesn’t measure dirt.</p>
+<button class="secondary" id="focusGaps" hidden>Choose below-average rooms</button>
+</details>
+<small id="coverageHint"  hidden></small>
 <button class="link" id="leastCovered" hidden></button>
 <div id="endpoints" hidden>
 <label>Clean first<select id="firstRoom" aria-describedby="lastHelp"></select></label>
@@ -405,11 +421,35 @@ function suggestRoom(){
  btn.hidden=note.hidden=true
  btn.textContent=note.textContent=''
  btn.onclick=null
+ const chart=$('roomCoverage'),rows=$('scoreRows'),focus=$('focusGaps')
+ chart.hidden=focus.hidden=true;focus.onclick=null
+ rows.replaceChildren()
  if(activeView!==1||cover.waiting||selected||chosen.length<2||!Number.isInteger(cover.floorVersion)||cover.floorVersion<1)return
  const scores=coverageRanks(floor,cover.survey||cover.learning,chosen)
- if(scores.length!==chosen.length||scores.length<2||scores[0].percent===scores.at(-1).percent)return
- const least=scores[0]
+ if(scores.length!==chosen.length||scores.length<2)return
  const range=cover.survey?'Since remapping':'Across recorded runs'
+ const mean=scores.reduce((sum,r)=>sum+r.percent,0)/scores.length
+ chart.hidden=false
+ $('scoreScope').textContent=range+' · '+Math.round(mean)+'% average'
+ for(const score of scores){
+  const row=document.createElement('div'),name=document.createElement('span')
+  const bar=document.createElement('progress'),value=document.createElement('b')
+  name.textContent=names(score.id)
+  value.textContent=score.percent+'%'
+  bar.max=100;bar.value=score.percent;bar.setAttribute('aria-label',name.textContent+' track coverage')
+  row.append(name,bar,value);rows.append(row)
+ }
+ if(scores[0].percent===scores.at(-1).percent)return
+ const least=scores[0]
+ const under=scores.filter(s=>s.percent<mean).map(s=>s.id)
+ focus.hidden=false
+ focus.textContent=under.length===1?'Select just '+names(under[0]):'Select '+under.length+' rooms below average'
+ focus.onclick=()=>{
+  chosen=chosen.filter(id=>under.includes(id))
+  clearPlan();routes(false)
+  $('result').textContent='Review selected rooms before comparing. No cleaning started.'
+  $('compare').focus()
+ }
  note.textContent=range+', about '+least.percent+'% of '+names(least.id)+' has track coverage. Gaps may be furniture or missing readings.'
  note.hidden=false
  btn.textContent='Prioritize '+names(least.id)
