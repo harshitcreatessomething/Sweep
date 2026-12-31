@@ -43,8 +43,8 @@ async function home(t,options={},email='one@example.com'){
  await ask({op:'login',country:'ca',email,password:'fake'});await ask({op:'select',index:0})
  // One change, as the page asks for it after reading the zones.
  async function change(q,expected,seen){
-  const {view,dock,go,mop}=seen||await ask({op:'cubeZones'})
-  return ask({op:'cubeZone',view,dock,was:q.kind==='mop'?mop:go,confirm:true,...q},expected)
+  const {view,go,mop}=seen||await ask({op:'cubeZones'})
+  return ask({op:'cubeZone',view,was:q.kind==='mop'?mop:go,confirm:true,...q},expected)
  }
  return {ask,change,state}
 }
@@ -84,13 +84,13 @@ test('a list that is out of date, or another floor, sends nothing',async t=>{
  const {ask,change,state}=await home(t),{view}=await ask({op:'cubeZones'})
  state.kept.vw[0]=['1',...rect(3000,2000,4000,3100)]
  for(const q of [{act:'add',corners:[2000,1000,2600,1700]},{act:'move',id:'1',corners:[2000,1000,2600,1700]},{act:'remove',id:'1'}]){
-  const answer=await ask({op:'cubeZone',kind:'go',view,dock:true,was:first,confirm:true,...q})
+  const answer=await ask({op:'cubeZone',kind:'go',view,was:first,confirm:true,...q})
   assert.equal(answer.result,'changed');assert.equal(answer.list[0].points[1][1],3100)
  }
  for(const was of [undefined,null,'x',[],[null]])assert.equal((await change({act:'remove',kind:'go',id:'1',was})).result,'changed')
  assert.match((await change({act:'remove',kind:'go',id:'1',view:'other'},400)).error,/map changed/)
  state.mid='8'
- assert.match((await ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,dock:true,was:first,confirm:true},400)).error,/map changed/)
+ assert.match((await ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,was:first,confirm:true},400)).error,/map changed/)
  assert.deepEqual(cloud.writes(),[])
 })
 
@@ -149,7 +149,7 @@ function hold(t,matches){
 test('Stop overtakes a change that is still being checked, and the change is dropped',async t=>{
  const {ask,change}=await home(t),{view,go}=await ask({op:'cubeZones'})
  const held=hold(t,(name,d)=>name==='getMapSet_V2'&&d.type==='vw')
- const pending=ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,dock:true,was:go,confirm:true},400)
+ const pending=ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,was:go,confirm:true},400)
  await held.entered
  await ask({op:'cubeZones'},409)
  assert.equal((await ask({op:'control',action:'Stop'})).ack,true)
@@ -161,7 +161,7 @@ test('Stop overtakes a change that is still being checked, and the change is dro
 test('Stop between the two writes of a move keeps both zones and says so',async t=>{
  const {ask,state}=await home(t),{view,go}=await ask({op:'cubeZones'})
  const held=hold(t,name=>name==='setMapSubSet')
- const pending=ask({op:'cubeZone',act:'move',kind:'go',id:'1',corners:[3000,2200,4000,3200],view,dock:true,was:go,confirm:true})
+ const pending=ask({op:'cubeZone',act:'move',kind:'go',id:'1',corners:[3000,2200,4000,3200],view,was:go,confirm:true})
  await held.entered
  await ask({op:'control',action:'Stop'});held.release()
  const {result,list}=await pending
@@ -171,7 +171,7 @@ test('Stop between the two writes of a move keeps both zones and says so',async 
 test('signing out cancels a change that was not sent',async t=>{
  const {ask}=await home(t),{view,go}=await ask({op:'cubeZones'})
  const held=hold(t,(name,d)=>name==='getMapSet_V2'&&d.type==='vw')
- const pending=ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,dock:true,was:go,confirm:true},400)
+ const pending=ask({op:'cubeZone',act:'remove',kind:'go',id:'1',view,was:go,confirm:true},400)
  await held.entered
  await ask({op:'logout'});held.release()
  assert.match((await pending).error,/Cancelled/)
@@ -183,19 +183,22 @@ test('it is off by default and closed to everyone but the owner',async t=>{
   const {ask}=await home(t,options,email)
   assert.equal('cubeEnabled' in await ask({op:'read'}),false)
   await ask({op:'cubeZones'},403)
-  await ask({op:'cubeZone',act:'remove',kind:'go',id:'1',was:first,view:'x',dock:true,confirm:true},403)
+  await ask({op:'cubeZone',act:'remove',kind:'go',id:'1',was:first,view:"x",confirm:true},403)
   assert.deepEqual(cloud.writes(),[])
  })
 })
 
 test('the reachable floor is measured from the dock and stays quick on a large home',()=>{
  const room=(a,b,c,d)=>({room:'1',closed:true,points:[[a,b],[c,b],[c,d],[a,d],[a,b]]}),den=room(0,0,5000,4000)
- assert.equal(reach([500,500],[],[den]),20)
- assert.equal(reach([500,-300],[],[den]),20)
+ // The middle of the Cube cannot come closer to an outer wall than its own body.
+ const alone=reach([500,500],[],[den])
+ assert.ok(alone>16&&alone<18,String(alone))
+ assert.equal(reach([500,-300],[],[den]),alone)
  assert.equal(reach([9000,9000],[],[den]),0)
  assert.equal(reach([500,500],[],[]),null)
- assert.equal(reach([500,500],[],[den,room(5000,0,8000,4000)]),32)
- assert.equal(reach([500,500],[],[den,room(6000,0,8000,4000)]),20)
+ // Rooms that touch are open to each other. A gap between them is a wall.
+ assert.ok(reach([500,500],[],[den,room(5000,0,8000,4000)])>27)
+ assert.equal(reach([500,500],[],[den,room(6000,0,8000,4000)]),alone)
  const zones=Array.from({length:40},(_,i)=>({points:[[i*400,3000],[i*400,3300],[i*400+200,3300],[i*400+200,3000]]})),began=performance.now()
  assert.ok(reach([500,500],zones,Array.from({length:12},(_,i)=>room(i%4*5000,Math.floor(i/4)*5000,i%4*5000+5000,Math.floor(i/4)*5000+5000)))>200)
  assert.ok(performance.now()-began<1500)
@@ -231,10 +234,12 @@ test('a no-go zone keeps 50 cm from the dock and from the Cube',async t=>{
  assert.match((await change({act:'add',kind:'go',...close[0]},400)).error,/too close/)
  assert.deepEqual(state.writes,[])
  assert.equal((await change({act:'add',kind:'go',corners:[2500,1500,2900,2500]})).result,'saved')
- // Unknown when the page asked: the owner was told. Unknown only now: ask again.
- cloud.data.getPos_V2={mid:'8',chargePos:[state.dock],deebotPos:state.dock}
- assert.match((await change({act:'add',kind:'go',corners:[200,200,700,700],dock:true},400)).error,/position of the dock/)
- assert.equal((await change({act:'add',kind:'go',corners:[200,200,700,700]})).result,'saved')
+ // Without a known dock nobody can tell whether a no-go zone traps it. A no-mop area cannot.
+ for(const lost of [{mid:'8',chargePos:[state.dock],deebotPos:state.dock},{mid:'7',deebotPos:state.dock},{}]){
+  cloud.data.getPos_V2=lost
+  assert.match((await change({act:'add',kind:'go',corners:[200,200,700,700]},400)).error,/position of the dock/)
+ }
+ assert.equal((await change({act:'add',kind:'mop',corners:[200,200,700,700]})).result,'saved')
 })
 
 test('bad input, a full list, a double and a busy Cube send nothing',async t=>{

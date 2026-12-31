@@ -55,6 +55,7 @@ function inside(points,lines){
 // not known, so rooms that touch count as open to each other. This can miss a trap. It never
 // proves that a way is free.
 const STEP=100,BODY=175,ROOM_LEFT=2
+const AROUND=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4)*BODY,Math.sin(i*Math.PI/4)*BODY])
 function reach(from,zones,rooms){
  const rings=rooms.filter(r=>r.closed!==false&&r.points.length>3).map(r=>r.points)
  if(!rings.length)return null
@@ -62,7 +63,12 @@ function reach(from,zones,rooms){
  const wide=Math.ceil((Math.max(...xs)-left)/STEP),high=Math.ceil((Math.max(...ys)-low)/STEP)
  if(!(wide*high<=250000))return null
  const at=i=>[left+(i%wide+.5)*STEP,low+(Math.floor(i/wide)+.5)*STEP]
- const free=Array.from({length:wide*high},(_,i)=>{const p=at(i);return rings.some(ring=>marks.within(p,ring))&&zones.every(z=>marks.away(z.points,p,BODY))})
+ const floored=p=>rings.some(ring=>marks.within(p,ring))
+ // The Cube has a body. Its middle keeps that distance from zones and from the outer walls.
+ const free=Array.from({length:wide*high},(_,i)=>{
+  const p=at(i)
+  return floored(p)&&AROUND.every(([x,y])=>floored([p[0]+x,p[1]+y]))&&zones.every(z=>marks.away(z.points,p,BODY))
+ })
  // The dock stands at a wall, often just outside the outline.
  let start=-1,near=700
  free.forEach((ok,i)=>{const p=at(i),d=ok?Math.hypot(p[0]-from[0],p[1]-from[1]):near;if(d<near){near=d;start=i}})
@@ -88,35 +94,37 @@ function editor({read,send,map,floor,refresh}){
  // The dock and the Cube, as far as the Cube reports them for this map.
  async function places(mid){
   const data=await read('getPos_V2',{mid:'0',type:['chargePos','deebotPos']}).catch(()=>null)
-  if(String(data?.mid)!==mid)return []
-  return [data.chargePos,data.deebotPos].map(v=>Array.isArray(v)&&v.length===1?v[0]:v)
-   .filter(p=>[undefined,0,'0',false].includes(p?.invalid)&&[p?.x,p?.y].every(n=>typeof n==='number'&&Number.isFinite(n)))
-   .map(p=>[p.x,p.y])
+  if(String(data?.mid)!==mid)return {}
+  const [dock,cube]=[data.chargePos,data.deebotPos].map(v=>Array.isArray(v)&&v.length===1?v[0]:v)
+   .map(p=>[undefined,0,'0',false].includes(p?.invalid)&&[p?.x,p?.y].every(n=>typeof n==='number'&&Number.isFinite(n))?[p.x,p.y]:null)
+  return {dock,cube}
  }
  return {
   async list(){
    const mid=await active()
    const [go,mop,near]=await Promise.all([look(mid,'go'),look(mid,'mop'),places(mid)])
-   return {go,mop,dock:near.length>0}
+   return {go,mop,dock:!!near.dock}
   },
   async change(q,{current,resting}){
    const points=wanted(q),mid=await active(),type=TYPES[q.kind]
    const [before,near]=await Promise.all([look(mid,q.kind),points&&q.kind==='go'?places(mid):null])
    if(!before)say('Zones could not be read. Nothing was sent.')
    if(listed(before)!==listed(q.was)){refresh(mid);return {list:before,result:'changed'}}
+   const clear=shape=>[near.dock,near.cube].every(p=>!p||marks.away(shape,p,CLEAR))
    const old=q.act==='add'?null:before.find(z=>z.id===q.id)
    if(old===undefined)say('Draw the zone again.')
    if(points){
     if(old&&(!old.edit||old.points.length!==points.length))say('This shape can only be deleted here.')
     if(!inside(points,floor().lines))say('This is too far from the rooms on this map. Nothing was sent.')
-    if(near&&!near.every(p=>marks.away(points,p,CLEAR)))say('This is too close to the dock or the Cube and could trap it. Keep at least 50 cm away. Nothing was sent.')
-    // The page says so before the owner draws. A position that is missing only now is new.
-    if(near&&!near.length&&q.dock!==false)say('The position of the dock could not be read. Read the zones again. Nothing was sent.')
+    // The place of the Cube alone does not tell where its dock is.
+    if(near&&!near.dock)say('The position of the dock could not be read. Read the zones again. Nothing was sent.')
+    if(near&&!clear(points))say('This is too close to the dock or the Cube and could trap it. Keep at least 50 cm away. Nothing was sent.')
     if(before.some(z=>close(z.points,points)))return {list:before,result:'same'}
-    if(near?.length){
-     const rooms=floor().lines,kept=before.filter(z=>z!==old)
-     for(const p of near){
-      const left=reach(p,[...kept,{points}],rooms)
+    if(near){
+     // During a move the Cube holds both zones, and a Stop can leave it that way.
+     const rooms=floor().lines
+     for(const p of [near.dock,near.cube].filter(Boolean)){
+      const left=reach(p,[...before,{points}],rooms)
       if(left!==null&&left<ROOM_LEFT&&left<reach(p,before,rooms)*.9)say('Together with the other zones or a wall, this would close in the dock or the Cube. Nothing was sent.')
      }
     }
@@ -124,8 +132,13 @@ function editor({read,send,map,floor,refresh}){
    }
    if(!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
    if(!current())say('Cancelled. Nothing was sent.')
+   // That check took a moment. An ID or a map can mean something else by now.
+   const now=await look(await active(),q.kind)
+   if(!now)say('Zones could not be read. Nothing was sent.')
+   if(text(now)!==text(before)){refresh(mid);return {list:now,result:'changed'}}
+   if(!current())say('Cancelled. Nothing was sent.')
    try{
-    const known=new Set(before.map(z=>z.id)),added=list=>!!list?.some(z=>!known.has(z.id)&&close(z.points,points))
+    const known=new Set(before.map(z=>z.id)),added=list=>list?.find(z=>!known.has(z.id)&&close(z.points,points))
     if(points){
      await send('setMapSubSet',{act:'add',mid,type,value:text(points.flat())}).catch(()=>{})
      const list=await look(mid,q.kind)
@@ -133,8 +146,9 @@ function editor({read,send,map,floor,refresh}){
      if(!old)return {list,result:'saved'}
      const still=list.find(z=>z.id===old.id)
      if(!still)return {list,result:'saved'}
-     // Never delete by an ID that now means something else.
-     if(text(still)!==text(old))return {list,result:'unsure'}
+     // Delete the old one only while everything else is exactly as before. The Cube may
+     // have rounded the new one closer to the dock.
+     if(list.length!==before.length+1||!before.every(z=>list.some(o=>text(o)===text(z)))||near&&!clear(added(list).points))return {list,result:text(still)===text(old)?'both':'unsure'}
      if(!current())return {list,result:'both'}
     }
     await send('setMapSubSet',{act:'del',mid,mssid:old.id,type}).catch(()=>{})

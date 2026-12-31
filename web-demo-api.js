@@ -189,10 +189,10 @@ function demoApi(){
     if(fault)clean='error'
     return {fault}
    }
-   case 'cube':return {values:kept,parts:worn}
-   case 'cubeSet':kept[q.key]=q.value;return {value:q.value,sent:true}
-   case 'cubeDo':if(!['Find','StopDrying'].includes(q.action))resting();return {ack:true}
-   case 'cubeRenew':{const part=worn.find(p=>p.type===q.part);part.left=100;return {part,sent:true}}
+   case 'cube':return {values:kept,parts:worn,pass:'demo'}
+   case 'cubeSet':kept[q.key]=q.value;return {value:q.value,sent:true,pass:'demo'}
+   case 'cubeDo':if(!['Find','StopDrying'].includes(q.action))resting();return {ack:true,pass:'demo'}
+   case 'cubeRenew':{const part=worn.find(p=>p.type===q.part);part.left=100;return {part,sent:true,done:true,pass:'demo'}}
    case 'cubeLog':return {rows:log}
    case 'cubeSchedule':return schedule(q)
    case 'cubeZones':return {view:'demo',go:listed('go'),mop:listed('mop'),dock:true}

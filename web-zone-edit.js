@@ -36,12 +36,19 @@ const zoneEditor=(()=>{
  const spare=()=>enabled&&!!floor&&!floor.previous&&!selected
  function tell(text,bad=false){$('zoneEditNote').textContent=text;$('zoneEditNote').dataset.bad=String(bad)}
  // Every reported zone with the same number that the map gives it.
+ // The Cube can list them in another order than the map did. Then the shape decides, and a
+ // zone that the map does not have yet gets the next free number.
  function zones(){
-  const count={}
+  const count={},known=new Map()
+  for(const zone of zoneMarks.list(floor)){
+   const name=zoneMarks.name(zone);count[name]=(count[name]||0)+1
+   known.set(zone.key+JSON.stringify(zone.points),count[name])
+  }
   return ['go','mop'].flatMap(kind=>(data?.[kind]||[]).map(zone=>{
    const line=zone.points.length===2,name=zoneMarks.name({key:kind,line})
-   return {...zone,kind,line,name,label:name+' '+(count[name]=(count[name]||0)+1)}
-  }))
+   const number=known.get(kind+JSON.stringify(zone.points))??(count[name]=(count[name]||0)+1)
+   return {...zone,kind,line,name,number,label:name+' '+number}
+  })).sort((a,b)=>(a.kind>b.kind)-(a.kind<b.kind)||a.line-b.line||a.number-b.number)
  }
  function draw(){
   $('zoneEditList').hidden=!!target;$('zoneShape').hidden=!target
@@ -57,7 +64,7 @@ const zoneEditor=(()=>{
    const free=target.edit
    $('zoneShapeName').textContent=target.label
    $('zoneShapeHint').textContent=!free?'This shape can only be deleted here.':
-    (target.kind==='mop'?'':data.dock?'Keep it at least 50 cm away from the dock and the Cube.':'The Cube did not report where its dock is. Keep the zone at least 50 cm away from it, or the Cube could be trapped.')
+    (target.kind==='mop'?'':data.dock?'Keep it at least 50 cm away from the dock and the Cube.':'The Cube did not report where its dock is. Sweep can’t save a no-go zone until it does.')
    $('zoneKeys').hidden=$('zoneSave').hidden=!free
    $('zonePlace').hidden=!!shape;$('zoneRedraw').hidden=$('zoneMove').hidden=!shape
    if(shape)$('zoneShapeSize').textContent=measure(shape,target.line)
@@ -133,7 +140,7 @@ const zoneEditor=(()=>{
  }
  function send(act){
   const {kind,line,id}=target
-  run({op:'cubeZone',act,kind,...(act!=='remove'&&{[line?'line':'corners']:shape}),...(id&&{id}),was:data[kind],view:data.view,dock:data.dock,confirm:true},'Changing the zone…',result=>{
+  run({op:'cubeZone',act,kind,...(act!=='remove'&&{[line?'line':'corners']:shape}),...(id&&{id}),was:data[kind],view:data.view,confirm:true},'Changing the zone…',result=>{
    data[kind]=result.list
    if(result.result==='same')return tell('There is already a zone in this place. Nothing was sent.',true)
    list()

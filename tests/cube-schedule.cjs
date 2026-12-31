@@ -157,12 +157,12 @@ test('a one-time Yeedi schedule stays visible and read-only without blocking a w
  assert.equal(build(rows,map,{...add,version},next).data.act,'add')
  assert.deepEqual(rows,[{...row,repeat:'0000000'}])
 })
-test('the panel is live-only and every runtime dependency is in the hosted image',()=>{
+test('the demo keeps its schedules in memory and every runtime dependency is in the hosted image',()=>{
  const fs=require('node:fs'),page=require('../web-page.cjs')
  const file=name=>fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8')
- assert.deepEqual(file('web-schedule.js').match(/\/\*(LIVE_ONLY|END_LIVE)\*\//g),['/*LIVE_ONLY*/','/*END_LIVE*/'])
  assert.match(page.page(),/const schedulePanel=/)
- assert.doesNotMatch(page.demo(),/schedulePart|schedulePanel|cubeSchedule|setSched_V2/)
+ assert.match(page.demo(),/case 'cubeSchedule':return schedule\(q\)/)
+ assert.doesNotMatch(page.demo(),/setSched_V2|getSched_V2/)
  for(const name of ['cube-schedule.cjs','web-schedule.js']){
   assert.ok(file('Dockerfile').split('\n').some(line=>line.startsWith('COPY ')&&line.split(' ').includes(name)))
   assert.ok(file('.dockerignore').split(/\r?\n/).includes('!'+name))

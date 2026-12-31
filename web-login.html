@@ -2315,7 +2315,12 @@ async function api(q){
   throw Object.assign(Error(error||(result.status===409?'Another request is running. Nothing was sent.':'')),{scheduleError:true})
  }
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
- if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
+ if(['cubeSet','cubeDo','cubeRenew'].includes(q.op)&&(result.status===400||result.status===409)){
+  const {error,pass}=await result.json()
+  if(binding!==tabBinding)throw Error('Session changed')
+  throw Object.assign(Error(error||'Another request is running. Nothing was sent.'),{pass})
+ }
+ if(result.status===409&&['cube','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){

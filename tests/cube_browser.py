@@ -33,27 +33,27 @@ def check(t, role='owner', shot=None):
         q = route.request.post_data_json
         op = q['op']
         if op.startswith('cube') and op != 'cubeLog' or op == 'control':
-            sent.append({k: v for k, v in q.items() if k != 'binding'})
+            sent.append({k: v for k, v in q.items() if k not in ('binding', 'pass')})
         if op == 'cubeLog':
             logs.append(q)
             return route.fulfill(json=dict(rows=[dict(at=day + 86400000, seconds=1500, area=31, kind='home', end='finished'),
                 dict(at=day, seconds=700, area=9, kind='rooms', end='finished'), dict(at=day - 86400000, seconds=None, area=None, kind='rooms', end='stopped')]))
         if op == 'cube':
-            return route.fulfill(json=dict(values=values, parts=parts))
+            return route.fulfill(json={'values': values, 'parts': parts, 'pass': 'p'})
         if op == 'cubeSet':
             if 'hold' in answer:
                 held.append(route)
                 return
             if 'error' in answer:
-                return route.fulfill(status=400, json=dict(error=answer['error']))
+                return route.fulfill(status=400, json={'error': answer['error'], 'pass': 'p'})
             if 'value' in answer:
-                return route.fulfill(json=answer)
+                return route.fulfill(json={**answer, 'pass': 'p'})
             values[q['key']] = q['value']
-            return route.fulfill(json=dict(value=q['value'], sent=True))
+            return route.fulfill(json={'value': q['value'], 'sent': True, 'pass': 'p'})
         if op == 'cubeRenew':
-            return route.fulfill(json=dict(part=dict(type=q['part'], name='Main brush', left=100), sent=True))
+            return route.fulfill(json=dict(part=dict(type=q['part'], name='Main brush', left=100), sent=True, done=True, **{'pass': 'p'}))
         if op in ('cubeDo', 'control'):
-            return route.fulfill(json=dict(ack=True, at=100))
+            return route.fulfill(json={'ack': True, 'at': 100, 'pass': 'p'})
         return route.fulfill(json=dict(session=session, read=frame, select=session).get(op, {}))
 
     t.on('pageerror', lambda e: errors.append(str(e)))
@@ -140,6 +140,13 @@ def check(t, role='owner', shot=None):
     assert [q['op'] for q in sent] == ['cubeSet', 'control'] and sent[1]['action'] in ('Stop', 'StopAll'), sent
     held[0].fulfill(json=dict(value=False, sent=True))
     t.wait_for_function("!document.querySelector('#cubeRead').disabled")
+    # That answer had no pass. Another press sends nothing until the settings are read again.
+    sent.clear(); answer.clear()
+    row('childLock').get_by_role('switch').click()
+    assert not sent and 'Read the settings again' in note.inner_text(), (sent, note.inner_text())
+    t.locator('#cubeRead').click()
+    t.wait_for_function("!document.querySelector('#cubeRead').disabled")
+    assert sent == [dict(op='cube')]
     assert t.evaluate('document.documentElement.scrollWidth <= innerWidth')
     small = t.eval_on_selector_all('#cubePart button,#cubePart select,#cubePart input', 'l=>l.filter(e=>e.offsetParent&&e.getBoundingClientRect().height<43.5).map(e=>e.outerHTML)')
     assert not small, small

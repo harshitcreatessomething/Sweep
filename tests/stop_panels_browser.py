@@ -29,7 +29,7 @@ def check(browser, size, panel, mode, cleaning):
         frame['state'].update(clean='cleaning', dock='not charging')
     if panel == 'version' or mode == 'notice':
         frame['build'] = 'bbbbbbbbbbbb'
-    responses = dict(cube=dict(values=START, parts=[]), cubeSchedule=report,
+    responses = dict(cube={'values': START, 'parts': [], 'pass': 'p'}, cubeSchedule=report,
                      cubeZones=dict(view='floor', dock=True, go=[], mop=[]),
                      cubeLog=dict(rows=[dict(at=1767000000000, seconds=600, area=12,
                                              kind='home', end='finished')]))
