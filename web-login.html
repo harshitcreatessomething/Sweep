@@ -1276,6 +1276,8 @@ function startSpot(manual){
  preferMap=false
  if(manual&&!drawing.begin()){clearZone('Wait for a confirmed room outline.');return false}
  zoneReview={revision:floor.revision,graph:cover.graph,floor:cover.floorVersion,until:Infinity}
+ // The 3D view must be gone before the first touch lands. The two maps do not line up.
+ window.sweepSolid?.update()
  $('zoneDraw').textContent='Redraw spot'
  $('zoneCancel').hidden=false
  $('zoneInfo').textContent='Keep each side between 1 and 10 m, clear of walls.'
