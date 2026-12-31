@@ -26,7 +26,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit
           python -m pip install playwright==1.56.0 Pillow==12.2.0
-          python -m playwright install webkit
+          python -m playwright install chromium --only-shell
       - name: Capture the demo and native 3D view in all six languages
         run: python ios/Tests/store_shots.py "$RUNNER_TEMP/sweep-store"
       - uses: actions/upload-artifact@v7
