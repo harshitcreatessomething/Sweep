@@ -1,0 +1,16 @@
+name: Offline iOS checks
+on:
+  push:
+    branches: [codex/ios-route-upgrade]
+    paths: ['ios/**', '.github/workflows/ios-offline.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash ios/check.sh
