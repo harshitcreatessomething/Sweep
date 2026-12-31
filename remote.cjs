@@ -42,8 +42,9 @@ async function control(r,q,current,now,plan){
  r.pending=(r.pending||0)+1
  try{
   if(!halt){
+   let floor
    if(roomRun){
-    await client.checkRooms(plan)
+    floor=await client.checkRooms(plan)
     if(!valid()||plan.until<=now())reject('Plan expired. Compare again.')
    }
    const start=now()
@@ -58,7 +59,12 @@ async function control(r,q,current,now,plan){
    if(a==='Resume'?state.clean!=='paused':a!=='Dock'&&state.clean!=='idle')reject('Robot status changed. Check the current job.')
    if(['RoomRun','Start','Resume'].includes(a)&&!['charging','not charging'].includes(state.dock))reject('Dock status unavailable. Refresh before starting.')
    if(a==='Dock'&&(state.dock!=='not charging'||!['paused','clean','cleaning','working','idle'].includes(state.clean)))reject('Check the dock and robot status first.')
-   if(roomRun&&(plan.until<=now()||state.dock!=='charging'||state.jobIds?.length||state.battery<20||!Number.isFinite(state.battery)))reject('Room cleaning requires an idle docked Cube with at least 20% battery and no pending rooms.')
+   if(roomRun){
+    if(plan.until<=now()||state.dock!=='charging'||state.jobIds?.length||state.pendingArea||state.battery<20||!Number.isFinite(state.battery))reject('Room cleaning requires an idle docked Cube with at least 20% battery and no pending room or zone job.')
+    await client.checkActiveFloor(floor)
+    const checked=now()
+    if(!valid()||plan.until<=checked||checked<start||checked-start>4000)reject('Plan or status expired. Compare again.')
+   }
    if(manual&&state.dock!=='not charging')reject('Place the idle Cube on a clear floor off the dock.')
    if(manual){
     // Stop independently of the browser and of the move acknowledgement.

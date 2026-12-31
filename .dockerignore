@@ -26,3 +26,7 @@
 !sleep.cjs
 !remote.cjs
 !cloud-store.cjs
+
+!coverage.cjs
+!lane-preview.cjs
+!web-lanes.js

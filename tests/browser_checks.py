@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from playwright.sync_api import sync_playwright
 HTML = subprocess.check_output(['node', '-p', "require('./web-page.cjs').page()"]).decode()
 
@@ -238,6 +239,89 @@ def check_route(t):
     assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
     assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
     assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def check_preview(t):
+    """Use the hosted worker policy and synthetic geometry. No robot transport."""
+    errors, ops = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(8500)
+    rooms = [dict(id='0',name='Hall'),dict(id='1',name='Den')]
+    shape = [[0,0],[4000,0],[4000,3000],[0,3000],[0,0]]
+    floor = dict(revision=1, rooms=[dict(room='1',closed=True,points=shape)],
+                 walls=[dict(points=[[1500,0],[1500,1500]])], edits={}, at=99)
+    frame = dict(at=100, ticket='fake', state=dict(clean='idle',dock='charging',battery=89,pendingArea=True),
+                 coverage=dict(graph=9, revision=1, rooms=rooms, floorVersion=2), floor=floor)
+    policy = open('hosted.cjs', encoding='utf8').read().split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        op = r.request.post_data_json['op']
+        ops.append(op)
+        if op == 'route':
+            assert r.request.post_data_json['floorRevision'] == 1
+            return r.fulfill(json=dict(plan='private-token', ids=['0','1'], legs=[], before=2, after=2))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[op])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button', has_text='Route').click()
+    t.select_option('#baseRoom','0')
+    t.click('#routeAll')
+    # A floor revision arriving while Compare is pending must dismiss the stale reply.
+    t.evaluate('''async()=>{
+      const original=api
+      try{
+        api=async q=>{const value=await original(q);if(q.op==='route')floor.revision++;return value}
+        await document.getElementById('compare').onclick()
+      }finally{api=original;floor.revision=1}
+    }''')
+    assert t.is_hidden('#routine') and 'floor changed' in t.inner_text('#result')
+    t.click('#compare')
+    t.click('#lanePreview summary')
+    t.wait_for_function("document.querySelector('#laneNote').textContent.includes('complete room')")
+    assert not t.is_visible('#laneDrawing')
+    t.select_option('#laneRoom','1')
+    t.wait_for_selector('#laneDrawing .lanePath')
+    assert t.locator('#laneDrawing .laneWall').count() == 1
+    before = t.inner_text('#laneNote')
+    assert 'simulation' in before
+    t.check('#laneEdge')
+    t.wait_for_selector('#laneDrawing .lanePath')
+    assert t.inner_text('#laneNote') != before
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('#reviewRun summary')
+    t.check('#runConsent')
+    assert t.is_disabled('#runNow')
+    assert 'pending room' in t.inner_text('#runHint')
+    # A blocked worker should affect only the simulation.
+    t.evaluate('window.localWorker=window.Worker;window.Worker=undefined')
+    t.uncheck('#laneEdge')
+    assert 'Preview unavailable' in t.inner_text('#laneNote')
+    assert t.is_hidden('#laneDrawing') and t.is_enabled('#compare')
+    t.evaluate('window.Worker=window.localWorker;void 0')
+    t.check('#laneEdge')
+    t.wait_for_selector('#laneDrawing .lanePath')
+    frame.update(same=True,coverage=dict(graph=9, revision=2, rooms=rooms, floorVersion=2, waiting=True))
+    t.evaluate('sync()')
+    t.wait_for_selector('#routine', state='hidden')
+    assert not t.is_visible('#laneDrawing')
+    assert t.locator('#laneDrawing > *').count() == 0
+    assert not t.text_content('#runList') and not t.is_checked('#runConsent')
+    frame.update(coverage=dict(graph=9, revision=3, rooms=rooms, floorVersion=2))
+    t.evaluate('sync()')
+    t.click('#compare')
+    t.wait_for_selector('#routine')
+    t.locator('#tabs button', has_text='Rooms').click()
+    t.click('#list .room')
+    frame.update(same=False, floor=dict(floor, revision=2, edits={'1':dict(names=['Study'])}))
+    t.evaluate('sync()')
+    t.wait_for_function("document.querySelector('#badge').textContent=='Map changed'")
+    assert t.evaluate('!shownRoute && !document.querySelector("#runList").textContent')
+    assert not errors and set(ops) == {'session','read','route'}, (errors, ops)
+
+
 def check_routine(t):
     actions = []
     t.set_default_timeout(6000)
@@ -316,6 +400,11 @@ def check_controls(t):
         if q['op'] == 'diagnostics':
             i = 2*q['batch']
             return r.fulfill(json=dict(rows=rows[i:i+2],total=len(rows),more=i+2<len(rows)))
+        # Match the real server on unchanged polls, including during a PNG export.
+        if q['op'] == 'read' and q.get('revision') == floor['revision']:
+            result = dict(frame, same=True)
+            del result['floor']
+            return r.fulfill(json=result)
         return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
 
     t.route('**/*', stub)
@@ -545,9 +634,17 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview)
+        if sys.argv[1:] == ['--webkit']:
+            browser = playwright.webkit.launch()
+            checks = (check_controls, check_route, check_routine, check_preview)
+            print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
+        elif sys.argv[1:]:
+            raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')
+        else:
+            browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width in (320, 390, 820, 1366):
-            for check in (check_controls, check_press, check_editor, check_route, check_routine):
+            for check in checks:
                 page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
                 try:
                     check(page)

@@ -429,8 +429,8 @@ test('room jobs require a single-use plan, owner, matching map and docked Cube',
  assert.equal((await b(read)).ticket,undefined)
  await b({op:'control',action:'Stop'},403)
  await a(read)
- const graph=(await a(read)).coverage.graph
- const route={op:'route',ids:['1'],base:'0',graph}
+ const {coverage:{graph},floor}=await a(read)
+ const route={op:'route',ids:['1'],base:'0',graph,floorRevision:floor.revision}
  const launch=async(plan,code=400)=>a({op:'control',action:'RoomRun',ids:['0'],plan,ticket:(await a(read)).ticket,confirm:true},code)
  const plan=async()=>{time+=2000;const p=(await a(route)).plan;assert.ok(p);return p}
  const old=await plan();time+=61000;await launch(old)
@@ -496,4 +496,80 @@ test('Stop while the room list is being rechecked cancels the planned job',async
  gate.resolve()
  await assert.rejects(run)
  assert.deepEqual(sent,['Stop'])
+})
+
+for(const change of ['active map during status','active map during room check','another app starts cleaning during room check','cached floor only','another browser renames a room','last view predates an edit','pending zone','unreadable pending rooms','backup conflict during preflight']){
+ test('room cleaning refuses a stale comparison after '+change,async t=>{
+  cloud.reset()
+  t.after(()=>cloud.reset())
+  const rooms=[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]
+  cloud.data.getMapInfo_V2={mid:'1',using:1}
+  cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:rooms}
+  const {a,b,read,login}=await remotePair(t,()=>100000,{roomRuns:true})
+  await login(a);await login(b)
+  await a(read)
+  const {coverage:{graph},floor,ticket}=await a(read)
+  const edit=()=>b({op:'edit',room:'1',revision:floor.revision,names:['Study']})
+  const floorRevision=change==='last view predates an edit'?(await edit()).floor.revision:floor.revision
+  const {plan}=await a({op:'route',ids:['1'],base:'0',graph,floorRevision})
+  assert.ok(plan)
+  const switchMap=()=>{cloud.data.getMapInfo_V2={mid:'2',using:1}}
+  if(change==='active map during status')cloud.data.getChargeState=()=>{switchMap();return {isCharging:1}}
+  if(change==='active map during room check')cloud.data.getMapSet_V2=()=>{switchMap();return {mid:'1',type:'ar',subsets:rooms}}
+  if(change==='another app starts cleaning during room check')cloud.data.getMapSet_V2=()=>{
+   cloud.data.getCleanInfo_V2={state:'clean'}
+   return {mid:'1',type:'ar',subsets:rooms}
+  }
+  if(change==='cached floor only'){
+   cloud.silent.add('getMapInfo_V2')
+   cloud.data.getCachedMapInfo={info:[{mid:'1',using:1}]}
+  }
+  if(change==='another browser renames a room')await edit()
+  if(change==='pending zone')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'customArea',value:'0,0,200,200'}}}
+  if(change==='unreadable pending rooms')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'spotArea',value:'1,'}}}
+  let conflict=false
+  if(change==='backup conflict during preflight'){
+   const mock=global.fetch
+   t.after(()=>{global.fetch=mock})
+   global.fetch=async(url,options)=>{
+    if(JSON.parse(options.body).cmdName==='getChargeState'){
+     const result=await a({op:'restoreMap',backup:'unusable'})
+     conflict=result.accepted===false
+    }
+    return mock(url,options)
+   }
+  }
+  await a({op:'control',action:'RoomRun',plan,ticket,confirm:true},400)
+  if(change==='backup conflict during preflight')assert.equal(conflict,true)
+  assert.deepEqual(cloud.writes(),[])
+ })
+}
+
+
+test('a fresh status ticket cannot arm a comparison made from stale editor labels',async t=>{
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ const {a,b,read,login}=await remotePair(t,()=>100000,{roomRuns:true})
+ await login(a);await login(b)
+ await a(read)
+ const {coverage:{graph},floor}=await a(read)
+ const route={op:'route',ids:['1'],base:'0',graph}
+ const edited=await b({op:'edit',room:'1',revision:floor.revision,names:['Study']})
+ const current=edited.floor.revision
+ assert.notEqual(current,floor.revision)
+ // The editor holds the old labels even as background status checks replace tickets.
+ const stale=await a({...route,floorRevision:floor.revision})
+ const {ticket}=await a(read)
+ await a({op:'control',action:'RoomRun',plan:stale.plan,ticket,confirm:true},400)
+ assert.deepEqual(cloud.writes(),[])
+ assert.equal(stale.plan,undefined)
+ assert.deepEqual(stale.ids,['1'])
+ for(const floorRevision of [undefined,null,'previous',String(current)]){
+  const preview=await a({...route,floorRevision})
+  assert.deepEqual(preview.ids,['1'])
+  assert.equal(preview.plan,undefined)
+ }
+ assert.ok((await a({...route,floorRevision:current})).plan)
 })

@@ -158,3 +158,14 @@ test('invited users stay without controls after a restart and lose access on rem
  assert.equal((await b.call({op:'session'})).body.login,true)
  await b.call(login,400)
 })
+
+test('guest tickets cannot be restored as owner sessions by a rollback',async t=>{
+ const owner='owner@example.com'
+ const b=await browser(t,{testEmail:owner,guests:[login.email],enableRemote:true})
+ await b.call(login)
+ const token=b.cookie().split('.')[1]
+ assert.ok(token)
+ assert.equal(envelopes(key,origin).open('session-v1/'+owner,token),null)
+ await b.restart()
+ assert.equal((await b.call({op:'session'})).body.resumable,true)
+})

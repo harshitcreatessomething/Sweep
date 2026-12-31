@@ -10,7 +10,11 @@ Explore your Yeedi Cube floor plan, compare cleaning routes and check the robot�
 
 **[Try the read-only floor plan pilot](PILOT.md)** · Collect room outlines across cleanings, edit local names and dividers, or pair a phone or tablet. Requires a desktop host. Live Cube compatibility is under test.
 
-**Unofficial · Windows · No Home Assistant required**
+**[iPhone and iPad project](ios/README.md)** · The native map can focus a room and show where the Cube was seen over the past five minutes. This is a development build. The hosted site remains the install-free option.
+
+**[Compare cleaning paths](HOSTING.md#preview-a-room-without-starting-the-cube)** · On the hosted pilot, open **Route → Compare routes → Preview cleaning lanes**. Compare a simulated pass with and without edge cleaning using a room the Cube has outlined. The preview runs in your browser.
+
+**Unofficial · No Home Assistant required**
 
 [Try the demo](#try-the-demo) · [Connect a Cube](#connect-a-cube) · [Troubleshooting](#troubleshooting) · [Contribute](#contribute)
 

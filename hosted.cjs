@@ -14,8 +14,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const {control,interrupt}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
+ // Older releases recognize only the owner scope. A rollback must never turn
+ // a guest's remembered login into a session with physical controls.
+ const guestScope='guest-v1/'+(testEmail||'')
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
+ const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  function start(country,saved,guest=null){
   let mapStore
@@ -173,7 +177,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   res.setHeader('Cache-Control','private, no-store')
   res.setHeader('Referrer-Policy','no-referrer')
   res.setHeader('X-Content-Type-Options','nosniff')
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; worker-src blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   const send=(code,obj={})=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(obj))
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
@@ -191,7 +195,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    const token=parts?.[1]
    function remember(saved,window){
     if(!saved?.accessToken||!window)return false
-    const ticket=boxes.seal(ticketScope,{...(s.guest?{guest:s.guest}:{}),saved,...window,token:s.token,family:s.family})
+    const ticket=boxes.seal(s.guest?guestScope:ticketScope,{...(s.guest?{guest:s.guest}:{}),saved,...window,token:s.token,family:s.family})
     if(ticket.length>3500)return false
     s.ticketUntil=window.until
     issue(s.token+'.'+ticket,Math.ceil((window.until-now())/1000))
@@ -205,8 +209,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    function ticket(){
     if(!parts?.[2])return null
-    const t=boxes.open(ticketScope,parts[2])
-    return t?.token===token&&(!t.guest||invited.has(t.guest))&&ticketWindow(now(),t)?t:null
+    const owner=boxes.open(ticketScope,parts[2])
+    const t=owner||boxes.open(guestScope,parts[2])
+    return t?.token===token&&(owner?!t.guest:invited.has(t.guest))&&ticketWindow(now(),t)?t:null
    }
    s=sessions.get(token)
    if(s&&s.until<=now()){forget(s);s=null}
@@ -280,20 +285,22 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='control'){
     const r=s.robot
     if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
+    const ticket=s.tickets?.get(q.ticket)
     if(!interrupt(q.action)){
-     const ticket=s.tickets?.get(q.ticket)
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
      if(!limit(hash('controls',r.id),160))return send(429)
     }
     let plan
+    // Edits and backup reconciliation can race the final Yeedi reads in another tab.
+    const sameView=()=>!s.pending&&!s.hold&&plan.view===roomView(r.client)
     if(q.action==='RoomRun'){
      plan=s.plan;s.plan=null
      if(!roomRuns||!plan||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
-        plan.epoch!==r.epoch||plan.graph!==r.client.coverage()?.snapshot().graph||
-        q.confirm!==true||s.pending||s.hold)return send(400,{error:'Compare your route again.'})
+        plan.epoch!==r.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
+        q.confirm!==true||!sameView())return send(400,{error:'Compare your route again.'})
     }
-    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed,now,plan)
+    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan)
     return send(200,{...result,at:now()})
    }
    if(q.op!=='read'){
@@ -363,7 +370,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
      info.ticket=crypto.randomUUID()
-     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch})
+     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns?roomView(r.client):undefined})
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
@@ -382,9 +389,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     s.plan=null
     try{
      const route=r.client.coverage().route(q)
-     if(roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
+     // The room editor can retain old labels while a status check refreshes the
+     // control ticket. Only a comparison of the displayed live floor can arm a run.
+     const book=r.client.floor(),mid=book?.active()
+     const current=mid&&mid!=='0'&&Number.isInteger(q.floorRevision)&&q.floorRevision===book.snapshot()?.revision
+     if(current&&roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
-      s.plan={token,ids:[...route.ids],graph:q.graph,epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+      s.plan={token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
       return send(200,{...route,plan:token})
      }
      return send(200,route)
