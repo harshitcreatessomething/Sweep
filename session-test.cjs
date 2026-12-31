@@ -141,3 +141,31 @@ test('a lost renewal response can be recovered using the still valid browser tic
  await b.restart()
  assert.ok((await b.call({op:'session'})).body.resumable)
 })
+
+test('invited users stay without controls after a restart and lose access on removal',async t=>{
+ const options={testEmail:'owner@example.com',guests:[login.email],enableRemote:true}
+ const b=await browser(t,options)
+ await b.call(login)
+ await b.restart()
+ assert.equal((await b.call({op:'session'})).body.resumable,true)
+ await b.call({op:'select',index:0})
+ const status=(await b.call({op:'read'})).body
+ assert.equal(status.ticket,undefined)
+ assert.equal(status.remoteEnabled,undefined)
+ await b.call({op:'control',action:'Stop'},403)
+ options.guests=[]
+ await b.restart()
+ assert.equal((await b.call({op:'session'})).body.login,true)
+ await b.call(login,400)
+})
+
+test('guest tickets cannot be restored as owner sessions by a rollback',async t=>{
+ const owner='owner@example.com'
+ const b=await browser(t,{testEmail:owner,guests:[login.email],enableRemote:true})
+ await b.call(login)
+ const token=b.cookie().split('.')[1]
+ assert.ok(token)
+ assert.equal(envelopes(key,origin).open('session-v1/'+owner,token),null)
+ await b.restart()
+ assert.equal((await b.call({op:'session'})).body.resumable,true)
+})

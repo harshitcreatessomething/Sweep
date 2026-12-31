@@ -1,6 +1,13 @@
 'use strict'
 const {page:editor,source}=require('./studio.cjs')
 const path=require('node:path')
+function laneWorker(){
+ const read=file=>source(path.join(__dirname,file))
+ const code="'use strict';const module={exports:{}};\n"+read('coverage.cjs')+
+  "\nconst planner=module.exports;\n"+read('lane-preview.cjs')+
+  "\nself.onmessage=e=>{try{self.postMessage(previewLanes(e.data,planner))}catch{self.postMessage(null)}}"
+ return JSON.stringify(code).replaceAll('<','\\u003c')
+}
 function page(){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
@@ -15,7 +22,7 @@ function page(){
  .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+
- script+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
+ script.replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+'</html>'
 }

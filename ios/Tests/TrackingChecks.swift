@@ -13,6 +13,27 @@ struct TrackingChecks {
             try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
         }
         let old = try read(sample)
+        precondition(old.mapNotice == nil)
+        let empty = #"{"state":"Idle","walls":[],"rooms":[]}"#
+        let legacy = try read(empty)
+        precondition(legacy.mapNotice?.title == "Waiting for a map")
+        for (state, action) in [
+            ("editing", "Return to editor"), ("saved", "View saved map"),
+            ("coverage", "View coverage"), ("waiting", "Open controls"),
+            ("future", "Open controls")
+        ] {
+            let notice = try read("""
+            {"mapState":"\(state)","state":"Idle","walls":[],"rooms":[]}
+            """)
+            precondition(notice.isValid && notice.mapNotice?.action == action)
+            precondition(notice.recentRooms(at: notice.received).isEmpty)
+            precondition(notice.mapNotice?.detail.isEmpty == false)
+        }
+        let restored = try read(#"{"mapState":"ready","# + String(sample.dropFirst()))
+        precondition(restored.mapNotice == nil && restored.rooms == old.rooms)
+        let wallsOnly = try read(#"{"state":"Idle","walls":[[[0,0],[0,2]]],"rooms":[]}"#)
+        precondition(wallsOnly.mapNotice == nil)
+        precondition(old.mapSummary == "1 room · No wall data")
         precondition(old.isValid && old.trail == nil && old.rooms.first?.area == nil)
         precondition(old.room(at: old.received)?.name == "Study")
         precondition(old.room(at: old.received.addingTimeInterval(14)) == nil)
@@ -55,6 +76,32 @@ struct TrackingChecks {
         let flat = try read(sample.replacingOccurrences(of: "[5,5],[0,5]", with: "[3,0],[1,0]"))
         precondition(flat.directory("").isEmpty)
         precondition(flat.camera(for: flat.rooms[0], size: size) == nil)
+        let history = """
+        {"floorVersion":3,"trail":[
+          {"x":2,"y":2,"age":90000},{"x":6,"y":4,"age":4000},
+          {"x":3,"y":3,"age":14000},{"x":7,"y":3,"age":400000},
+          {"x":5,"y":3,"age":500},{"x":12,"y":2,"age":100}],
+         "state":"cleaning","walls":[],
+         "rooms":[{"name":"Office","anchor":{"x":2,"y":3,"width":4},
+                   "points":[[0,0],[5,0],[5,5],[0,5]]},
+                  {"name":"Office","anchor":{"x":8,"y":3,"width":4},
+                   "points":[[5,0],[10,0],[10,5],[5,5]]}]}
+        """
+        let visits = try read(history)
+        precondition(visits.recentRooms(at: visits.received) == [
+            .init(index: 1, secondsAgo: 4), .init(index: 0, secondsAgo: 14)
+        ])
+        precondition(visits.recentRooms(at: visits.received.addingTimeInterval(286)) == [
+            .init(index: 1, secondsAgo: 290)
+        ])
+        precondition(visits.recentRooms(at: visits.received.addingTimeInterval(296)).isEmpty)
+        let unconfirmed = try read(history.replacingOccurrences(of: #""floorVersion":3"#, with: #""floorVersion":0"#))
+        precondition(unconfirmed.recentRooms(at: unconfirmed.received).isEmpty)
+        let ambiguous = try read(prefix + String(sample.replacingOccurrences(of: #""rooms":["#, with: """
+        "rooms":[{"name":"Ambiguous","anchor":{"x":2,"y":2,"width":3},
+                  "points":[[0,0],[4,0],[4,4],[0,4]]},
+        """).dropFirst()))
+        precondition(ambiguous.recentRooms(at: ambiguous.received).isEmpty)
         print("Tracking checks passed")
     }
 }

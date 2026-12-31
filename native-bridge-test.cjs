@@ -17,18 +17,46 @@ function capture(overrides={}){
   ${slice('const lifetime=300000','const bar=')}
   ${slice('window.sweepTrail=','// The base maps')}
   ${slice('function publishFrame','setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()')}
-  return publishFrame`)(...Object.values(env))
- return result=>{send(result,499900);return posted}
+  return (result,selection=selected)=>{selected=selection;publishFrame(result,499900)}`)(...Object.values(env))
+ return (result,selection)=>{send(result,selection);return posted}
 }
 const frame={state:{clean:'clean'},ticket:'synthetic',trail:[{x:1,y:2,age:299900},{x:2,y:3,age:50,other:1}]}
 test('native map keeps split names, sizes and reported walls separate',()=>{
  const data=capture()(frame)
+ assert.equal(data.mapState,'ready')
  assert.deepEqual(data.rooms.map(r=>[r.name,r.area]),[['Top',4],['Bottom',4]])
  assert.ok(data.rooms[0].anchor.y>data.rooms[1].anchor.y)
  assert.deepEqual(data.walls,[[[0,0],[4000,0]]])
  assert.equal(data.floorVersion,2)
  assert.deepEqual(data.trail,[{x:2,y:3,age:150}])
  assert.ok(!('ticket' in data))
+})
+test('an unfinished edit hides the map and draft, closing the editor restores the map',()=>{
+ const send=capture({fix:{x:1000,y:500,time:499800}})
+ const before=send(frame)
+ const draft=send(frame,{name:'Pending title'})
+ assert.equal(draft.mapState,'editing')
+ assert.deepEqual([draft.floorVersion,draft.rooms,draft.walls,draft.location,draft.trail],[null,[],[],null,[]])
+ assert.ok(!JSON.stringify(draft).includes('Pending title'))
+ assert.deepEqual(send(frame,null),before)
+})
+test('native map reasons respect editor, saved map and remap precedence over coverage',()=>{
+ const cover={survey:{area:9},floorVersion:4,waiting:true}
+ const floor={previous:true}
+ for(const [options,expected] of [
+  [{selected:{},floor,cover},'editing'],
+  [{floor,cover},'saved'],
+  [{floor:null,cover},'waiting'],
+  [{floor:null,cover:{survey:{area:20}}},'coverage'],
+  [{floor:null,cover:{learning:{area:7}}},'coverage'],
+  [{floor:null,cover:{}},'waiting'],
+  [{cover:{survey:{area:12},floorVersion:2}},'ready']
+ ]){
+  const data=capture(options)(frame)
+  assert.equal(data.mapState,expected)
+  assert.ok(!('survey' in data||'learning' in data))
+  if(expected!=='ready')assert.deepEqual([data.rooms,data.walls,data.location,data.trail],[[],[],null,[]])
+ }
 })
 test('native frame clears on sign out, hides unconfirmed maps and drops paused trails',()=>{
  const send=capture()

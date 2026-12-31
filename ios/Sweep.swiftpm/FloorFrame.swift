@@ -14,16 +14,53 @@ struct FloorFrame: Decodable {
     }
     let trail: [Fix]?
     let floorVersion: Int?
+    // Older hosts omit this field. Unknown values must not discard the whole frame.
+    let mapState: String?
     let state: String
     let battery: Int?
     let location: Fix?
     let walls: [[[Double]]]
     let rooms: [Room]
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, floorVersion, state, battery, location, walls, rooms }
+    enum CodingKeys: String, CodingKey { case trail, floorVersion, mapState, state, battery, location, walls, rooms }
     func age(_ now: Date) -> Int {
         guard let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
+    }
+
+    var mapSummary: String {
+        let count = rooms.count
+        let label = count == 1 ? "1 room" : "\(count) rooms"
+        let wallsLabel = walls.isEmpty ? "No wall data" : "Reported walls"
+        return count == 0 ? wallsLabel : label + " · " + wallsLabel
+    }
+
+    struct MapNotice {
+        let title, detail, action, symbol: String
+    }
+
+    // Offer only a return to the same WebKit session. No draft, coverage
+    // coordinates or previous map are needed to explain an empty frame.
+    var mapNotice: MapNotice? {
+        guard rooms.isEmpty && walls.isEmpty else { return nil }
+        switch mapState ?? "" {
+        case "editing":
+            return MapNotice(title: "Room edit in progress",
+                detail: "Save or cancel your edit to see the live map again.",
+                action: "Return to editor", symbol: "square.and.pencil")
+        case "saved":
+            return MapNotice(title: "Saved map available",
+                detail: "Live positions will appear once your Cube confirms this floor.",
+                action: "View saved map", symbol: "map")
+        case "coverage":
+            return MapNotice(title: "Coverage available",
+                detail: "See where your Cube travelled while you wait for room outlines.",
+                action: "View coverage", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+        default:
+            return MapNotice(title: "Waiting for a map",
+                detail: "Room outlines and walls will appear when your Cube reports them.",
+                action: "Open controls", symbol: "square.dashed")
+        }
     }
 
     var isValid: Bool {
@@ -53,9 +90,13 @@ struct FloorFrame: Decodable {
     }
 
     func room(containing fix: CGPoint) -> Room? {
+        roomIndex(containing: fix).map { rooms[$0] }
+    }
+
+    private func roomIndex(containing fix: CGPoint) -> Int? {
         let fx = Double(fix.x), fy = Double(fix.y)
-        var match: Room?
-        for room in rooms where room.points.count >= 3 {
+        var match: Int?
+        for (index, room) in rooms.enumerated() where room.points.count >= 3 {
             var previous = room.points[room.points.count - 1]
             var inside = false
             for point in room.points {
@@ -73,10 +114,33 @@ struct FloorFrame: Decodable {
             }
             if inside {
                 guard match == nil else { return nil }
-                match = room
+                match = index
             }
         }
         return match
+    }
+}
+
+extension FloorFrame {
+    struct Sighting: Equatable {
+        let index: Int
+        let secondsAgo: Int
+    }
+
+    // One row per outline, newest sample first. A label can belong to more
+    // than one room. Never infer a visit between dots or across an overlap.
+    func recentRooms(at now: Date) -> [Sighting] {
+        let elapsed = max(0, now.timeIntervalSince(received))
+        let samples = recent(at: now).sorted { $0.age < $1.age }
+        var seen = Set<Int>()
+        var rows: [Sighting] = []
+        for sample in samples {
+            if seen.count == rooms.count { break }
+            guard let index = roomIndex(containing: CGPoint(x: sample.x, y: sample.y)),
+                  seen.insert(index).inserted else { continue }
+            rows.append(Sighting(index: index, secondsAgo: Int(elapsed + sample.age / 1000)))
+        }
+        return rows
     }
 }
 

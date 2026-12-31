@@ -3,6 +3,12 @@ const {footprint,learn}=require('./map-engine.cjs')
 const {recorder}=require('./recorder.cjs')
 const {rooms,optimize}=require('./planner.cjs')
 const {job}=require('./readings.cjs')
+// Keep the drive count across gaps, but anchor interpolation at the first
+// actual position after the break instead of at the last point before it.
+function extend(base,points,separate){
+ const first=separate&&base?.tail&&points.find(p=>p.at>base.last)
+ return footprint(first?{...base,tail:first}:base,points)
+}
 const moving=s=>['clean','cleaning','working'].includes(s)
 function coverage(read,store,clock={}){
  let survey,requested=0
@@ -36,13 +42,15 @@ function coverage(read,store,clock={}){
    if(closed||version!==floorVersion)throw Error()
    return read('getPos_V2',{mid:'0',type:['chargePos','deebotPos']})
   }).then(data=>{
-   if(closed||version!==floorVersion||String(data?.mid)!==mid)throw Error()
+   const age=now()-started
+   if(closed||version!==floorVersion||run!==generation||age<0||age>=15000)throw Error()
+   if(String(data?.mid)!==mid){latest=null;throw Error()}
    const raw=data.deebotPos,point=Array.isArray(raw)&&raw.length===1?raw[0]:raw
    if([undefined,0,'0',false].includes(point?.invalid)&&[point?.x,point?.y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000)){
     latest={x:point.x,y:point.y,at:started}
-    if(run===generation&&selected&&tracker.active)observe(latest)
+    if(selected&&tracker.active)observe(latest)
    }
-   return {...data,deebotPos:point}
+   return {mid,deebotPos:point,observedAt:started}
   }).finally(()=>{if(positionRead===task)positionRead=null})
   positionRead=task
   return task
@@ -68,7 +76,7 @@ function coverage(read,store,clock={}){
   try{grid=store?.read('track:'+mid)}catch{}
   recalc()
  }
- function append(id,points){
+ function append(id,points,separate){
   if(closed||mid!==id||!points.length)return
   let fresh=grid?.survey
   if(requested&&points[0].at-requested>180000)requested=0
@@ -76,18 +84,18 @@ function coverage(read,store,clock={}){
    fresh={began:requested}
    requested=0
   }
-  grid=footprint(grid,points)
-  if(fresh)grid.survey={...footprint(fresh,points.filter(p=>p.at>=fresh.began)),began:fresh.began}
+  grid=extend(grid,points,separate)
+  if(fresh)grid.survey={...extend(fresh,points.filter(p=>p.at>=fresh.began),separate),began:fresh.began}
   try{store?.write('track:'+mid,grid)}catch{}
   recalc()
  }
  async function refresh(){
   if(pending||closed||Date.now()<next)return
   pending=true;next=Date.now()+90000
-  const before=mid
+  const version=floorVersion
   try{
    const map=await rooms(read)
-   if(closed||mid!==before&&mid!==map.mid)return
+   if(closed||version!==floorVersion)return
    if(!mid)switchTo(map.mid)
    if(mid!==map.mid)return
    if(JSON.stringify(map.rooms)!==JSON.stringify(catalog)){
@@ -103,20 +111,33 @@ function coverage(read,store,clock={}){
  },state:async()=>{
   if(closed||!selected)return 'idle'
   const s=job(await read('getCleanInfo_V2',{})).state
+  if(s==null||s==='unknown')return null
   return moving(s)?s:'idle'
- },save:append,flushMs:12000})
+ },timestamp:pos=>pos.observedAt,save:append,flushMs:12000})
  function state(s){
+  const wasMoving=selected
   selected=moving(s)
   if(selected&&mid&&!closed){
    if(!tracker.active){
-    clearTrack()
+    latest=null;clearTrack()
     const run=generation
     void tracker.start().catch(()=>{}).finally(()=>{if(generation===run)clearTrack()})
    }
-  }else{clearTrack();tracker.stop()}
+  }else{if(wasMoving||tracker.active)clearTrack();tracker.stop()}
  }
  return {
   location,trail,
+  async currentPosition(active){
+   // Share the in-flight poll. On fast connections the first frame can
+   // already show the Cube, while an outage never stalls a frame for >450 ms.
+   const prior=location(active)
+   if(!positionRead||closed||!mid||mid!==active)return prior
+   let timer
+   try{
+    await Promise.race([positionRead,new Promise(resolve=>{timer=setTimeout(resolve,450)})])
+   }catch{}finally{clearTimeout(timer)}
+   return location(active)
+  },
   beginSurvey(at){
    if(closed)throw Error()
    clearTrack();requested=at
@@ -149,6 +170,10 @@ function coverage(read,store,clock={}){
   snapshot(since){
    if(since===revision)return {revision}
    return {revision,graph,floorVersion,learning:projection,survey,surveyAt:grid?.survey?.began,waiting:!!requested,rooms:catalog.map(({id,name})=>({id,name}))}
+  },
+  matches(map,version){
+   return !closed&&version===graph&&catalog.length>0&&map.mid===mid&&
+    JSON.stringify(catalog)===JSON.stringify(map.rooms)
   },
   route(q){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()

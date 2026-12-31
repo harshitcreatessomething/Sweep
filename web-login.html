@@ -160,6 +160,25 @@ header{background:#f0f4fb;border:none}
 #cubePin:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#ffffff}
 #cubePin.stale{box-shadow:0 0 0 4px #363f4240;background:#6f7774}
 #cubePin.stale:after{background:#eee}
+#routine{border-top:1px solid #dae4f4;margin-top:18px;padding-top:4px}
+#routine h3{font-size:18px;letter-spacing:-.35px;margin-bottom:4px}
+#routine summary{min-height:44px;padding:12px 0;color:#2455db;font-weight:600;cursor:pointer}
+#lanePreview small{display:block;color:#52627a;line-height:1.42;margin:6px 0}
+#laneRoom{max-width:100%;min-height:44px;font-size:16px}
+#lanePreview .edgeRow{display:flex;align-items:center;gap:10px;margin:0;min-height:44px}
+#laneEdge{width:22px;height:22px;accent-color:#2455db}
+#laneDrawing{display:block;width:100%;height:clamp(175px,30vh,260px);background:#f3f7ff;border-radius:16px}
+#laneDrawing[hidden]{display:none}
+#laneDrawing :is(polyline,path){vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#laneDrawing .laneFloor{fill:#d4e5ff}
+#laneDrawing .lanePath{stroke:#1550cc;stroke-width:1.7}
+#laneDrawing .laneWall{stroke:#132848;stroke-width:3}
+#laneNote{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.45;color:#19366b;margin:10px 0}
+#runList{font-weight:600;overflow-wrap:anywhere}
+#routine input[type=datetime-local]{box-sizing:border-box;max-width:100%;font-size:16px}
+#routine label:has(#runConsent){display:flex;align-items:center;gap:10px;min-height:44px}
+#runConsent{width:22px;height:22px;accent-color:#2455db;flex:none}
+#runHint,#calendarNote{display:block;color:#52627a;margin:8px 0}
 #locationLine{font-size:12px;color:#52627a;margin:7px 0 4px;font-variant-numeric:tabular-nums}
 #plan polygon[opacity="1"][stroke="#52627a"]{stroke:transparent}
 #plan polyline:not(.reportedWall){stroke-dasharray:3 5}
@@ -177,6 +196,15 @@ header{background:#f0f4fb;border:none}
 #offlineCopy label{display:flex;align-items:center;gap:10px;font-size:15px}
 #offlineCopy input{width:20px;height:20px;margin:0;accent-color:#2455db}
 #exportFloor{width:100%}
+#roomCoverage[open] + #coverageHint{display:none}
+#roomCoverage summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:#2455db}
+#scoreRows>div{display:grid;grid-template-columns:minmax(0,1fr) 33% 48px;align-items:center;gap:10px;min-height:36px;font-size:14px}
+#focusGaps{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#scoreRows span{overflow-wrap:anywhere}
+#scoreRows b{font-variant-numeric:tabular-nums;text-align:right}
+#scoreRows progress{width:100%;height:8px;border:none;background:#e4edfa;border-radius:8px;overflow:hidden;accent-color:#2455db}
+#scoreRows progress::-webkit-progress-bar{background:#e4edfa}
+#scoreRows progress::-webkit-progress-value{background:#2455db;border-radius:8px}
 #coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
 #routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
 #avoidPanel summary,#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
@@ -254,7 +282,7 @@ const toolsPanel=document.createElement('section')
 toolsPanel.id='toolsPanel'
 toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
 <section id="routeView" hidden><h2>Plan a route</h2>
-<p>Tap rooms in order. This preview won’t move your Cube.</p>
+<p>Choose your rooms. Comparing routes won’t move your Cube.</p>
 <label>Start and finish<select id="baseRoom"></select></label>
 <div class="between"><span id="routeCount"></span><button class="link" id="routeAll">Select all</button></div>
 <div id="targets"></div>
@@ -263,7 +291,14 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <div id="avoidList"></div></details>
 <label id="priorityRow" hidden>Priority room<select id="priorityRoom" aria-describedby="priorityHelp"></select></label>
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
-<small id="coverageHint" hidden></small>
+<details id="roomCoverage" hidden>
+<summary>Compare track coverage</summary>
+<div id="scoreRows"></div>
+<small id="scoreScope"></small>
+<p>A gap can mean furniture or a missed reading. Coverage doesn’t measure dirt.</p>
+<button class="secondary" id="focusGaps" hidden>Choose below-average rooms</button>
+</details>
+<small id="coverageHint"  hidden></small>
 <button class="link" id="leastCovered" hidden></button>
 <div id="endpoints" hidden>
 <label>Clean first<select id="firstRoom" aria-describedby="lastHelp"></select></label>
@@ -272,7 +307,27 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small id="lastHelp" hidden>These choices set cleaning order. The Cube may pass through a room earlier.</small>
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
 <details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
-<button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
+<button class="secondary" id="useOrder" hidden>Preview suggested order</button>
+<section id="routine" hidden>
+<h3>Cleaning plan</h3><p id="runList"></p>
+<details id="lanePreview"><summary>Preview cleaning lanes</summary>
+<small>Simulation only. The Cube chooses its own path.</small>
+<label>Original room<select id="laneRoom"></select></label>
+<label class="edgeRow"><input type="checkbox" id="laneEdge"> Add an edge pass</label>
+<svg id="laneDrawing" role="img" aria-label="Simulated path in blue on the reported room outline" hidden></svg>
+<p role="status" id="laneNote"></p>
+<small>Assumes a 34 cm robot and a 20 cm brush. Furniture and rugs may be missing.</small>
+</details>
+<details id="reviewRun" hidden><summary>Review room cleaning</summary>
+<p>Starts a real cleaning from the dock. The Cube may choose a different path or order. Split rooms are cleaned as one original room.</p>
+<label><input type="checkbox" id="runConsent"> I’m here to supervise these rooms.</label>
+<button class="primary" id="runNow" data-cmd="RoomRun" disabled>Start room cleaning</button>
+<small id="runHint"></small></details>
+<details><summary>Weekly reminder</summary>
+<p>Choose the first date and local time. Your calendar will remind you to review this plan. No automatic start. Only room numbers go into the calendar.</p>
+<label>First reminder<input type="datetime-local" id="runWhen"></label>
+<button class="secondary" id="addReminder">Save calendar reminder</button>
+<small role="status" id="calendarNote"></small></details></section></section>
 <section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
@@ -286,9 +341,14 @@ const avoided=new Set()
 let comparison=0,activeView=0
 function view(i,fromTab=false){
  if(i!==4)disarm()
+ if(i!==1){
+  $('runConsent').checked=false
+  if($('lanePreview').open){$('lanePreview').open=false;resetLanes()}
+ }
  if(fromTab&&(i===0||i===1)&&floor&&showTravel){showTravel=false;render();paint()}
  cleanPane.hidden=i!==3;drivePane.hidden=i!==4
  activeView=i;highlightRoute();suggestRoom();buttons()
+ if(!$('routine').hidden)runReady()
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
@@ -384,11 +444,35 @@ function suggestRoom(){
  btn.hidden=note.hidden=true
  btn.textContent=note.textContent=''
  btn.onclick=null
+ const chart=$('roomCoverage'),rows=$('scoreRows'),focus=$('focusGaps')
+ chart.hidden=focus.hidden=true;focus.onclick=null
+ rows.replaceChildren()
  if(activeView!==1||cover.waiting||selected||chosen.length<2||!Number.isInteger(cover.floorVersion)||cover.floorVersion<1)return
  const scores=coverageRanks(floor,cover.survey||cover.learning,chosen)
- if(scores.length!==chosen.length||scores.length<2||scores[0].percent===scores.at(-1).percent)return
- const least=scores[0]
+ if(scores.length!==chosen.length||scores.length<2)return
  const range=cover.survey?'Since remapping':'Across recorded runs'
+ const mean=scores.reduce((sum,r)=>sum+r.percent,0)/scores.length
+ chart.hidden=false
+ $('scoreScope').textContent=range+' · '+Math.round(mean)+'% average'
+ for(const score of scores){
+  const row=document.createElement('div'),name=document.createElement('span')
+  const bar=document.createElement('progress'),value=document.createElement('b')
+  name.textContent=names(score.id)
+  value.textContent=score.percent+'%'
+  bar.max=100;bar.value=score.percent;bar.setAttribute('aria-label',name.textContent+' track coverage')
+  row.append(name,bar,value);rows.append(row)
+ }
+ if(scores[0].percent===scores.at(-1).percent)return
+ const least=scores[0]
+ const under=scores.filter(s=>s.percent<mean).map(s=>s.id)
+ focus.hidden=false
+ focus.textContent=under.length===1?'Select just '+names(under[0]):'Select '+under.length+' rooms below average'
+ focus.onclick=()=>{
+  chosen=chosen.filter(id=>under.includes(id))
+  clearPlan();routes(false)
+  $('result').textContent='Review selected rooms before comparing. No cleaning started.'
+  $('compare').focus()
+ }
  note.textContent=range+', about '+least.percent+'% of '+names(least.id)+' has track coverage. Gaps may be furniture or missing readings.'
  note.hidden=false
  btn.textContent='Prioritize '+names(least.id)
@@ -413,8 +497,51 @@ function itinerary(legs){
   list.append(row)
  }
 }
-let suggestedOrder=null,shownRoute=null,shownLabels
+let suggestedOrder=null,shownRoute=null,shownLabels,runExpiry=0
+/*LANE_PANEL*/
+function hideRun(){
+ clearLanes()
+ $('runList').textContent='';$('runWhen').value='';$('addReminder').closest('details').open=false
+ $('routine').hidden=true;$('runConsent').checked=false;$('reviewRun').open=false
+ $('calendarNote').textContent='';runExpiry=0
+}
+function showRun(r){
+ readyLanes(r.ids)
+ $('routine').hidden=false
+ $('runList').textContent=r.ids.map(id=>names(id)+' (#'+id+')').join(' → ')
+ $('reviewRun').hidden=!r.plan||!!cover.waiting||!!floor?.previous
+ runExpiry=performance.now()+60000
+ runReady()
+}
+function runReady(){
+ const allowed=remoteState?.clean==='idle'&&remoteState.dock==='charging'&&remoteState.battery>=20&&!remoteState.pendingArea&&!remoteState.jobIds?.length
+ const expired=performance.now()>=runExpiry
+ $('runHint').textContent=expired?'Compare again to renew this plan.':remoteState?.pendingArea||remoteState?.jobIds?.length?'Finish the pending room or zone job first.':!allowed?'Needs an idle Cube on its dock with at least 20% battery.':'Confirm within one minute of comparing.'
+ $('runNow').disabled=!allowed||expired||!!cover.waiting||!!floor?.previous||activeView!==1||!shownRoute?.plan||!$('runConsent').checked||
+  busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
+}
+$('runConsent').onchange=runReady
+$('addReminder').onclick=()=>{
+ const when=$('runWhen').value,note=$('calendarNote')
+ if(!shownRoute||!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when)||!(Date.parse(when)>Date.now())){
+  note.textContent='Choose a future date and time.';return
+ }
+ const ids=shownRoute.ids
+ if(!ids.every(id=>/^\d{1,8}$/.test(id)))return
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
+ const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Sweep//Weekly reminder//EN','BEGIN:VEVENT',
+  'UID:'+crypto.randomUUID()+'@sweep','DTSTAMP:'+stamp,'DTSTART:'+when.replace(/[-:]/g,'')+'00',
+  'DURATION:PT15M','RRULE:FREQ=WEEKLY','SUMMARY:Review Sweep cleaning plan',
+  'DESCRIPTION:Recheck current room IDs before cleaning. '+ids.join(' > '),
+  'URL:'+location.origin+'/','BEGIN:VALARM','TRIGGER:PT0S','ACTION:DISPLAY','DESCRIPTION:Review Sweep plan',
+  'END:VALARM','END:VEVENT','END:VCALENDAR',''].map(line=>line.replace(/(.{72})(?=.)/g,'$1\r\n ')).join('\r\n')
+ const link=document.createElement('a')
+ link.download='Sweep-weekly.ics';link.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}))
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ note.textContent='Open Sweep-weekly.ics in your calendar to finish.'
+}
 function clearPlan(){
+ hideRun()
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
  $('useOrder').hidden=true;$('result').textContent=''
 }
@@ -465,6 +592,7 @@ function routes(reset){
  shownLabels=labels
  if(reset){chosen=[];resetAvoidance()}
  if(reset||renamed)clearPlan()
+ else if(!$('routine').hidden&&shownRoute&&(previewRevision!==floor?.revision||floor?.previous||cover.waiting))readyLanes(shownRoute.ids)
  const priority=$('priorityRoom'),previous=reset?'':priority.value
  const first=$('firstRoom'),last=$('lastRoom')
  const keep=el=>!reset&&chosen.length>1&&chosen.includes(el.value)?el.value:''
@@ -518,10 +646,15 @@ $('compare').onclick=async()=>{
  clearPlan()
  const attempt=comparison,priority=$('priorityRoom').value
  const first=$('firstRoom').value,last=$('lastRoom').value
- const request={op:'route',...(first?{first}:{}),...(avoided.size?{avoid:[...avoided]}:{}),...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
+ const request={op:'route',floorRevision:floor?.revision??null,...(first?{first}:{}),...(avoided.size?{avoid:[...avoided]}:{}),...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
  $('result').textContent='Comparing routes…'
  try{
   const r=await api(request)
+  if(attempt===comparison&&request.floorRevision!==(floor?.revision??null)){
+   clearPlan()
+   $('result').textContent='The floor changed. Compare again to use the latest map.'
+   return
+  }
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
   if((first&&(r.first!==first||r.ids[0]!==first))||(last&&(r.last!==last||r.ids.at(-1)!==last)))throw Error('Could not confirm your cleaning order. Refresh Sweep and try again.')
   if(request.avoid?.length&&(!Array.isArray(r.avoid)||request.avoid.some(id=>!r.avoid.includes(id))||r.legs.some(leg=>[leg.to,...leg.via].some(id=>avoided.has(id)))))throw Error('Could not verify this detour. Refresh the map and try again.')
@@ -537,7 +670,7 @@ $('compare').onclick=async()=>{
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   const detour=request.avoid?'\nAvoiding '+request.avoid.map(names).join(', '):''
   $('result').textContent=summary+'\n'+path+earlier+detour
-  shownRoute=r;itinerary(r.legs)
+  shownRoute=r;itinerary(r.legs);showRun(r)
   if(changed){
    suggestedOrder=[...r.ids]
    $('useOrder').textContent='Preview suggested order'
@@ -1001,9 +1134,10 @@ $('nearby').onchange=()=>{
 }
 function expireControls(){
  if(panel.hidden)return
+ if(!$('routine').hidden)runReady()
  const now=Date.now()
  if(expect&&now-expect.time>=25000){
-  feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
+  feedback(expect.roomIds?'Room cleaning unconfirmed. Check the Cube before trying again.':'No matching status in 25 seconds. Check the Cube before trying again.',true)
   expect=null
   controlTicket=null
   disarm()
@@ -1011,7 +1145,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
-function suspendControls(){controlTicket=null;disarm()}
+function suspendControls(){$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
@@ -1049,12 +1183,18 @@ function updateRemote(result,sent){
  if(expect){
   if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
-  }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){feedback(statusLine(result.state));expect=null}
+  }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
+   const ids=result.state.jobIds
+   if(expect.roomIds&&!ids?.length)feedback('Cleaning started. The Cube has not confirmed the rooms.',true)
+   else if(expect.roomIds&&ids.join()!==expect.roomIds.join())feedback('Different room order reported. Check the Cube and stop if needed.',true)
+   else feedback(statusLine(result.state))
+   if(!expect.roomIds||ids?.length)expect=null
+  }
   else expireControls()
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){
-  feedback('A '+result.late+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
+  feedback('A '+(result.late==='RoomRun'?'room cleaning':result.late)+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
   lateNote=true
  }else if(lateNote&&!result.late){lateNote=false;feedback('')}
  buttons()
@@ -1067,22 +1207,26 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=pressedAction(button)
+ if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
   allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
+ const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
+ if(roomIds){request.plan=shownRoute.plan;request.confirm=true;clearPlan()}
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
  try{
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(states)expect={action,states,at:response.at,time:Date.now()}
+  const states={RoomRun:['clean','cleaning','working'],Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
+  if(states)expect={action,states,roomIds,at:response.at,time:Date.now()}
   feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
+$('runNow').addEventListener('click',operate)
 for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
@@ -1124,6 +1268,9 @@ function publishFrame(result,sent=Date.now()){
  const valid=floor&&!floor.previous&&!selected&&!cover.waiting
  const floorVersion=valid&&Number.isSafeInteger(cover.floorVersion)&&cover.floorVersion>0?cover.floorVersion:null
  bridge.postMessage({
+  mapState:selected?'editing':floor?.previous?'saved':cover.waiting?'waiting':
+   (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
+   (cover.survey||cover.learning)?'coverage':'waiting',
   floorVersion,trail:floorVersion?trail:[],
   state:result.state?statusLine(result.state,true):'Status unavailable',
   battery:result.state?.battery??null,
@@ -1164,7 +1311,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
+ hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
  account.hidden=login.hidden=false
@@ -1222,9 +1369,10 @@ async function sync(){
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
+  if(selected&&!result.same)clearPlan()
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
-   if(reset||cover.graph!==result.coverage.graph)clearPlan()
+   if(reset||result.coverage.waiting||cover.graph!==result.coverage.graph)clearPlan()
    if(reset){chosen=[];resetAvoidance();showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()}
    cover=result.coverage
    // Room names can arrive after the outlines, so redraw the map with them.

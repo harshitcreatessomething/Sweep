@@ -4,36 +4,8 @@ const {cloud}=require('./map-mock.cjs')
 require('ecovacs-deebot').EcovacsAPI.prototype.connect=async function(email){this.uid=email;this.user_access_token='test'}
 const {create}=require('./hosted.cjs')
 test('remote controls are bound to one session, expire, stop and never replay',async t=>{
- const origin='https://test.example',dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-test-'))
  let time=100000
- const server=create({origin,dir,enableRemote:true,testEmail:"one@example.com",key:Buffer.alloc(32,8),now:()=>time,listen(session,active,options){
-  options.onDrawing({mid:'1',at:100,lines:[{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]})
-  return {snapshot:()=>({status:'mock'}),close(){}}
- }})
- await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
- t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
- const base='http://127.0.0.1:'+server.address().port
- const headers={'x-forwarded-proto':'https',origin,'content-type':'application/json'}
- function browser(){
-  let cookie='',binding
-  return async (q,expected=200,extra={})=>{
-   const result=await new Promise((resolve,reject)=>{
-    const req=require('http').request(base+'/floor',{method:'POST',headers:{...headers,cookie,host:'test.example',...extra}},r=>{
-     let text='';r.on('data',b=>text+=b);r.on('end',()=>resolve({status:r.statusCode,data:JSON.parse(text),set:r.headers['set-cookie']?.[0]}))
-    })
-    req.on('error',reject);req.end(JSON.stringify({binding,...q}))
-   })
-   assert.equal(result.status,expected,JSON.stringify(result.data))
-   if(result.set){assert.match(result.set,/Secure; HttpOnly; SameSite=Strict/);cookie=result.set.split(';')[0]}
-   if(result.data.binding)binding=result.data.binding
-   return result.data
-  }
- }
- const a=browser(),b=browser(),read={op:'read'}
- const login=async c=>{
-  await c({op:'login',country:'ca',email:'one@example.com',password:'fake'})
-  await c({op:'select',index:0})
- }
+ const {a,b,read,login}=await remotePair(t,()=>time)
  const cmd=async(action,extra={})=>({op:'control',action,ticket:(await a(read)).ticket,...extra})
  await a({op:'control',action:'Stop'},401)
  await login(a);await login(b)
@@ -439,4 +411,165 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
  assert.equal(p.commandOf(stop),'StopAll')
  down(p,stop,'pointer');p.end()
  assert.equal(p.commandOf(stop),'Stop')
+})
+test('room jobs require a single-use plan, owner, matching map and docked Cube',async t=>{
+ cloud.reset()
+ const rooms=[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:rooms}
+ const sent=[]
+ cloud.data.clean_V2=body=>{sent.push(body);return {}}
+ let time=100000
+ const {a,b,read,login}=await remotePair(t,()=>time,{roomRuns:true,guests:['two@example.com']})
+ t.after(()=>cloud.reset())
+ await login(a)
+ await b({op:'login',country:'ca',email:'three@example.com',password:'fake'},400)
+ await b({op:'login',country:'ca',email:'two@example.com',password:'fake'})
+ await b({op:'select',index:0})
+ assert.equal((await b(read)).ticket,undefined)
+ await b({op:'control',action:'Stop'},403)
+ await a(read)
+ const {coverage:{graph},floor}=await a(read)
+ const route={op:'route',ids:['1'],base:'0',graph,floorRevision:floor.revision}
+ const launch=async(plan,code=400)=>a({op:'control',action:'RoomRun',ids:['0'],plan,ticket:(await a(read)).ticket,confirm:true},code)
+ const plan=async()=>{time+=2000;const p=(await a(route)).plan;assert.ok(p);return p}
+ const old=await plan();time+=61000;await launch(old)
+ const changed=await plan()
+ cloud.data.getMapSet_V2.subsets=[rooms[0],[...rooms[1].slice(0,5),555,0]]
+ await launch(changed)
+ cloud.data.getMapSet_V2.subsets=rooms
+ cloud.data.getChargeState={isCharging:0}
+ await launch(await plan())
+ cloud.data.getChargeState={isCharging:1}
+ assert.deepEqual(sent,[])
+ const ready=await plan()
+ await launch(ready,200)
+ await launch(ready)
+ assert.deepEqual(sent.map(({act,content})=>({act,content})),[{act:'start',content:{type:'spotArea',value:'1'}}])
+})
+
+async function remotePair(t,now,options={}){
+ const origin='https://test.example',dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-test-'))
+ const server=create({origin,dir,enableRemote:true,testEmail:"one@example.com",key:Buffer.alloc(32,8),now,...options,listen(session,active,options){
+  options.onDrawing({mid:'1',at:100,lines:[{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]})
+  return {snapshot:()=>({status:'mock'}),close(){}}
+ }})
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
+ t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
+ const base='http://127.0.0.1:'+server.address().port
+ const headers={'x-forwarded-proto':'https',origin,'content-type':'application/json'}
+ function browser(){
+  let cookie='',binding
+  return async (q,expected=200,extra={})=>{
+   const result=await new Promise((resolve,reject)=>{
+    const req=require('http').request(base+'/floor',{method:'POST',headers:{...headers,cookie,host:'test.example',...extra}},r=>{
+     let text='';r.on('data',b=>text+=b);r.on('end',()=>resolve({status:r.statusCode,data:JSON.parse(text),set:r.headers['set-cookie']?.[0]}))
+    })
+    req.on('error',reject);req.end(JSON.stringify({binding,...q}))
+   })
+   assert.equal(result.status,expected,JSON.stringify(result.data))
+   if(result.set){assert.match(result.set,/Secure; HttpOnly; SameSite=Strict/);cookie=result.set.split(';')[0]}
+   if(result.data.binding)binding=result.data.binding
+   return result.data
+  }
+ }
+ const a=browser(),b=browser(),read={op:'read'}
+ const login=async c=>{
+  await c({op:'login',country:'ca',email:'one@example.com',password:'fake'})
+  await c({op:'select',index:0})
+ }
+ return {a,b,read,login}
+}
+
+test('Stop while the room list is being rechecked cancels the planned job',async()=>{
+ const sent=[],gate=Promise.withResolvers(),started=Promise.withResolvers()
+ const r={users:new Set(),client:{
+  async checkRooms(){started.resolve();await gate.promise},
+  async handle(){return {clean:'idle',dock:'charging',battery:90}},
+  async remote(a){sent.push(a)}
+ }}
+ const plan={ids:['2','3'],until:60000}
+ const call=a=>control(r,{action:a},()=>true,()=>500,plan)
+ const run=call('RoomRun')
+ await started.promise
+ await call('Stop')
+ gate.resolve()
+ await assert.rejects(run)
+ assert.deepEqual(sent,['Stop'])
+})
+
+for(const change of ['active map during status','active map during room check','another app starts cleaning during room check','cached floor only','another browser renames a room','last view predates an edit','pending zone','unreadable pending rooms','backup conflict during preflight']){
+ test('room cleaning refuses a stale comparison after '+change,async t=>{
+  cloud.reset()
+  t.after(()=>cloud.reset())
+  const rooms=[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]
+  cloud.data.getMapInfo_V2={mid:'1',using:1}
+  cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:rooms}
+  const {a,b,read,login}=await remotePair(t,()=>100000,{roomRuns:true})
+  await login(a);await login(b)
+  await a(read)
+  const {coverage:{graph},floor,ticket}=await a(read)
+  const edit=()=>b({op:'edit',room:'1',revision:floor.revision,names:['Study']})
+  const floorRevision=change==='last view predates an edit'?(await edit()).floor.revision:floor.revision
+  const {plan}=await a({op:'route',ids:['1'],base:'0',graph,floorRevision})
+  assert.ok(plan)
+  const switchMap=()=>{cloud.data.getMapInfo_V2={mid:'2',using:1}}
+  if(change==='active map during status')cloud.data.getChargeState=()=>{switchMap();return {isCharging:1}}
+  if(change==='active map during room check')cloud.data.getMapSet_V2=()=>{switchMap();return {mid:'1',type:'ar',subsets:rooms}}
+  if(change==='another app starts cleaning during room check')cloud.data.getMapSet_V2=()=>{
+   cloud.data.getCleanInfo_V2={state:'clean'}
+   return {mid:'1',type:'ar',subsets:rooms}
+  }
+  if(change==='cached floor only'){
+   cloud.silent.add('getMapInfo_V2')
+   cloud.data.getCachedMapInfo={info:[{mid:'1',using:1}]}
+  }
+  if(change==='another browser renames a room')await edit()
+  if(change==='pending zone')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'customArea',value:'0,0,200,200'}}}
+  if(change==='unreadable pending rooms')cloud.data.getCleanInfo_V2={state:'idle',cleanState:{content:{type:'spotArea',value:'1,'}}}
+  let conflict=false
+  if(change==='backup conflict during preflight'){
+   const mock=global.fetch
+   t.after(()=>{global.fetch=mock})
+   global.fetch=async(url,options)=>{
+    if(JSON.parse(options.body).cmdName==='getChargeState'){
+     const result=await a({op:'restoreMap',backup:'unusable'})
+     conflict=result.accepted===false
+    }
+    return mock(url,options)
+   }
+  }
+  await a({op:'control',action:'RoomRun',plan,ticket,confirm:true},400)
+  if(change==='backup conflict during preflight')assert.equal(conflict,true)
+  assert.deepEqual(cloud.writes(),[])
+ })
+}
+
+
+test('a fresh status ticket cannot arm a comparison made from stale editor labels',async t=>{
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:[['0','Den',0,'1',0,0,0],['1','Hall',0,'0',0,300,0]]}
+ const {a,b,read,login}=await remotePair(t,()=>100000,{roomRuns:true})
+ await login(a);await login(b)
+ await a(read)
+ const {coverage:{graph},floor}=await a(read)
+ const route={op:'route',ids:['1'],base:'0',graph}
+ const edited=await b({op:'edit',room:'1',revision:floor.revision,names:['Study']})
+ const current=edited.floor.revision
+ assert.notEqual(current,floor.revision)
+ // The editor holds the old labels even as background status checks replace tickets.
+ const stale=await a({...route,floorRevision:floor.revision})
+ const {ticket}=await a(read)
+ await a({op:'control',action:'RoomRun',plan:stale.plan,ticket,confirm:true},400)
+ assert.deepEqual(cloud.writes(),[])
+ assert.equal(stale.plan,undefined)
+ assert.deepEqual(stale.ids,['1'])
+ for(const floorRevision of [undefined,null,'previous',String(current)]){
+  const preview=await a({...route,floorRevision})
+  assert.deepEqual(preview.ids,['1'])
+  assert.equal(preview.plan,undefined)
+ }
+ assert.ok((await a({...route,floorRevision:current})).plan)
 })

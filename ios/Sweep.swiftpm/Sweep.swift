@@ -40,7 +40,7 @@ struct Portal: UIViewRepresentable {
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
                   next.isValid else { return }
-            if owner.frame == nil { owner.showing = false }
+            if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
             owner.frame = next
         }
     }
@@ -77,7 +77,7 @@ enum Finish: String, CaseIterable {
     var action: Color { self == .cloud ? accent : ink }
     var rooms: [Color] {
         let values = self == .cloud
-            ? [0xB7D2FC,0xC7E5ED,0xDACFF2,0xF5D9BB,0xC4DFD2,0xF5CDCF]
+            ? [0xB7D2FC,0xD5E7FF,0xBEE6F3,0xCDD6FB,0xA5CDF4,0xD7EFF8]
             : [0xF4CEAF,0xDDD9BF,0xF4DEB0,0xE8C6BC,0xD9D1E4,0xC5DADC]
         return values.map { Color(rgb: $0) }
     }
@@ -110,6 +110,7 @@ struct Plan: View {
     }
     @Binding var rooms: Bool
     @State private var browsing = false
+    @State private var recentOnly = false
     let finish: Finish
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -132,8 +133,12 @@ struct Plan: View {
             }
             if rooms {
                 let palette = finish.rooms
+                let current = frame.room(at: date)
                 for (index, room) in frame.rooms.enumerated() {
-                    let colour = inspected == room ? finish.accent.opacity(0.46) : palette[index % palette.count]
+                    let here = current == room
+                    let liveFill = Color(rgb: finish == .cloud ? 0x97BFFF : 0xF5BD9A)
+                    let base = here ? liveFill : palette[index % palette.count]
+                    let colour = inspected == room ? finish.accent.opacity(0.46) : base
                     context.fill(line(room.points), with: .color(colour))
                 }
             }
@@ -233,7 +238,8 @@ struct Plan: View {
             GeometryReader { proxy in
                 map(size: proxy.size)
                     .sheet(isPresented: $browsing) {
-                        RoomDirectory(frame: frame, finish: finish, selected: inspected) { room in
+                        RoomDirectory(frame: frame, finish: finish, selected: inspected,
+                                      date: date, recentOnly: recentOnly) { room in
                             guard let camera = frame.camera(for: room, size: proxy.size) else { return }
                             following = false
                             rooms = true
@@ -269,17 +275,33 @@ struct Plan: View {
         }
         .overlay(alignment: .topLeading) {
             if !frame.directory("").isEmpty {
-                Button {
-                    browsing = true
-                } label: {
-                    Label("Rooms", systemImage: "list.bullet")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(.white, in: Capsule())
+                HStack(spacing: 8) {
+                    Button {
+                        recentOnly = false
+                        browsing = true
+                    } label: {
+                        Label("Rooms", systemImage: "list.bullet")
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(.white, in: Capsule())
+                    }
+                    .accessibilityHint("Search for a room and locate it on the floor plan.")
+                    if showTrail && !frame.recent(at: date).isEmpty {
+                        Button {
+                            recentOnly = true
+                            browsing = true
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(.white)
+                                .background(finish.accent, in: Circle())
+                        }
+                        .accessibilityLabel("Recent rooms")
+                        .accessibilityHint("Find the last reported positions from the past five minutes.")
+                    }
                 }
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(finish.accent)
                 .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3)
-                .accessibilityHint("Search for a room and locate it on the floor plan.")
                 .padding(16)
             }
         }
@@ -325,6 +347,24 @@ struct Dashboard: View {
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
+    private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
+        let message = VStack(spacing: 10) {
+            Image(systemName: notice.symbol).font(.title)
+                .foregroundStyle(finish.accent).frame(width: 58, height: 58)
+                .background(finish.accent.opacity(0.09), in: Circle())
+                .accessibilityHidden(true)
+            Text(notice.title).font(.title3.bold())
+            Text(notice.detail).foregroundStyle(finish.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .multilineTextAlignment(.center).frame(maxWidth: 320).padding(.horizontal, 18)
+        .fixedSize(horizontal: false, vertical: true)
+        return ViewThatFits(in: .vertical) {
+            message
+            ScrollView { message }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var body: some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let age = frame.age(tick.date)
@@ -338,8 +378,10 @@ struct Dashboard: View {
                         HStack {
                             VStack(alignment:.leading,spacing:4) {
                                 Text("My home").font(.largeTitle.bold()).tracking(-1)
-                                Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
-                                    .foregroundStyle(finish.muted)
+                                if frame.mapNotice == nil {
+                                    Text(frame.mapSummary).font(.subheadline).monospacedDigit()
+                                        .foregroundStyle(finish.muted)
+                                }
                             }
                             Spacer()
                             Menu {
@@ -355,8 +397,12 @@ struct Dashboard: View {
                                     .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
                             }.accessibilityLabel("Map layers and appearance")
                         }.padding(.horizontal,22)
-                        Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
-                            .id(frame.floorVersion)
+                        if let notice = frame.mapNotice {
+                            noticeView(notice)
+                        } else {
+                            Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
+                                .id(frame.floorVersion)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
@@ -384,12 +430,23 @@ struct Dashboard: View {
                         .foregroundStyle(finish.accent).monospacedDigit()
                 }
             }
-            Label(age >= 120 ? "Position unavailable" :
-                    (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
-                  systemImage:"location.fill").font(.subheadline).monospacedDigit()
-                .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
+            HStack(spacing: 12) {
+                let fresh = age < 15 && !stale
+                Image(systemName: fresh ? "location.fill" : "clock")
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(fresh ? finish.accent : finish.muted)
+                    .background(finish.canvas, in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(fresh ? place : (age >= 120 ? "Position unavailable" : "Last known position"))
+                        .font(.headline)
+                    Text(age >= 120 ? "Waiting for the next reading" :
+                        (age == 0 ? "Updated just now" : "Updated \(age)s ago"))
+                        .font(.caption).foregroundStyle(finish.muted).monospacedDigit()
+                }
+            }.accessibilityElement(children: .combine)
             Button { showing = true } label: {
-                Label("Open controls",systemImage:"slider.horizontal.3")
+                Label(frame.mapNotice?.action ?? "Open controls",
+                      systemImage: frame.mapNotice == nil ? "slider.horizontal.3" : "arrow.right")
                     .font(.headline).frame(maxWidth:.infinity,minHeight:54)
                     .foregroundStyle(.white).background(finish.action,in:Capsule())
             }

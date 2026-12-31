@@ -303,3 +303,47 @@ test('an 800x800 grid with an 80 m2 home plans in under 3 seconds',()=>{
  assert.ok(simulate(grid,plan.path).percent>=97)
  safePath(grid,plan.path)
 })
+
+const preview=(points,walls=[],edge=false)=>require('./lane-preview.cjs').previewLanes({room:{points,closed:true},walls,edge},require('./coverage.cjs'))
+const square=[[0,0],[3000,0],[3000,3000],[0,3000],[0,0]]
+test('preview rejects partial, crossed, doubled back and oversized outlines',()=>{
+ for(const points of [square.slice(1),[[0,0],[3000,3000],[0,3000],[3000,0],[0,0]],
+  [[0,0],[3000,0],[2000,0],[2000,3000],[0,3000],[0,0]],[[0,0],[NaN,2],[1,0],[0,0]]]){
+  assert.equal(preview(points).error,'outline')
+ }
+ assert.equal(preview(square.map(p=>p.map(x=>x*100))).error,'large')
+ assert.equal(preview(square,[[]]).error,'walls')
+})
+test('preview cannot round a narrow passage up to fit the simulated body',()=>{
+ for(const w of [150,330,339])assert.equal(preview([[0,0],[w,0],[w,3000],[0,3000],[0,0]]).error,'narrow')
+})
+test('a concave corner clips neighbouring walls and never connects two wall fragments',()=>{
+ const room=[[0,0],[3000,0],[3000,1000],[1000,1000],[1000,3000],[0,3000],[0,0]]
+ const result=preview(room,[[[1700,1700],[2600,1700]],[[500,1500],[2000,1500]],[[0,2500],[150,2500]]])
+ assert.deepEqual(result.lines,[[[500,1500],[1000,1500]],[[0,2500],[150,2500]]])
+ assert.ok(result.path.length>1&&result.path.every(([x,y])=>x<1000||y<1000))
+})
+test('simulation stays in the largest reachable space and respects reported breaks',()=>{
+ const full=preview(square,[[[900,-500],[900,4000]]])
+ assert.ok(full.path.every(([x])=>x>900+170))
+ assert.ok(full.unreachable>2.5)
+ const gap=preview(square,[[[900,0],[900,900]],[[900,1900],[900,3000]]])
+ assert.ok(gap.path.some(([x])=>x<900)&&gap.path.some(([x])=>x>900))
+ assert.equal(gap.lines.length,2)
+ assert.ok(gap.area>full.area)
+})
+test('edge pass uses the same outline and preserves the source data',()=>{
+ const copy=structuredClone(square)
+ const a=preview(copy),b=preview(copy,[],true)
+ assert.deepEqual(copy,square)
+ assert.ok(a.metres>0&&a.turns>0&&a.area>0&&a.area<=9)
+ assert.ok(b.metres>a.metres)
+ assert.deepEqual(a.box,b.box)
+ assert.deepEqual(preview(copy),a)
+})
+test('a 330 mm interior gap between two lobes also blocks a 340 mm body',()=>{
+ const neck=[[0,0],[1500,0],[1500,600],[2200,600],[2200,0],[3700,0],[3700,1800],[2200,1800],[2200,930],[1500,930],[1500,1800],[0,1800],[0,0]]
+ const {path,unreachable}=preview(neck)
+ assert.ok(path.every(([x])=>x<2200)||path.every(([x])=>x>1500))
+ assert.ok(unreachable>2)
+})

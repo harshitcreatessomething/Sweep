@@ -47,7 +47,7 @@ Under **Clean**, choose **Set up first run** and review the preparation steps. *
 
 Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.
 
-**Route** compares round trips using room connections. Choose the start room and up to 12 targets. A shorter route means fewer doorway crossings. The robot receives no route. **Checks** requests 23 reports in pairs. Missing data is inconclusive. The maintenance warning uses a Sweep threshold of 5% remaining. There are no resets.
+**Route** compares round trips using room connections. Choose the start room and up to 12 targets. A shorter route means fewer doorway crossings. Comparing routes sends no command. An optional, separately confirmed room run can request only the numbered stops. **Checks** requests 23 reports in pairs. Missing data is inconclusive. The maintenance warning uses a Sweep threshold of 5% remaining. There are no resets.
 
 The receiver checks for positions every three seconds during observed cleaning and rechecks job state every fifth sample. It drops mismatched floors. Position history shares the encrypted temporary storage used for room edits. Sign out on all devices to stop collection. Each browser stores the most recently synced floor, track and edits per robot as encrypted site data. A saved view stays locked until the active floor ID is confirmed. The copy survives sign-out so the same verified account can reopen it. Clearing site data, using private browsing, storage eviction or changing the server key can lose that copy. Without cloud map storage there is no automatic cross-device restore after server sleep. The server can decrypt the backup. Logout clears the cookie and ends the current session. With cloud map storage each sign-out is also recorded there, so a restarted server refuses copied cookies from that sign-in. Without it there is no persistent revocation list. Rotate the server key to invalidate all tickets and backups if compromised.
 
@@ -96,7 +96,7 @@ Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-f
 
 ### Repeat the touch and route checks
 
-With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot.
+With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot. With the Playwright WebKit runtime installed, run `python tests/browser_checks.py --webkit` for the controls, routing, calendar and path preview subset. The full Chromium run also tests drag and held presses through CDP. Neither engine replaces testing on an iPhone.
 
 ### Control and diagnostic checks
 
@@ -105,3 +105,25 @@ With Node 24 dependencies, Python Playwright and Chromium available, run `python
 - **Checks** groups the same 23 read operations into reported values, warnings and missing readings. Missing data is inconclusive. The snapshot can contain settings and estimated part life. It cannot establish that a physical sensor works.
 - **Checks → Map backups → Offline floor plan** saves a PNG. It has no credentials, position trail or live controls. The room-name option starts off. Keep the image private because the layout is visible. Use the separate encrypted backup for restoring edits.
 - The browser regression script now also checks mock command timeouts, interruption availability, dock status, alert filters and PNG export. Its control requests are intercepted in the browser and answered by a synthetic fixture.
+
+### Optional pilot features
+
+Guest invitations and room runs default to off. The existing owner, encryption key, cookie scope and archive settings stay unchanged.
+
+- Set `SWEEP_GUEST_EMAILS` on the server to a comma-separated list of up to ten additional Yeedi sign-in addresses. Each guest uses their own Yeedi account and can view its robots, edit their Sweep maps and compare routes. Guests cannot send robot commands. A restart with an address removed blocks its remembered login. Avoid reusing a revoked address while a previously issued ticket is valid. Keep addresses in private server settings. This is an invitation pilot. It has no public signup.
+- `SWEEP_ROOM_RUNS=1` requires existing owner controls. Leave it unset until supervised testing. Compare a route with no avoided rooms, review the numbered cleaning stops, confirm supervision and start within one minute. A split in Sweep still addresses one full original robot room. The robot determines transit and cleaning order. Never depend on a preview as a virtual boundary.
+- A room request uses one server-selected list. An out-of-date map revision can still produce a comparison, but it cannot arm room cleaning. After a failed check, refresh the map and compare again. The server checks the account session, device, current graph, freshly reported room data, idle state, dock, battery and recent controls. The 20% threshold is a Sweep pilot precaution. A map change or interrupted preflight cancels the request. If the robot reports a different order or no room IDs, inspect the job before doing anything else. No automatic retry.
+- A weekly reminder downloads a calendar file with room numbers, the Sweep origin and a local time. The calendar may sync these details. The file includes no sign-in token or robot commands. It opens Sweep for review and never schedules physical movement.
+- Each map read can wait up to 450 ms for a shared location update. Server sleep still interrupts recording. Do not infer cleaned areas from missing samples.
+
+Before testing movement in person, confirm the physical stop button works, the route is clear and the Cube is visible. On a separate supervised run, check a single original room against the reported job and actual room visited. Test two rooms only after the single-room check. Test rectangular zones separately in the desktop controller. Log only outcomes, never real room names or geometry.
+
+### Preview a room without starting the Cube
+
+1. In **Route**, select your starting room and the rooms you want to compare. Choose **Compare routes**.
+2. Open **Preview cleaning lanes**. Choose an original room with a complete outline. Toggle **Add an edge pass** to compare simulated distance, turns and swept area.
+3. Blue lines are a proposed path. Dark segments come from the reported walls. The Cube navigates independently. No preview path, coordinates or simulation settings are sent to it.
+
+The browser works on a 5 cm grid, with a modelled 34 cm body and 20 cm brush. It starts in the largest connected area that fits that body. Unknown spaces, narrow gaps, unobserved obstacles and inaccessible sections can affect the result. Only the original room shape is used, even after a split in Sweep. The preview has a six-second limit and clears on remapping, a changed selection or sign-out.
+
+A room preview uses an isolated browser worker bundled in the page. The service allows blob workers while retaining the same script and connection restrictions. If the browser blocks the worker, the rest of Route stays available. The preview never represents a finished cleaning.

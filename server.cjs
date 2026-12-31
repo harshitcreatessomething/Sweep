@@ -182,10 +182,13 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
-  lastState=job(c.value).state;lastDock=charging(d.value);lastBattery=Number(battery)
+  const currentJob=job(c.value)
+  lastState=currentJob.state;lastDock=charging(d.value);lastBattery=Number(battery)
   book?.state(lastState);coverage?.state(lastState)
   if(driving(lastState))follow()
-  return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(job(c.value).ids.length?{jobIds:job(c.value).ids}:{}),dock:charging(d.value),monitor:lastCheck}
+  return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(currentJob.ids.length?{jobIds:currentJob.ids}:{}),
+   ...(['spotArea','customArea'].includes(c.value?.cleanState?.content?.type)&&!currentJob.ids.length?{pendingArea:true}:{}),
+   dock:lastDock,monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()
@@ -527,14 +530,34 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const floor=await planner.activeMap((name,data)=>request(bot,name,data,limit))
   setFloor(String(floor.mid))
  }
- async function remote(action){
+ async function checkRooms(plan){
+  if(!bot||!verified||!hosted?.remote||!coverage)fail('Select the Cube again.')
+  const selected=bot,signal=AbortSignal.timeout(5500)
+  const map=await planner.rooms((n,d)=>request(selected,n,d,signal))
+  if(signal.aborted||bot!==selected||!coverage?.matches(map,plan.graph)||
+    !plan.ids.every(id=>map.rooms.some(room=>room.id===id)))fail('Map changed. Compare rooms again.')
+  return map.mid
+ }
+ // A cached catalog can outlive a floor switch. Once room and status reads
+ // finish, require a direct reply for the active floor before dispatch.
+ async function checkActiveFloor(mid){
+  const selected=bot,signal=AbortSignal.timeout(3000)
+  const active=await request(selected,'getMapInfo_V2',{type:'0'},signal).catch(()=>null)
+  if(signal.aborted||bot!==selected||!['string','number'].includes(typeof active?.mid)||
+    String(active.mid)!==mid||(active.using!=null&&Number(active.using)!==1))fail('Active floor unconfirmed. Compare rooms again.')
+ }
+ async function remote(action,plan){
   const {wire,interrupt}=require('./remote.cjs')
   // One missed battery reading must never hold back Stop, Pause or a brake.
   if(!hosted?.remote||!bot||!verified&&!interrupt(action))fail('Select your Cube first.')
+  if(action==='RoomRun'){
+   if(!plan||!coverage||coverage.snapshot().graph!==plan.graph)fail('Map changed.')
+   return reply(await transport(bot,'clean_V2',{act:'start',content:{type:'spotArea',value:plan.ids.join(',')}},AbortSignal.timeout(6500)))
+  }
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){
