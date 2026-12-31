@@ -20,7 +20,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  // Older releases recognize only the owner scope. A rollback must never turn
  // a guest's remembered login into a session with physical controls.
  const guestScope='guest-v1/'+(testEmail||'')
- const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
+ const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map(),starts=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
  const pages=documents({supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')})
@@ -312,7 +312,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    const r=s.robot
    r.users.delete(s)
    if(!r.users.size)r.client.floor()?.finishHistory()
-   const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
+   const end=()=>{
+    if(r.users.size||active.get(r.id)!==r)return
+    // A start that may still arrive outlives the last session. See select.
+    if(r.startUntil>now())starts.set(r.id,r.startUntil)
+    active.delete(r.id);r.client.disconnect()
+   }
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
    if(!r.users.size&&archive&&!stopping&&!r.erasing)void syncCloud(r,true,true).catch(()=>{}).then(end).catch(()=>{})
@@ -331,6 +336,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  function tick(){
   for(const [k,v] of signedOut)if(v<=now())signedOut.delete(k)
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
+  for(const [k,v] of starts)if(v<=now())starts.delete(k)
   void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
@@ -555,7 +561,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
-     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
+     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since,startUntil:starts.get(id)}
+     starts.delete(id)
      active.set(id,robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
