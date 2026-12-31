@@ -386,10 +386,20 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(!spare||r.busy||r.gate.pending)return
   r.spare=null
   if(r.state&&!r.failed||spare.s.closed||r.erasing||!r.users.size)return spare.client.disconnect()
+  // Names, dividers and tracks saved while the new connection was waiting go with it.
+  let kept
+  try{
+   r.client.floor()?.finishHistory()
+   kept=boxes.unpack(hash('map',r.country,r.client.identity(),r.client.device()),r.archive()?.value)
+  }catch{}
   r.client.disconnect()
   Object.assign(r,{client:spare.client,archive:spare.archive,state:spare.state,at:spare.at,cloud:null,startWatch:null,failed:false})
   for(const peer of r.users){peer.client=r.client;peer.plan=peer.schedules=peer.cubePass=null;peer.tickets?.clear()}
   if(r.visit)r.client.note(r.visit.wire)
+  try{
+   const book=r.client.floor()
+   if(kept&&book?.active()===kept.mid&&book.reconcile(kept.floor))r.client.coverage()?.reconcile(kept.mid,kept.grid)
+  }catch{}
  }
  function forget(s){
   if(s.closed)return

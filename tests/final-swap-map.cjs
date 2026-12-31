@@ -82,3 +82,54 @@ test('after a failed command and receiver swap old room selections must not targ
  t.diagnostic(JSON.stringify({old:[old.floor.revision,old.coverage.revision,old.coverage.graph],fresh:[fresh.floor.revision,fresh.coverage.revision,fresh.coverage.graph],same:!!poll.same,offered:!!route.plan,sent:w.sent.map(q=>q.content)}))
  assert.deepEqual([!!poll.same,!!route.plan,w.sent.length],[false,false,0])
 })
+
+test('a name saved while the renewed connection waits survives the swap',async t=>{
+ const w=await rig(t),a=await w.phone()
+ cloud.silent.add('clean_V2')
+ assert.equal((await a({op:'control',action:'Stop'})).status,400)
+ cloud.silent.clear()
+ const {floor}=await a(read)
+ // A second phone signs in while a command is still open on the old connection.
+ const fake=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{global.fetch=fake;release.resolve()})
+ global.fetch=async(url,opts)=>{
+  if(JSON.parse(opts.body).cmdName==='clean_V2'){global.fetch=fake;entered.resolve();await release.promise;cloud.silent.add('clean_V2')}
+  return fake(url,opts)
+ }
+ const held=a({op:'control',action:'Stop'})
+ await entered.promise
+ const b=await w.phone()
+ assert.deepEqual(w.closed,[])
+ assert.equal((await a({op:'edit',room:'1',revision:floor.revision,names:['Reading Nook']})).status,200)
+ release.resolve();await held;cloud.silent.clear()
+ for(const phone of [a,b]){
+  const r=await phone(read)
+  assert.equal(r.receiver,'feed-2')
+  assert.deepEqual(r.floor.edits['1'].names,['Reading Nook'])
+ }
+ assert.deepEqual(w.closed,[1])
+})
+
+test('a waiting connection closes when its phone or everybody signs out',async t=>{
+ const w=await rig(t),a=await w.phone()
+ cloud.silent.add('clean_V2')
+ await a({op:'control',action:'Stop'})
+ cloud.silent.clear()
+ const fake=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{global.fetch=fake;release.resolve()})
+ global.fetch=async(url,opts)=>{
+  if(JSON.parse(opts.body).cmdName==='clean_V2'){global.fetch=fake;entered.resolve();await release.promise}
+  return fake(url,opts)
+ }
+ const held=a({op:'control',action:'Stop'})
+ await entered.promise
+ const b=await w.phone(),c=await w.phone()
+ // The third sign-in takes the place of the second one that was still waiting.
+ assert.deepEqual(w.closed,[2])
+ assert.equal((await c({op:'logout'})).status,200)
+ release.resolve();await held
+ assert.equal((await b(read)).receiver,'feed-1')
+ assert.deepEqual(w.closed,[2,3])
+ for(const phone of [a,b])await phone({op:'logout'})
+ assert.deepEqual(w.closed,[2,3,1])
+})
