@@ -50,6 +50,8 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --quiet playwright
           .venv/bin/playwright install webkit
-      - run: .venv/bin/python tests/browser_checks.py --webkit
-      - if: ${{ !contains(github.event.head_commit.message, 'webkit only') }}
+      - run: .venv/bin/python tests/webkit_lane.py
+      - if: always()
+        run: .venv/bin/python tests/browser_checks.py --webkit
+      - if: always()
         run: .venv/bin/python tests/webkit_press.py
