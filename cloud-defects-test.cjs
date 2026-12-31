@@ -215,3 +215,12 @@ test('an outline and walls stamped in the future cannot replace the live ones af
  }
  assert.deepEqual(c.names(),{1:'Den',2:'L/R'})
 })
+
+test('shutdown retries at once after a brief archive failure',async t=>{
+ const {net,proc,b}=await home(t)
+ net.mode='down'
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'unavailable')
+ net.mode=null
+ await proc.server.sync()
+ assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+})

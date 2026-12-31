@@ -45,14 +45,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  }
  // Never read a cloud map until Yeedi has confirmed the active floor. One
  // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
- async function syncCloud(r,urgent=false){
+ async function syncCloud(r,urgent=false,last=false){
   if(!archive)return 'off'
   const client=r.client,mid=client.floor()?.active()
   if(!mid||mid==='0')return 'waiting'
   const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r
   if(r.syncing){
    if(!urgent)return 'pending'
-   await r.syncing
+   do await r.syncing
+   while(last&&r.syncing)
    if(!current()||r.syncing)return 'pending'
   }
   const task=async again=>{
@@ -60,7 +61,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    const id=hash('archive-v1',alias,mid)
    if(r.cloud?.id!==id)r.cloud={id,mid}
    const c=r.cloud
-   if(c.retry>now())return c.status
+   // The last chance before shutdown does not wait for the retry time.
+   if(!last&&c.retry>now())return c.status
    if(c.expected===undefined){
     const row=await archive.get(id)
     if(!current())return 'waiting'
@@ -371,7 +373,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true))])
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true,true))])
  server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
