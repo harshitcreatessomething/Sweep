@@ -23,9 +23,11 @@ function wire(action,actions){
 }
 // All tabs share one status sample. A brief alert can clear between page
 // polls, so retain the evidence for this start only, separately from live codes.
+const wait=25000,prepare=300000
 async function sampleStatus(r,now,current){
+ const gate=r.gate||r,prep=gate.prep?.until>now()?gate.prep:null
  const watch=r.startWatch?.until>now()&&(!r.gate||r.startWatch.epoch===r.gate.epoch)?r.startWatch:null
- const state=await r.client.handle({op:'read',startCheck:!!watch}).catch(()=>null)
+ const state=await r.client.handle({op:'read',startCheck:!!(watch||prep)}).catch(()=>null)
  if(!current())return
  if(watch&&state&&watch.until>now()){
   if(state.clean==='error')watch.alert=true
@@ -33,6 +35,17 @@ async function sampleStatus(r,now,current){
   if(watch.codes.size)state.startFaults=[...watch.codes]
   if(watch.alert)state.startAlert=true
  }
+ // Seen on a real Cube: it accepts a start, prepares at the station for over a minute and
+ // reports idle until it leaves. That is neither a failed start nor, after a Stop, an end.
+ if(prep&&state&&gate.prep===prep){
+  if(state.station==='busy'&&state.clean==='idle'&&state.dock==='charging'){
+   state.preparing=true;prep.busy=now()
+   const until=Math.min(now()+wait,prep.until)
+   if(gate.startUntil)gate.startUntil=Math.max(gate.startUntil,until)
+   if(r.startWatch?.epoch===gate.epoch)r.startWatch.until=Math.max(r.startWatch.until,until)
+  }else if(state.dock==='not charging'||!['idle','unknown',undefined].includes(state.clean)||state.station==='free'&&now()-(prep.busy||prep.at)>wait)gate.prep=null
+ }
+ if(state)delete state.station
  r.state=state;r.at=now()
  r.observed?.(state)
 }
@@ -116,7 +129,7 @@ async function control(r,q,current,now,plan,authorize){
   const began=now()
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
-  if(starting)gate.startUntil=began+25000
+  if(starting){gate.startUntil=began+wait;gate.prep={at:began,until:began+prepare}}
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
@@ -128,7 +141,7 @@ async function control(r,q,current,now,plan,authorize){
   // Only a confirmed newer stop, pause or start settles that question.
   if(!late&&(starting||['Pause','Stop','StopAll'].includes(a))&&gate.late?.at<began)gate.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
-  if(starting)r.startWatch={epoch:id,until:now()+25000,codes:new Set()}
+  if(starting)r.startWatch={epoch:id,until:now()+wait,codes:new Set()}
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
  }finally{
@@ -146,6 +159,11 @@ async function control(r,q,current,now,plan,authorize){
      if(!current())return
      const request=peer.sample=(peer.sample||0)+1
      await sampleStatus(peer,now,()=>request===peer.sample&&current())
+     // Look again soon until it has left or the station has been free for a while.
+     if(!peer.follow&&current()&&(peer.gate||peer).prep?.busy){
+      peer.follow=true
+      setTimeout(()=>{peer.follow=false;void refresh()},5000).unref()
+     }
     }
     const watching=peer.startWatch?.epoch===epoch
     // After a stop, a reading later than eight seconds tells whether it had an effect.

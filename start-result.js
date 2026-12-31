@@ -44,10 +44,12 @@ function startResult(watch,state,deadline=false){
   const confirmed=zone?confirmedBox||ids.length:!room||ids.length
   return {text:'Cleaning started.'+status+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||confirmed)}
  }
+ if(last.preparing&&!deadline)return {text:'The Cube is getting ready at its station. It can leave the dock at any moment.'+warning+' Do not press again.',alert:!!fault,done:false}
  if(!deadline)return {text:'Checking for cleaning…'+warning,alert:!!fault,done:false}
  // A Cube that washes its mop first may still leave the dock. One with a fault off the dock has.
- const known=paused||last.clean==='idle'||last.clean==='error'&&last.dock!=='not charging'
+ const known=paused||last.clean==='idle'&&!last.preparing||last.clean==='error'&&last.dock!=='not charging'
  const detail=paused?(docked?' An earlier job is still paused on the dock.':' The job is still paused.'):
+  last.preparing?' It is still getting ready at its station.':
   last.clean==='idle'?(docked?' It stayed idle on the dock.':' It stayed idle.'):
   last.clean==='washing'?' It is washing the mop.':''
  const step=active.some(n=>n===101||n===1024)?'Let the Cube charge.':

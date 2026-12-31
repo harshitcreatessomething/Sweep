@@ -1282,7 +1282,7 @@ function statusLine(state,compact=false){
  if(!state)return 'Cube unavailable'
  const label=({clean:'Cleaning',cleaning:'Cleaning',working:'Cleaning',idle:'Idle',error:'Robot reported a fault',washing:'Washing mop',goCharge:'Returning to dock',goCharging:'Returning to dock',paused:'Paused'})[state.clean]||'Status unknown'
  const rooms=state.jobIds?.length?' · '+state.jobIds.map(names).join(', '):''
- const activity=state.dock==='charging'?(state.clean==='paused'?'Paused job on dock':state.clean==='idle'?'Charging':'Charging · '+label):label
+ const activity=state.preparing?'Getting ready':state.dock==='charging'?(state.clean==='paused'?'Paused job on dock':state.clean==='idle'?'Charging':'Charging · '+label):label
  return activity+(compact?'':' · '+state.battery+'% battery')+rooms
 }
 
@@ -1873,18 +1873,18 @@ function buttons(){
  if(!canSteer||Date.now()>=armedUntil)arm.checked=false
  arm.disabled=!canSteer||busy
  const remaining=Math.ceil((armedUntil-Date.now())/1000)
- const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
+ const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':remoteState.preparing?'The Cube is getting ready at its station.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
  const reviewing=activeView===1||!!selected||$('zoneEdit')?.hidden===false
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
+ go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||remoteState.preparing||!idle&&!paused)
  // The page may show this label in another language, so never compare with its text.
  const stopLabel=activeView===4?'Stop all':'Stop'
  if(stopShown!==stopLabel)panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=stopShown=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=go.hidden||reviewing||locked||!offDock||!idle&&!paused&&!running
- for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
+ for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||remoteState?.preparing||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
  placeStop()
 }
@@ -1984,6 +1984,8 @@ function updateRemote(result,sent){
   if(expect.start){
    if(result.at>(expect.sampleAt??expect.at)){
     expect.sampleAt=result.at;expect.received=Date.now()
+    // The 25 seconds count from the end of the preparation.
+    if(result.state?.preparing&&Date.now()-expect.sent<300000)expect.time=Date.now()
     const outcome=startResult(expect,result.state||{clean:'unknown'})
     feedback(outcome.text,outcome.alert)
     if(outcome.done)expect=null
@@ -1991,6 +1993,11 @@ function updateRemote(result,sent){
    expireControls()
   }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
+  }else if(result.at>expect.at&&result.state?.preparing&&expect.states.includes('idle')){
+   // It calls itself idle, but nobody knows yet whether the Stop ended the preparation.
+   if(Date.now()-expect.sent<300000)expect.time=Date.now()
+   feedback(expect.still='The Cube accepted Stop but is still busy at its station. It can still leave the dock. Stay beside it.',true)
+   expireControls()
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
    feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null;settled=job()
   }else{
@@ -2059,7 +2066,7 @@ async function operate(e){
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
   const start=['Start','Resume','RoomRun','ZoneRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(start||states)expect={action,start,states,roomIds,box,at:response.at,time:Date.now()}
+  if(start||states)expect={action,start,states,roomIds,box,at:response.at,time:Date.now(),sent:Date.now()}
   if(setting){
    feedback('')
    if(epoch===settingsEpoch)void readSettings(setting,action)

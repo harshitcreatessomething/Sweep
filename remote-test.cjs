@@ -1506,3 +1506,59 @@ test('a family member’s Pause just after a start does not tell the owner that 
  assert.deepEqual(net.titles(),[])
  assert.deepEqual(cloud.writes(),['clean_V2','clean_V2'])
 })
+
+// Seen on the owner's Cube on 31 December 2026: it accepted a start, called itself idle for
+// 105 seconds while its station was busy, and only then left the dock.
+test('a Cube that prepares at its station is neither started again nor called stopped',async t=>{
+ const {control,sampleStatus}=require('./remote.cjs')
+ let time=1700000000000,station='free',clean='idle',dock='charging'
+ const sent=[],asked=[],gate={peers:new Set()}
+ const r={gate,users:new Set([1]),client:{
+  handle:async q=>{asked.push(q.startCheck===true);return {clean,dock,battery:90,...(q.startCheck&&{station})}},
+  remote:async a=>{sent.push(a)},coverage:()=>null}}
+ gate.peers.add(r)
+ const press=a=>control(r,{action:a},()=>true,()=>time)
+ const look=async(ms=5000)=>{time+=ms;await sampleStatus(r,()=>time,()=>true);return r.state}
+ t.mock.timers.enable({apis:['setTimeout']})
+ await press('Start')
+ station='busy'
+ for(let i=0;i<18;i++){
+  const state=await look()
+  assert.equal(state.preparing,true);assert.equal(state.station,undefined)
+  assert.ok(r.startWatch.until>time)
+ }
+ // Ninety seconds later a second start is still refused.
+ await assert.rejects(press('Start'),e=>/already sent/.test(e.userMessage))
+ assert.deepEqual(sent,['Start'])
+ // Stop goes out at once. The idle that follows proves nothing while the station is busy.
+ time+=1000;await press('Stop');assert.deepEqual(sent,['Start','Stop'])
+ assert.equal((await look()).preparing,true);assert.equal(gate.startUntil,0)
+ station='free'
+ assert.equal((await look()).preparing,undefined);assert.ok(gate.prep)
+ await look(26000);assert.equal(gate.prep,null)
+ asked.length=0;await look();assert.deepEqual(asked,[false],'no extra reading in daily use')
+ // The next start leaves the dock. Nothing holds it back.
+ time+=1000;await press('Start');station='busy';await look();assert.equal(r.state.preparing,true)
+ clean='clean';dock='not charging';await look()
+ assert.equal(r.state.preparing,undefined);assert.equal(gate.prep,null)
+ // A station that stays busy for another reason does not block Start for more than five minutes.
+ clean='idle';dock='charging';time+=60000;await press('Stop');time+=1000;await press('Start')
+ for(let i=0;i<64;i++)await look()
+ assert.equal(r.state.preparing,undefined)
+ time+=30000;await press('Start');assert.equal(sent.at(-1),'Start')
+})
+
+test('the station is read with the status only while a start is checked',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ const {a,read,login}=await remotePair(t,()=>Date.now())
+ await login(a)
+ cloud.data.clean_V2={};cloud.data.getStationState={state:1,content:{type:3,motionState:1}}
+ cloud.sent.length=0
+ await a({op:'control',action:'Start',ticket:(await a(read)).ticket})
+ await new Promise(resolve=>setTimeout(resolve,1200))
+ const {state}=await a(read)
+ assert.equal(state.preparing,true);assert.equal(state.clean,'idle');assert.equal(state.station,undefined)
+ assert.ok(cloud.sent.includes('getStationState'))
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+

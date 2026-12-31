@@ -207,9 +207,10 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const accept=book?.captureJob?.()
   let installed
   const reads=['getBattery','getCleanInfo_V2','getChargeState']
-  if(startCheck)reads.push('getError')
-  const [b,c,d,f]=await Promise.allSettled(reads.map(async n=>{
-   const msg=await exchange(bot,n,{},n==='getError'?AbortSignal.timeout(1200):undefined)
+  // Before it leaves, the Cube can prepare at its station for minutes and still call itself idle.
+  if(startCheck)reads.push('getError','getStationState')
+  const [b,c,d,f,w]=await Promise.allSettled(reads.map(async n=>{
+   const msg=await exchange(bot,n,{},['getError','getStationState'].includes(n)?AbortSignal.timeout(1200):undefined)
    const data=reply(msg)
    if(n==='getBattery')installed=versionLabel(msg.resp?.header?.fwVer)
    return data
@@ -226,7 +227,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(currentJob.ids.length?{jobIds:currentJob.ids}:{}),
    ...(hosted?.zones&&currentJob.zone?{zone:currentJob.zone}:{}),
    ...(['spotArea','customArea'].includes(c.value?.cleanState?.content?.type)&&!currentJob.ids.length?{pendingArea:true}:{}),
-   ...(faults&&{faults}),dock:lastDock,monitor:lastCheck}
+   ...(faults&&{faults}),...(w?.value&&{station:[w.value.state,w.value.content?.motionState].some(v=>Number(v)===1)?'busy':'free'}),dock:lastDock,monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()

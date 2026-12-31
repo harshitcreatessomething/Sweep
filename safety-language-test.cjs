@@ -50,6 +50,12 @@ for(const [index,language] of codes.entries()){
   }
   check({},{clean:'unknown'},'Start unconfirmed after 25 seconds.','Check the Cube in person.')
   check({},{clean:'idle',dock:'charging'},'The Cube did not start.','It stayed idle on the dock.','Check that the path off the dock is clear.')
+  check({},{clean:'idle',dock:'charging',preparing:true},'Start unconfirmed after 25 seconds.','It is still getting ready at its station.','Check the Cube in person.')
+  assert.equal(tr(startResult({},{clean:'idle',dock:'charging',preparing:true}).text),t('The Cube is getting ready at its station. It can leave the dock at any moment.')+' '+t('Do not press again.'))
+  for(const key of ['Getting ready','The Cube is getting ready at its station.','The Cube accepted Stop but is still busy at its station. It can still leave the dock. Stay beside it.']){
+   if(index)assert.notEqual(t(key),key)
+   assert.equal(tr(key),t(key))
+  }
   check({},{clean:'cleaning',dock:'charging'},'Start unconfirmed after 25 seconds.','The Cube reports cleaning but is still on the dock.','Check the Cube in person.')
   check({roomIds:['1']},{clean:'cleaning',jobIds:['2']},'Cleaning started.','Different room order reported (room mismatch).','Check the Cube now.')
   check({box:[0,0,2,2]},{clean:'cleaning',zone:[1,1,2,2]},'Cleaning started.','Different area reported.','Check the Cube now.')
