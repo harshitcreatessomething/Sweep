@@ -22,10 +22,12 @@ struct FloorFrame: Decodable {
     let location: Fix?
     let walls: [[[Double]]]
     let rooms: [Room]
+    let statusAgeMs: Double?
+    private var disconnected = false
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, battery, location, walls, rooms }
+    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, battery, location, walls, rooms, statusAgeMs }
     func age(_ now: Date) -> Int {
-        guard let location else { return 120 }
+        guard !disconnected, let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
     }
 
@@ -253,5 +255,34 @@ extension FloorFrame {
         let vertical = (size.height - 152) / bounds.height
         let zoom = min(5, max(1, min(horizontal, vertical) / floor.unit))
         return (CGPoint(x: bounds.midX, y: bounds.midY), zoom)
+    }
+}
+
+enum PortalState {
+    case loading, ready, interrupted, retrying, failed
+
+    func notice(offline: Bool, heartbeatLost: Bool) -> String? {
+        if offline { return "Offline" }
+        switch self {
+        case .loading: return "Connecting to Sweep…"
+        case .failed: return "Can’t reach Sweep"
+        case .interrupted, .retrying: return "Reconnecting…"
+        case .ready: return heartbeatLost ? "Reconnecting…" : nil
+        }
+    }
+}
+
+extension FloorFrame {
+    func displayed(disconnected: Bool) -> Self {
+        var copy = self
+        copy.disconnected = disconnected
+        return copy
+    }
+
+    func statusIsStale(at date: Date) -> Bool {
+        let elapsed = date.timeIntervalSince(received)
+        // The page refreshes every five seconds. The shared robot check may take a minute.
+        return disconnected || elapsed < 0 || elapsed >= 15 ||
+            (statusAgeMs ?? 0) + elapsed * 1000 >= 75_000
     }
 }

@@ -1366,6 +1366,7 @@ function publishFrame(result,sent=Date.now()){
    (cover.survey||cover.learning)?'coverage':'waiting',
   floorVersion,trail:floorVersion?trail:[],history,
   state:result.state?statusLine(result.state,true):'Status unavailable',
+  statusAgeMs:Number.isFinite(result.statusAgeMs)&&result.statusAgeMs>=0?result.statusAgeMs+Math.max(0,Date.now()-sent):null,
   battery:result.state?.battery??null,
   location:valid&&fix?{x:fix.x,y:fix.y,age:Math.max(0,Date.now()-fix.time)}:null,
   walls:valid?floor.walls.map(w=>w.points):[],
@@ -1490,7 +1491,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){

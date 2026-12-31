@@ -5,6 +5,49 @@ import UIKit
 @main
 final class LayoutChecks: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
+
+    // The large-text layout may put the controls below the fold. Exercise the
+    // scrollable content rather than reducing the button's visibility threshold.
+    private func revealControls(in view: UIView) {
+        if let scroll = view as? UIScrollView {
+            let end = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            if end > scroll.contentOffset.y {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false)
+                scroll.layoutIfNeeded()
+            }
+        }
+        for child in view.subviews { revealControls(in: child) }
+    }
+
+    private func paint(in view: UIView, dark: Bool) -> (room: Int, action: Int, canvas: Int) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let w = Int(view.bounds.width), h = Int(view.bounds.height)
+        var bytes = [UInt8](repeating: 0, count: w*h*4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                bytesPerRow: w*4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        // Pixel references stay independent of the app's colour definitions.
+        let fill = dark ? (36,87,149) : (151,191,255)
+        let button = dark ? (156,189,255) : (36,85,219)
+        let background = dark ? (16,25,41) : (240,244,251)
+        var room = 0, action = 0, canvas = 0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
+            if abs(r-fill.0)<6 && abs(g-fill.1)<6 && abs(b-fill.2)<6 { room += 1 }
+            if abs(r-button.0)<6 && abs(g-button.1)<6 && abs(b-button.2)<6 { action += 1 }
+            if abs(r-background.0)<6 && abs(g-background.1)<6 && abs(b-background.2)<6 { canvas += 1 }
+        }
+        return (room, action, canvas)
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let host = UIViewController()
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -18,42 +61,42 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
              {"name":"Reading room","area":4,"anchor":{"x":1000,"y":1000,"width":2000},
               "points":[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]}
             """
-            let frame = try! JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
             let sizes = [(320,568),(390,844),(844,390),(820,1180)]
+            var results = ""
             for (w,h) in sizes {
-                let screen = UIHostingController(rootView: Dashboard(frame:frame, showing:.constant(false)))
-                host.addChild(screen)
-                host.view.addSubview(screen.view)
-                screen.view.frame = CGRect(x:0,y:0,width:w,height:h)
-                screen.didMove(toParent:host)
-                screen.view.layoutIfNeeded()
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                format.opaque = true
-                let image = UIGraphicsImageRenderer(size:screen.view.bounds.size,format:format).image { _ in
-                    screen.view.drawHierarchy(in:screen.view.bounds,afterScreenUpdates:true)
+                let textSizes: [DynamicTypeSize] = (w == 320 || w == 844) ? [.large, .accessibility1] : [.large]
+                for size in textSizes {
+                    for dark in [false, true] {
+                        // Start a fresh clock per case so the synthetic fix never ages out.
+                        let frame = try! JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
+                        let dashboard = Dashboard(frame: frame, showing: .constant(false))
+                            .environment(\.colorScheme, dark ? .dark : .light)
+                            .environment(\.dynamicTypeSize, size)
+                        let screen = UIHostingController(rootView: dashboard)
+                        screen.overrideUserInterfaceStyle = dark ? .dark : .light
+                        host.addChild(screen)
+                        host.view.addSubview(screen.view)
+                        screen.view.frame = CGRect(x: 0, y: 0, width: w, height: h)
+                        screen.didMove(toParent: host)
+                        screen.view.layoutIfNeeded()
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        let top = paint(in: screen.view, dark: dark)
+                        var action = top.action
+                        if size.isAccessibilitySize && action < 1800 {
+                            revealControls(in: screen.view)
+                            try? await Task.sleep(nanoseconds: 250_000_000)
+                            action = paint(in: screen.view, dark: dark).action
+                        }
+                        let style = dark ? "dark" : "light"
+                        let text = size.isAccessibilitySize ? "accessibility1" : "large"
+                        results += "\(w)x\(h) room pixels \(top.room) action pixels \(action) canvas pixels \(top.canvas) \(style) \(text)\n"
+                        screen.willMove(toParent: nil)
+                        screen.view.removeFromSuperview()
+                        screen.removeFromParent()
+                    }
                 }
-                var bytes = [UInt8](repeating:0,count:w*h*4)
-                bytes.withUnsafeMutableBytes { buffer in
-                    let ctx = CGContext(data:buffer.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
-                                        space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-                    ctx.draw(image.cgImage!,in: CGRect(x:0,y:0,width:w,height:h))
-                }
-                // Require visible room paint and action blue, allowing for colour rounding.
-                var room = 0, action = 0
-                for i in stride(from:0,to:bytes.count,by:4) {
-                    let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
-                    if abs(r-151)<6 && abs(g-191)<6 && abs(b-255)<6 { room += 1 }
-                    if abs(r-36)<6 && abs(g-85)<6 && abs(b-219)<6 { action += 1 }
-                }
-                let result = "\(w)x\(h) room pixels \(room) action pixels \(action)\n"
-                let path = NSHomeDirectory()+"/Documents/\(w).txt"
-                try! result.write(toFile:path,atomically:true,encoding:.utf8)
-                screen.willMove(toParent:nil)
-                screen.view.removeFromSuperview()
-                screen.removeFromParent()
             }
+            try! results.write(toFile: NSHomeDirectory()+"/Documents/layout.txt", atomically: true, encoding: .utf8)
         }
         return true
     }

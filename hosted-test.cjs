@@ -79,6 +79,7 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  await A({op:'act',action:'Start'},400)
  await A({op:'control',action:'Stop'},403)
  await A({op:'logout'});await A(read,401);await C(read)
+ time+=76000;assert.equal((await C(read)).statusAgeMs,76000)
  time+=604801000;await C(read,401)
  await login(A,'one@example.com')
  assert.equal((await A(read)).floor.edits['1'].names[0],'Dining')

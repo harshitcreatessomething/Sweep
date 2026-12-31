@@ -45,7 +45,7 @@ On a Mac with Xcode, run `bash ios/check.sh` from the repository root to run the
 
 ## Simulator layout check
 
-Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or newer simulator runtime. The script creates and removes a temporary simulator. It builds a separate test application from the map views and a synthetic room. The sign-in view, web bridge and network client are excluded. It checks for room and action colours at four viewport sizes, including landscape. This catches empty or severely collapsed maps. It cannot judge readability, VoiceOver output or physical device gestures.
+Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or newer simulator runtime. The script creates and removes a temporary simulator. It builds a separate test application from the map views and a synthetic room. The sign-in view, web bridge and network client are excluded. It checks room, background and action colours at four viewport sizes, including landscape. This catches empty or severely collapsed maps. It cannot judge readability, VoiceOver output or physical device gestures.
 
 ## Recent rooms
 
@@ -56,3 +56,11 @@ When the five-minute trail is visible, tap the blue history button beside **Room
 On **My home**, open the layers menu and choose **Cleaning history**. The list works without room outlines. It shows up to 30 runs for the current floor, newest first, with the local date and time Sweep first saw each run. Runs during server sleep are missing. **Partial record** means Sweep missed part of the run.
 
 Reported minutes and area come from the last available Cube readings. Observed minutes include only intervals when Sweep saw the Cube cleaning. The room numbers are the original IDs reported for the job. Unknown values stay unknown. Signing out clears the native display. History comes from the existing encrypted floor data, with no extra robot requests or native file storage.
+
+## First launch and connection changes
+
+On first launch, Sweep explains sign-in, the map and supervision before loading the hosted page. Continue opens the page once. Only the onboarding preference is stored by this step.
+
+**Offline** means iOS has no available network path. **Reconnecting** means the page lost a status read, stopped supplying frames for 15 seconds, or is loading after a manual retry. The last map can remain visible. Battery and status also age out if a fresh page contains a Cube reading older than 75 seconds. A temporary failure leaves the current web view in place so a draft survives and the Stop control remains reachable. If navigation fails or WebKit exits, **Try again** opens a new session view. It never replays a command. Use the physical button if the app cannot reach the Cube.
+
+The native map, welcome screen and connection notices follow system appearance and text size. The embedded sign-in and controls use the hosted page’s own styling. In VoiceOver, use **Rooms** to find an outline and swipe up or down on the map to zoom. The offline layout fixture checks both appearances with normal and accessibility text sizes. VoiceOver speech, network transitions on a device and real gestures need separate verification.

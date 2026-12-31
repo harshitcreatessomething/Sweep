@@ -15,6 +15,16 @@ trap cleanup EXIT
 app="$work/LayoutChecks.app"
 mkdir "$app"
 { echo 'import SwiftUI'; sed -n '/^private extension Color/,/^struct Home: View/{ /^struct Home: View/!p; }' Sweep.swiftpm/Sweep.swift; } > "$work/Views.swift"
+grep -q '^struct Dashboard: View' "$work/Views.swift"
+grep -q '\.dynamicTypeSize' "$work/Views.swift"
+if grep -Eq 'WKWebView|URLRequest|URLSession|import WebKit|preferredColorScheme\(\.light\)' "$work/Views.swift" Sweep.swiftpm/RoomDirectory.swift Tests/LayoutChecks.swift; then
+  echo "Keep the fixture offline and let the dashboard follow the system appearance." >&2
+  exit 1
+fi
+if [[ "${1:-}" == --check-source ]]; then
+  echo "Verified the offline dashboard source. The simulator did not run."
+  exit 0
+fi
 xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 \
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios17.0-simulator" \
   Sweep.swiftpm/FloorFrame.swift Sweep.swiftpm/RoomDirectory.swift "$work/Views.swift" Tests/LayoutChecks.swift -o "$app/LayoutChecks"
@@ -30,7 +40,22 @@ device="$(xcrun simctl create SweepChecks com.apple.CoreSimulator.SimDeviceType.
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" "$id"
-results="$(xcrun simctl get_app_container "$device" "$id" data)/Documents"
-for attempt in {1..60}; do [[ -e "$results/820.txt" ]] && break; sleep 1; done
-for w in 320 390 844 820; do cat "$results/$w.txt"; done
-awk '$4 < 3600 || $7 < 1800 { exit 1 }' "$results"/*.txt
+results="$(xcrun simctl get_app_container "$device" "$id" data)/Documents/layout.txt"
+for attempt in {1..60}; do [[ -s "$results" ]] && break; sleep 1; done
+[[ -s "$results" ]] || { echo 'Timed out waiting for the dashboard renders.' >&2; exit 1; }
+cat "$results"
+# Four standard sizes and two accessibility sizes, each in light and dark.
+awk '
+  NF != 12 || $4 !~ /^[0-9]+$/ || $7 !~ /^[0-9]+$/ || $10 !~ /^[0-9]+$/ { bad=1 }
+  $4 < 3600 || $7 < 1800 || $10 < 1200 { bad=1 }
+  { seen[$1,$11,$12]++ }
+  END {
+    split("320x568 390x844 844x390 820x1180", sizes, " ")
+    split("light dark", modes, " ")
+    for (i in sizes) for (j in modes) {
+      if (seen[sizes[i],modes[j],"large"] != 1) bad=1
+      if ((i==1 || i==3) && seen[sizes[i],modes[j],"accessibility1"] != 1) bad=1
+    }
+    if (bad || NR != 12) exit 1
+  }
+' "$results"
