@@ -9,9 +9,28 @@ function coverage(read,store,clock={}){
  // Ephemeral, one reader per robot. Never add idle positions to the cleaning record.
  const now=clock.now||Date.now
  let latest=null,positionRead=null,requestedAt=-Infinity
+ // In-memory only. Sample the existing shared position reader; never
+ // persist a sequence of exact coordinates in map backups or request extras.
+ let track=[],generation=0
+ function clearTrack(){track=[];generation++}
+ function observe(p){
+  const age=now()-p.at
+  if(age<0||age>=15000)return
+  const last=track.at(-1)
+  if(last&&p.at<=last.at)return
+  if(last&&p.x===last.x&&p.y===last.y)track.pop()
+  track.push(p)
+  track=track.filter(q=>p.at-q.at<300000).slice(-100)
+ }
+ function trail(active){
+  if(closed||!selected||!tracker.active||!mid||mid!==active||requested)return []
+  const at=now()
+  track=track.filter(p=>p.at<=at&&at-p.at<300000)
+  return track.map(({x,y,at:start})=>({x,y,age:at-start}))
+ }
  function locationRead(){
   if(positionRead)return positionRead
-  const version=floorVersion,started=now()
+  const version=floorVersion,run=generation,started=now()
   requestedAt=started
   const task=Promise.resolve().then(()=>{
    if(closed||version!==floorVersion)throw Error()
@@ -21,6 +40,7 @@ function coverage(read,store,clock={}){
    const raw=data.deebotPos,point=Array.isArray(raw)&&raw.length===1?raw[0]:raw
    if([undefined,0,'0',false].includes(point?.invalid)&&[point?.x,point?.y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000)){
     latest={x:point.x,y:point.y,at:started}
+    if(run===generation&&selected&&tracker.active)observe(latest)
    }
    return {...data,deebotPos:point}
   }).finally(()=>{if(positionRead===task)positionRead=null})
@@ -87,14 +107,19 @@ function coverage(read,store,clock={}){
  },save:append,flushMs:12000})
  function state(s){
   selected=moving(s)
-  if(selected&&mid&&!closed){if(!tracker.active)void tracker.start().catch(()=>{})}
-  else tracker.stop()
+  if(selected&&mid&&!closed){
+   if(!tracker.active){
+    clearTrack()
+    const run=generation
+    void tracker.start().catch(()=>{}).finally(()=>{if(generation===run)clearTrack()})
+   }
+  }else{clearTrack();tracker.stop()}
  }
  return {
-  location,
+  location,trail,
   beginSurvey(at){
    if(closed)throw Error()
-   requested=at
+   clearTrack();requested=at
    revision++
   },
   activate(id,s){
@@ -129,7 +154,7 @@ function coverage(read,store,clock={}){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()
    return optimize(catalog,q.ids,q.base,q.focus)
   },
-  close(){closed=true;latest=null;tracker.stop(true);grid=projection=null;catalog=[]}
+  close(){closed=true;latest=null;clearTrack();tracker.stop(true);grid=projection=null;catalog=[]}
  }
 }
 module.exports={coverage}

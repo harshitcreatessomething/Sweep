@@ -95,11 +95,25 @@ async function rooms(read,preview=false){
 function optimize(rooms,ids,base,focus=[]){
  if(!Array.isArray(focus)||focus.length>12||focus.some(id=>!ids.includes(id)))reject('Choose priority rooms from this route.')
  const targets=new Set(focus)
- const dist=new Map(rooms.map(r=>[r.id,new Map([[r.id,0]])]))
- if(!dist.has(base)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(i=>!dist.has(i)))reject('Select a base and 1–12 rooms.')
- for(const r of rooms)for(const t of r.links)if(dist.has(t)&&t!==r.id){dist.get(r.id).set(t,1);dist.get(t).set(r.id,1)}
+ const near=new Map(rooms.map(r=>[r.id,new Set()]))
+ if(!near.has(base)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(i=>!near.has(i)))reject('Select a base and 1–12 rooms.')
+ for(const r of rooms)for(const t of r.links)if(near.has(t)&&t!==r.id){near.get(r.id).add(t);near.get(t).add(r.id)}
+ // Doorways have equal cost. Search only from possible stops, retaining the
+ // predecessor of each room so every leg can show the reported connections.
+ // Stable neighbor order keeps equal-length alternatives from flickering.
+ for(const [id,links] of near)near.set(id,[...links].sort())
+ const dist=new Map(),parents=new Map()
+ for(const start of new Set([base,...ids])){
+  const hops=new Map([[start,0]]),parent=new Map(),queue=[start]
+  for(const room of queue)for(const next of near.get(room)){
+   if(hops.has(next))continue
+   hops.set(next,hops.get(room)+1)
+   parent.set(next,room)
+   queue.push(next)
+  }
+  dist.set(start,hops);parents.set(start,parent)
+ }
  const d=(i,j)=>dist.get(i).get(j)??Infinity
- for(const k of dist.keys())for(const i of dist.keys())for(const j of dist.keys())if(d(i,j)>d(i,k)+d(k,j))dist.get(i).set(j,d(i,k)+d(k,j))
  if(ids.some(i=>!Number.isFinite(d(i,base))))reject('Incomplete doorway connections. Use your manual order instead.')
  const cache=new Map()
  function solve(at,mask){
@@ -123,7 +137,20 @@ function optimize(rooms,ids,base,focus=[]){
  let distance=0,priorityBefore=0
  ids.forEach((id,i)=>{distance+=d(i?ids[i-1]:base,id);if(targets.has(id))priorityBefore+=distance})
  const changed=best.cost<before||best.priority<priorityBefore||best.delay<delay
- return {before,after:best.cost,ids:changed?best.path:ids,arrivalBefore:delay,arrivalAfter:best.delay,...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
+ // A transit room is never added to the selected stop list. The final leg
+ // returns to the base, even if it was also selected as a cleaning stop.
+ const order=changed?best.path:ids
+ let arrival=0
+ const legs=order.concat(base).map((to,k)=>{
+  const from=k?order[k-1]:base,crossings=d(from,to),via=[]
+  for(let room=to;room!==from;){
+   room=parents.get(from).get(room)
+   if(room!==from)via.push(room)
+  }
+  arrival+=crossings
+  return {from,to,via:via.reverse(),crossings,arrival,kind:k===order.length?'return':'stop'}
+ })
+ return {before,after:best.cost,ids:order,legs,arrivalBefore:delay,arrivalAfter:best.delay,...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
 }
 const profiles={
  Thorough:[['WorkMode','mode',0],['WaterInfo','amount',2],['Speed','speed',1],['AdvancedMode','enable',1],['CleanCount','count',2]],

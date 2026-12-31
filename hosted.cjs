@@ -339,7 +339,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
     const location=r.client.coverage()?.location(r.client.floor()?.active())??null
-    const info={cloud,location,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
+    const info={cloud,location,trail,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
