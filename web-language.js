@@ -33,7 +33,8 @@
   })
  const templates=formats.map(f=>f.source.replaceAll('([0-9]', '(?:[0-9]')).join('|')
  const amounts='(\\d+) (cleaning run|room|doorway crossing|crossing|run|turn|second|minute|hour)s?'
- const pieces=new RegExp('(^|[^a-zA-Z])(?:('+templates+')|'+amounts+'|('+pattern+'))(?=$|[^a-zA-Z])','gi')
+ // A key such as “. Cube reports” starts with its own full stop, right after a word.
+ const pieces=new RegExp('(^|[^a-zA-Z]|(?=[.]))(?:('+templates+')|'+amounts+'|('+pattern+'))(?=$|[^a-zA-Z])','gi')
  function translate(text){
   if(column<0)return text
   const label=text.trim()

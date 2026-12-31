@@ -56,6 +56,25 @@ for(const [index,language] of codes.entries()){
    assert.equal(tr(result.text),t('The Cube did not start.')+' '+t('The Cube reported a fault')+' — '+t(name)+' ('+code+'). '+t(step))
   }
  })
+ test(language+' keeps a setting that the Cube did not take a full warning before a start',()=>{
+  page.window.sweepLanguage(language)
+  const tr=page.window.sweepText
+  assert.equal(tr('Asked for Quiet. Cube reports Max. Check before starting.'),
+   t('Asked for')+' '+t('Quiet')+t('. Cube reports')+' '+t('Max')+t('. Check before starting.'))
+  assert.equal(tr('Quiet unconfirmed. Check the Cube before starting.'),t('Quiet')+' '+t('unconfirmed. Check the Cube before starting.'))
+  for(const reason of ['Settings unavailable. Check your Cube.','Settings check interrupted.','No settings reported.'])
+   assert.equal(tr('Quiet unconfirmed. '+reason+' Check the Cube before starting.'),
+    [t('Quiet'),...['unconfirmed.',reason,'Check the Cube before starting.'].map(t)].join(' '))
+  if(index)assert.ok(tr('Cube reported Vacuum · suction normal · water mid · passes once. Room settings may differ.').endsWith(t('Once')+t('. Room settings may differ.')))
+ })
+ test(language+' has every answer of the hosted controls as a whole sentence',()=>{
+  const part=(file,from,to)=>read(file).slice(read(file).indexOf(from),to&&read(file).indexOf(to))
+  const checks=part('server.cjs',' async function checkRooms(',' async function remote(')
+  const answers=[...read('remote.cjs').matchAll(/reject\('([^']+)'\)/g),...read('hosted.cjs').matchAll(/error:'([^']+)'/g),
+   ...checks.matchAll(/fail\('([^']+)'\)/g),...part('zone.cjs','function hostedPlan(').matchAll(/fail\('([^']+)'\)/g)].map(m=>m[1])
+  assert.ok(answers.length>40,String(answers.length))
+  for(const answer of [...answers,'No battery reading. Refresh the robot first.'])t(answer)
+ })
  test(language+' keeps every reported fault code and matching action in start and fault notices',()=>{
   const start=(saw,codes=[])=>notice({kind:'start',saw,codes},false,language)
   assert.deepEqual(start('silent'),{title:t('Start not confirmed'),body:t('Sweep sent the start, but got no answer from the Cube. Look at the Cube before you start again.')})
