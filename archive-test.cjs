@@ -56,6 +56,10 @@ async function launch(t,archive,{mid='1',drawing=true,country='ca',now=Date.now}
  return call
 }
 const read={op:'read'}
+// One extra row per Cube names its saved floors, so that a deletion finds them all.
+const hash=(...f)=>require('node:crypto').createHmac('sha256',Buffer.alloc(32,15)).update(JSON.stringify(f)).digest('hex')
+const index=(country='ca')=>hash('archive-index-v1',hash('map',country,'fake','fake'))
+const maps=store=>[...store.rows].filter(([id])=>![index(),index('us')].includes(id))
 const edit=floor=>({op:'edit',revision:floor.revision,room:'1',names:['Private room name']})
 test('cloud map restores on a fresh disk without browser data, repeated reads do not write',async t=>{
  const store=memory(),a=await launch(t,store)
@@ -63,8 +67,9 @@ test('cloud map restores on a fresh disk without browser data, repeated reads do
  assert.equal(first.cloud,'saved')
  const changed=await a(edit(first.floor))
  assert.equal(changed.cloud,'saved')
- assert.equal(store.puts,2)
- const [[id,row]]=store.rows
+ assert.equal(store.puts,3)
+ assert.equal(store.rows.size,2);assert.ok(store.rows.has(index()))
+ const [[id,row]]=maps(store)
  assert.match(id,/^[a-f0-9]{64}$/)
  assert.equal(row.value,changed.backup.value)
  assert.doesNotMatch(JSON.stringify(row),/Private room name|dummy|owner@/)
@@ -73,8 +78,8 @@ test('cloud map restores on a fresh disk without browser data, repeated reads do
  assert.equal(restored.cloud,'saved')
  assert.equal(restored.floor.edits['1'].names[0],'Private room name')
  await b(read);await a(read)
- assert.equal(store.puts,2)
- assert.equal(store.gets,2)
+ assert.equal(store.puts,3)
+ assert.equal(store.gets,3)
 })
 test('map keys isolate countries and floors, mismatched archives cannot overwrite saved data',async t=>{
  const store=memory(),a=await launch(t,store)
@@ -86,8 +91,8 @@ test('map keys isolate countries and floors, mismatched archives cannot overwrit
   assert.deepEqual(own.floor.edits,{})
   assert.equal(own.cloud,'saved')
  }
- assert.equal(store.rows.size,3)
- const [key]=store.rows.keys()
+ assert.equal(store.rows.size,5);assert.equal(maps(store).length,3)
+ const [[key]]=maps(store)
  store.rows.set(key,{value:'corrupt',version:'old'})
  const b=await launch(t,store)
  assert.equal((await b(read)).cloud,'conflict')
@@ -104,11 +109,11 @@ test('offline and conflicting writes preserve the other copy and recover on a la
  now+=31000;store.offline=false
  const recovered=await a(read)
  assert.equal(recovered.cloud,'saved')
- const before=[...store.rows.values()][0]
+ const before=maps(store)[0][1]
  store.conflict=true
  const editResult=await a(edit(recovered.floor))
  assert.equal(editResult.cloud,'conflict')
- assert.deepEqual([...store.rows.values()][0],before)
+ assert.deepEqual(maps(store)[0][1],before)
  store.conflict=false
  now+=61000
  assert.equal((await a(read)).cloud,'saved')

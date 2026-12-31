@@ -77,9 +77,19 @@ The hosted pilot runs without D1 until configured. **Checks → Map backups** re
 3. In Render set SWEEP_ARCHIVE_URL to the HTTPS workers.dev origin with no trailing slash, and SWEEP_ARCHIVE_TOKEN to the same random value. Keep SWEEP_KEY and the existing service hostname unchanged. Redeploy once. Never commit credentials.
 4. Open the browser with your latest map, wait for the Cube to confirm the floor and check for **Saved to Sweep cloud**. Verify in another browser with the same account after a cold start. A healthy website alone cannot confirm a cloud backup.
 
-Each account, robot and floor has a separate opaque key. The Worker stores sealed map data and opaque sign-out records. An archive outage can delay remembered sign-in until the service recovers. Conditional writes refuse stale versions. The first change on a later UTC day retains the prior active day's last row in sweep_previous for operator recovery. Reapply cloud/schema.sql to enable the additional history trigger. It retains up to 14 prior active UTC days per floor for operator recovery. Only the current row is read automatically. Room edits request immediate sync. Track updates are coalesced for up to a minute while connected. During conflicts or outages use **Save file**. Revoke the Worker credential on both services if compromised. Signing out removes the browser session, while map backups persist. Deletion requires clearing browser copies and the matching D1 rows in sweep_floors, sweep_previous and sweep_history.
+Each account, robot and floor has a separate opaque key. The Worker stores sealed map data and opaque sign-out records. An archive outage can delay remembered sign-in until the service recovers. Conditional writes refuse stale versions. The first change on a later UTC day retains the prior active day's last row in sweep_previous for operator recovery. Reapply cloud/schema.sql to enable the additional history trigger. It retains up to 14 prior active UTC days per floor for operator recovery. Only the current row is read automatically. Room edits request immediate sync. Track updates are coalesced for up to a minute while connected. During conflicts or outages use **Save file**. Revoke the Worker credential on both services if compromised. Signing out removes the browser session, while map backups persist. **Checks → Delete my Sweep data** erases them.
 
 ### Recover a cloud map that stays on hold
+
+### Deleting an account's data
+
+**Checks → Delete my Sweep data** erases every floor that Sweep saved for the signed-in Yeedi account: its rows in sweep_floors, sweep_previous and sweep_history, the files on this server and this browser's copy. It ends every session of that account and refuses older remembered logins. It never touches the Cube, its own map or the Yeedi account.
+
+- **Update the Worker first.** Deploy the current `cloud/worker.mjs` to the existing Worker. It needs no schema change and no new secret. With an older Worker, Sweep reports that it could not confirm the deletion and changes nothing.
+- One sealed index row per Cube names its saved floors, so that a deletion also finds floors the Cube no longer reports. It is written with the first save after this update. A floor saved only by an earlier version is found while it is the active floor.
+- One sealed row with the time of the deletion stays. It keeps older browser copies and remembered logins from bringing the data back. It holds no account or home data.
+- Cloudflare's own point-in-time recovery (Time Travel) can still restore the database for 7 days on the Workers Free plan and 30 days on the paid plan. An operator must not restore a point from before a deletion without deleting again.
+- A deletion is refused while the Cube is cleaning or returning, because signing out would take Stop away.
 
 Sweep never overwrites a cloud row that it cannot read. **Cloud copies differ** that persists after a save file and a reload means that the row needs an operator. First confirm that SWEEP_KEY has not changed, because a wrong key looks the same and the row is still good. Then use the D1 console:
 
