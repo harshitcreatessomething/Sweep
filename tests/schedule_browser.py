@@ -1,8 +1,10 @@
 """The Schedule part of the page against an intercepted synthetic server. Nothing leaves the browser."""
 import json
+import os
 import subprocess
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
@@ -12,6 +14,7 @@ def page(schedules):
 
 
 ON, OFF = page(True), page(False)
+TABLE = json.loads(Path('ios/Sweep.swiftpm/SweepText.json').read_text(encoding='utf8'))
 CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; worker-src blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 SMALL = """()=>[...document.querySelectorAll('#schedule :is(button,summary,input:not([type=checkbox],[type=radio]),label:has([type=checkbox],[type=radio]))')]
   .filter(e=>e.getClientRects().length&&e.getBoundingClientRect().height<43.5).map(e=>(e.id||e.textContent)+' '+e.getBoundingClientRect().height)"""
@@ -149,20 +152,40 @@ def check(t, width):
     q = asked[-1]
     assert [q[k] for k in ['do', 'days', 'time', 'rooms', 'due', 'store']] == ['save', [1, 5], '09:30', ['2'], True, True] and q['zone'] and 'id' not in q
     assert t.is_hidden('#schForm') and t.get_attribute('#schSwitch', 'aria-checked') == 'true'
-    assert 'Den' in t.inner_text('#schNext') and 'only if due' in t.inner_text('#schNext')
+    assert 'Den' in t.inner_text('#schNext') and 'Only if a room is due' in t.inner_text('#schNext')
     # A second one, results, a warning and an expiring sign-in.
-    long = 'The battery was at 12%. A scheduled start needs 20%.'
-    data['items'] = [item(last=dict(slot=around('10:00', [1, 3, 5], True), at=NOW-60000, kind='skipped', text=long)),
+    battery, long = 'The battery was at {0}%. A scheduled start needs 20%.', 'The battery was at 12%. A scheduled start needs 20%.'
+    data['items'] = [item(last=dict(slot=around('10:00', [1, 3, 5], True), at=NOW-60000, kind='skipped', text=battery, args=[12])),
                      item(id='b', time='18:15', days=[0, 1, 2, 3, 4, 5, 6], rooms=['1', '2'], next=around('18:15'), until=NOW+2*24*HOUR,
                           last=dict(slot=around('18:15', before=True), at=NOW-120000, kind='started', text='The Cube left its dock and is cleaning.')),
                      item(id='c', time='07:00', on=False, next=None, until=None, changed=True)]
     reload()
     until("document.querySelectorAll('#schList li').length===3")
-    assert 'Skipped' in t.inner_text('#schLast') and long in t.inner_text('#schLast')
+    assert 'Run skipped' in t.inner_text('#schLast') and long in t.inner_text('#schLast')
     assert 'Your rooms changed' in t.locator('#schList li').nth(2).inner_text()
     tidy()
     t.screenshot(path=f'/tmp/schedule-{width}.png', full_page=True)
     t.locator('#schedule').screenshot(path=f'/tmp/schedule-part-{width}.png')
+    # Every language: no English sentence left, nothing cut off, room names and form values untouched.
+    frame['floor']['edits']['2'] = dict(names=['Stop'])
+    frame['floor']['revision'] += 1
+    t.evaluate('sync()')
+    until("$('schList').textContent.includes('Living room, Stop')")
+    t.locator('#schRulesPanel summary').click()
+    for n, code in enumerate(['fr', 'es', 'de', 'hi', 'gu']):
+        t.select_option('#language', code)
+        until("$('schNext').textContent.startsWith(%s)" % json.dumps(TABLE['Next run:'][n]))
+        words = t.evaluate("[...document.querySelectorAll('#schedule :is(h2,h3,b,small,p,button,label,summary,span)')].map(e=>e.textContent.trim().replace(/ $/,''))")
+        left = [w for w in words if w in TABLE and w not in TABLE[w] and w not in ('Living room', 'Stop')]
+        assert not left, (code, left)
+        text = t.inner_text('#schedule')
+        assert TABLE[battery][n].replace('{0}', '12') in text and 'Living room, Stop' in text, code
+        assert t.locator('#schList li').first.locator('button').first.get_attribute('aria-label').startswith(TABLE['Edit schedule'][n]+': ')
+        tidy()
+    t.locator('#schedule').screenshot(path=f'/tmp/schedule-gu-{width}.png')
+    t.select_option('#language', 'en')
+    until("$('schNext').textContent.startsWith('Next run:')")
+    t.locator('#schRulesPanel summary').click()
     # Skip and undo keep the focus on the same schedule.
     t.locator('#schList li').first.get_by_text('Skip next run').click()
     t.wait_for_selector('#schList li:first-child [data-act=unskip]')
@@ -175,7 +198,7 @@ def check(t, width):
     until("$('schNotice').textContent.includes('30 more days')")
     assert asked[-1] | {} == {'op': 'schedule', 'do': 'on', 'id': 'b', 'store': True, 'binding': 'test'}
     # Turning one on again leads to the consent, which stays empty.
-    t.locator('#schList li').nth(2).get_by_text('Turn on').click()
+    t.locator('#schList li').nth(2).get_by_text('Turn schedule on').click()
     assert t.evaluate('document.activeElement.id') == 'schStore' and not t.is_checked('#schStore')
     t.click('#schCancel')
     assert t.evaluate('document.activeElement.id') == 'schAdd'
@@ -191,7 +214,10 @@ def check(t, width):
     # Stop holds schedules, and says until when.
     reload(pause=None, heldUntil=NOW+5*HOUR)
     t.wait_for_selector('#schRelease')
-    assert 'You pressed Stop' in t.inner_text('#schNotice')
+    assert 'Stop was pressed' in t.inner_text('#schNotice')
+    # A Stop that could not hold them on every server says so.
+    t.evaluate("sweepScheduleHold()")
+    assert 'could not hold' in t.inner_text('#schNotice') and t.get_attribute('#schNotice', 'data-alert') == 'true'
     t.click('#schRelease')
     t.wait_for_selector('#schRelease', state='hidden')
     # One press on the switch, also from the keyboard, stops everything.
@@ -201,7 +227,7 @@ def check(t, width):
     assert asked[-1]['do'] == 'off' and t.locator('#schList [data-on=true]').count() == 0
     assert 'Next run' not in t.inner_text('#schedule')
     fail.append('Not confirmed. This server will not start anything, and it keeps trying.')
-    t.locator('#schList li').first.get_by_text('Delete').click()
+    t.locator('#schList li').first.get_by_text('Delete schedule').click()
     until("$('schNotice').dataset.alert==='true'")
     assert t.locator('#schList li').count() == 3
     # The server withdrew the feature: the part goes away while the page is open.
@@ -229,7 +255,7 @@ def check(t, width):
 
 if __name__ == '__main__':
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width, height in [(320, 740), (390, 844), (820, 1100), (1366, 900)]:
             context = browser.new_context(viewport=dict(width=width, height=height), timezone_id='America/Toronto', locale='en-US')
             check(context.new_page(), width)

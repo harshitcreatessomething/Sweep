@@ -2,59 +2,10 @@
 // Schedules from the browser request to the simulated robot: the real hosted.cjs, edge,
 // archive client and Worker with SQLite. Synthetic account, rooms and Cube only.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),crypto=require('node:crypto')
-const fixture=require('./archive-fixture.cjs'),{cloud,square,d1,browser,hash,host,wait,key,boxes}=fixture
+const fixture=require('./archive-fixture.cjs'),{cloud,browser,hash,host,wait,key,boxes}=fixture
 const {EcovacsAPI}=require('ecovacs-deebot')
 const {create}=require('./hosted.cjs')
-const minute=60000,hour=60*minute,day=24*hour,zone='America/Toronto'
-const due=Date.parse('2026-12-23T15:00Z') // Wednesday, 10:00 in Toronto.
-const wakeToken='c'.repeat(64)
-const rows=[['1','Kitchen',0,'2',0,0,0],['2','Den',0,'1',0,300,0]]
-const planId=hash('schedule-v1'),credIds=Array.from({length:10},(_,n)=>hash('schedule-sign-in-v1',n))
-// One synthetic home. Every process shares the clock, the archive and the one Cube.
-async function home(t,{options={},rooms=rows}={}){
- cloud.reset()
- const net=await d1(t),world={net,sent:[],at:due-hour,starts:()=>world.sent.filter(x=>x.act==='start')}
- cloud.data.getMapSet_V2={mid:'1',type:'ar',subsets:structuredClone(rooms)}
- cloud.data.clean_V2=body=>{
-  world.sent.push(body)
-  const going=body.act==='start'
-  cloud.data.getCleanInfo_V2=going?{state:'clean',cleanState:{content:body.content}}:{state:'idle'}
-  cloud.data.getChargeState={isCharging:going?0:1}
-  return {}
- }
- world.server=(extra={})=>fixture.boot(t,net.archive(),{now:()=>world.at,app:o=>create({...o,testEmail:'owner@example.invalid',guests:['guest@example.invalid'],
-  enableRemote:true,roomRuns:true,schedules:true,wakeToken,scheduleTiming:{watch:[0,0],patience:5},...options,...extra})})
- world.open=async(proc,b=browser(),remember=false)=>{
-  await b.open(proc,remember);proc.draw([square('1'),square('2',2000)]);
-  for(let i=0;i<50&&!(await b.read(proc)).coverage?.rooms?.length;i++){b.since=undefined;await wait(10)}
-  return b
- }
- world.ask=(b,proc,q)=>b.call(proc,{op:'schedule',zone,...q})
- world.add=async(b,proc,q={})=>{
-  const r=await world.ask(b,proc,{do:'save',days:[0,1,2,3,4,5,6],time:'10:00',rooms:null,due:false,store:true,...q})
-  assert.equal(r.status,200,JSON.stringify(r));return r
- }
- world.wake=(proc,token=wakeToken,name=host)=>new Promise((resolve,reject)=>{
-  const req=http.request({host:'127.0.0.1',port:proc.port,path:'/wake',method:'POST',agent:false,headers:{host:name,'x-forwarded-proto':'https',authorization:'Bearer '+token}},res=>{
-   let text='';res.on('data',x=>text+=x);res.on('end',()=>resolve({status:res.statusCode,text}))
-  });req.on('error',reject);req.end()
- })
- world.plan=()=>{const row=net.rows().find(r=>r.id===planId);return row&&boxes.open(planId,row.value)}
- world.creds=()=>net.rows().filter(r=>credIds.includes(r.id)).length
- world.alarm=()=>net.db.prepare('SELECT at FROM sweep_wake').all().map(r=>r.at)
- // Until the claim of every due time has a result.
- world.settled=async(n=0)=>{
-  for(let i=0;i<400;i++){const item=world.plan()?.items[n];if(item&&!item.run&&item.last)return item.last;await wait(10)}
-  assert.fail('No result '+JSON.stringify(world.plan()?.items))
- }
- // A home whose browser has gone and whose server has gone to sleep.
- world.asleep=async(q={})=>{
-  const proc=await world.server(),b=await world.open(proc),r=await world.add(b,proc,q)
-  await proc.stop();return {b,r}
- }
- t.after(()=>cloud.reset())
- return world
-}
+const {home,due,minute,hour,day,wakeToken,planId,credIds}=require('./schedule-fixture.cjs')
 test('a sleeping server wakes, checks and starts the whole home once, without a browser',async t=>{
  const w=await home(t),{r}=await w.asleep()
  assert.equal(r.items[0].next,due);assert.equal(r.wake,true);assert.deepEqual(w.alarm(),[due/1000])
@@ -95,7 +46,7 @@ test('two servers, a double cron, the minute timer and a clock set back send one
 })
 test('two servers that read the same plan cannot both claim it',async t=>{
  const w=await home(t);await w.asleep()
- w.at=due
+ w.at=due;w.net.log.length=0
  const servers=[await w.server(),await w.server()],both=Promise.withResolvers()
  let waiting=0
  // Neither claim is written before both servers have decided to start.
@@ -149,7 +100,7 @@ test('every rule of a room run skips with its reason, and unknown means no',asyn
   [()=>{cloud.data.getCleanInfo_V2={trigger:'alert',state:'idle'}},/fault/],
   [()=>{cloud.data.getCleanInfo_V2={}},/status was unknown/],
   [()=>{cloud.silent.add('getCleanInfo_V2')},/status was unknown/],
-  [()=>{cloud.data.getBattery={value:19}},/19%/],
+  [()=>{cloud.data.getBattery={value:19}},/battery was at \{0\}%/],
   [()=>{cloud.data.getBattery={value:'x'}},/offline|did not answer/],
   [()=>{cloud.data.getMapInfo_V2={mid:'2',using:1};cloud.data.getMapSet_V2.mid='2'},/rooms or floor changed/],
   [()=>{cloud.data.getMapSet_V2.subsets[1][5]=999},/rooms or floor changed/],
@@ -199,14 +150,14 @@ test('Stop during a scheduled run holds the next schedules on every server',asyn
  assert.equal((await w.settled()).kind,'started')
  w.at=due+5*minute
  assert.equal((await b.call(proc,{op:'control',action:'Stop'})).ack,true)
- for(let i=0;i<100&&!w.plan().stopAt;i++)await wait(10)
- assert.equal(w.plan().stopAt,w.at)
+ for(let i=0;i<100&&!w.cube()?.stopAt;i++)await wait(10)
+ assert.equal(w.cube().stopAt,w.at)
  const seen=await w.ask(b,proc,{do:'list'})
  assert.equal(seen.heldUntil,w.at+6*hour)
  await proc.stop()
  w.at=due+30*minute;await w.wake(await w.server())
  const last=await w.settled(1)
- assert.equal(last.kind,'skipped');assert.match(last.text,/pressed Stop/);assert.equal(w.starts().length,1)
+ assert.equal(last.kind,'skipped');assert.match(last.text,/Stop was pressed/);assert.equal(w.starts().length,1)
 })
 test('Stop just before the due time wins, also while the archive is down',async t=>{
  const w=await home(t),proc=await w.server(),b=await w.open(proc)
@@ -214,9 +165,9 @@ test('Stop just before the due time wins, also while the archive is down',async 
  w.net.mode='down';w.at=due-5000
  assert.equal((await b.call(proc,{op:'control',action:'Stop'})).ack,true);await wait(20)
  w.net.mode=null;w.at=due;await w.wake(proc)
- assert.match((await w.settled()).text,/pressed Stop/);assert.deepEqual(w.starts(),[])
- for(let i=0;i<50&&!w.plan().stopAt;i++){proc.tick();await wait(10)}
- assert.equal(w.plan().stopAt,due-5000) // Not lost, and stored for the other servers.
+ assert.match((await w.settled()).text,/Stop was pressed/);assert.deepEqual(w.starts(),[])
+ for(let i=0;i<50&&!w.cube()?.stopAt;i++){proc.tick();await wait(10)}
+ assert.equal(w.cube().stopAt,due-5000) // Not lost, and stored for the other servers.
  // The owner may lift the hold. That does not start the time that has passed.
  w.at=due+minute;const lifted=await w.ask(b,proc,{do:'release'})
  assert.equal(lifted.heldUntil,null);assert.equal(lifted.items[0].next,due+day)
@@ -240,7 +191,7 @@ test('Stop during the last checks cancels, here and from another server',async t
   try{
    await w.wake(proc);await entered.promise
    assert.equal((await phone.call(other,{op:'control',action:'Stop'})).ack,true)
-   for(let i=0;i<100&&!w.plan().stopAt;i++)await wait(10)
+   for(let i=0;i<100&&!w.cube()?.stopAt;i++)await wait(10)
   }finally{release.resolve();global.fetch=real}
   const last=await w.settled()
   assert.equal(last.kind,'stopped',JSON.stringify(last));assert.match(last.text,/Nothing was sent/)
@@ -265,6 +216,68 @@ test('Stop that overtakes a start on its way is reported and nothing follows',as
  assert.equal(last.kind,'stopped');assert.match(last.text,/Check that the Cube is still/)
  assert.deepEqual(w.sent.map(x=>x.act),['stop','start'])
  assert.equal((await b.read(proc)).late,'Start')
+})
+// A family member with an account of their own on the same Cube.
+async function family(t,w,proc,role='guest'){
+ const real=EcovacsAPI.prototype.connect,phone=browser()
+ EcovacsAPI.prototype.connect=async function(email){await real.call(this,email);if(!email.startsWith('owner'))this.accountUid=this.uid='uid-'+email}
+ t.after(()=>{EcovacsAPI.prototype.connect=real})
+ await phone.call(proc,{op:'login',country:'ca',email:role+'@example.invalid',password:'x'})
+ assert.equal((await phone.call(proc,{op:'select',index:0})).selected,true);await phone.read(proc)
+ return phone
+}
+test('Stop by any family member holds the schedules, also from another server',async t=>{
+ for(const role of ['guest','controller'])for(const elsewhere of [false,true]){
+  const w=await home(t,{options:{controllers:['controller@example.invalid']}}),proc=await w.server(),b=await w.open(proc)
+  await w.add(b,proc)
+  const other=elsewhere?await w.server():proc,phone=await family(t,w,other,role)
+  w.at=due-minute
+  const r=await phone.call(other,{op:'control',action:'Stop'})
+  assert.equal(r.ack,true);assert.equal(r.hold,undefined);assert.equal(w.cube().stopAt,w.at)
+  w.at=due;await w.wake(proc)
+  assert.match((await w.settled()).text,/Stop was pressed/,role);assert.deepEqual(w.starts(),[])
+  // Their sign-out or deletion does not touch the owner's schedules.
+  assert.equal((await phone.raw(other,{op:'logout'})).status,200);assert.equal(w.creds(),1);assert.ok(w.plan().items[0].cred)
+  await proc.stop();if(elsewhere)await other.stop()
+ }
+})
+test('a start by a family member and a scheduled start never follow each other within the hold',async t=>{
+ const w=await home(t,{options:{controllers:['controller@example.invalid']}}),proc=await w.server(),b=await w.open(proc),other=await w.server()
+ await w.add(b,proc)
+ const phone=await family(t,w,other,'controller'),go=async()=>phone.call(other,{op:'control',action:'Start',ticket:(await phone.read(other)).ticket})
+ cloud.silent.add('clean_V2')
+ w.at=due;await w.wake(proc);assert.equal((await w.settled()).kind,'unclear')
+ // The Cube still looks idle. The scheduled start may be on its way.
+ w.at=due+3000;assert.match((await go()).error,/already sent/)
+ assert.equal(cloud.sent.filter(n=>n==='clean_V2').length,1)
+ w.at=due+26000;assert.match((await go()).error,/No confirmation/)
+ assert.equal(cloud.sent.filter(n=>n==='clean_V2').length,2)
+})
+test('Pause on another server cancels a start in its last checks, but holds nothing',async t=>{
+ const w=await home(t),proc=await w.server(),b=await w.open(proc),other=await w.server(),phone=await w.open(other)
+ await w.add(b,proc)
+ const entered=Promise.withResolvers(),release=Promise.withResolvers(),real=global.fetch
+ let armed=false
+ global.fetch=async(url,o)=>{
+  const name=JSON.parse(o.body).cmdName
+  if(name==='getMapSet_V2')armed=true
+  if(armed&&name==='getBattery'){entered.resolve();await release.promise}
+  return real(url,o)
+ }
+ try{w.at=due;await w.wake(proc);await entered.promise;await phone.call(other,{op:'control',action:'Pause'})}
+ finally{release.resolve();global.fetch=real}
+ assert.equal((await w.settled()).kind,'skipped');assert.deepEqual(w.starts(),[])
+ assert.equal(w.cube().stopAt,0)
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ w.at=due+day;await w.wake(proc)
+ for(let i=0;i<300&&w.plan().items[0].last.slot!==due+day;i++)await wait(10)
+ assert.equal((await w.settled()).kind,'started')
+})
+test('Stop answers at once, also when the hold cannot be stored, and says so',async t=>{
+ const w=await home(t),proc=await w.server(),b=await w.open(proc)
+ await w.add(b,proc);w.net.mode='down'
+ const r=await b.call(proc,{op:'control',action:'Stop'})
+ assert.equal(r.ack,true);assert.equal(r.hold,'pending');assert.deepEqual(w.sent.map(x=>x.act),['stop'])
 })
 test('one switch stops everything and removes every stored sign-in',async t=>{
  const w=await home(t),proc=await w.server(),b=await w.open(proc)
@@ -306,26 +319,104 @@ test('switching off during the last checks cancels the start',async t=>{
  await wait(120)
  assert.deepEqual(w.starts(),[]);assert.equal(w.creds(),0);assert.notEqual(w.plan().items[0].last.kind,'started')
 })
-test('switching off after the last write and before the dispatch still cancels',async t=>{
- const w=await home(t),proc=await w.server(),b=await w.open(proc)
+// Hold the reply to the write that announces the start. The write itself has arrived.
+function holdReply(w){
+ const stored=Promise.withResolvers(),release=Promise.withResolvers(),real=w.net.send
+ let once=false
+ w.net.send=async(url,o)=>{
+  const reply=await real(url,o),q=JSON.parse(o.body)
+  if(!once&&q.op==='save'&&q.id===planId&&w.plan()?.items[0].run?.phase==='sending'){once=true;stored.resolve();await release.promise}
+  return reply
+ }
+ return {stored:stored.promise,release:release.resolve}
+}
+test('Stop on another server while the start is already on its way says so on both',async t=>{
+ const w=await home(t);await w.asleep()
+ const reply=holdReply(w),proc=await w.server(),other=await w.server(),phone=await w.open(other)
+ w.at=due;await w.wake(proc);await reply.stored
+ w.at+=100
+ assert.equal((await phone.call(other,{op:'control',action:'Stop'})).ack,true)
+ assert.equal((await phone.read(other)).late,'Start') // The page asks to check and press Stop again.
+ reply.release()
+ const last=await w.settled()
+ assert.equal(last.kind,'stopped');assert.match(last.text,/after the start was sent/)
+ assert.deepEqual(w.sent.map(x=>x.act),['stop','start'])
+})
+test('Stop or the off switch in this process, while the last write is being answered, sends nothing',async t=>{
+ for(const action of ['Stop','off']){
+  const w=await home(t)
+  const reply=holdReply(w),proc=await w.server(),b=await w.open(proc)
+  await w.add(b,proc)
+  w.at=due;await w.wake(proc);await reply.stored
+  w.at+=100
+  const done=action==='Stop'?b.call(proc,{op:'control',action:'Stop'}):w.ask(b,proc,{do:'off'})
+  await wait(40);reply.release()
+  assert.equal((await done).status,200)
+  for(let i=0;i<300&&(w.plan().items[0].run||w.plan().items[0].last?.kind==='unclear');i++)await wait(10)
+  assert.deepEqual(w.starts(),[],action);assert.match(w.plan().items[0].last.kind,/stopped|skipped/)
+  await proc.stop()
+ }
+})
+test('Stop while a start by hand notes its time cancels that start',async t=>{
+ const w=await home(t),proc=await w.server(),b=await w.open(proc),phone=await w.open(proc)
+ const stored=Promise.withResolvers(),release=Promise.withResolvers()
+ let once=false
+ w.net.gate=async body=>{if(!once&&body.op==='save'&&body.id===planId){once=true;stored.resolve();await release.promise}}
+ const go=b.call(proc,{op:'control',action:'Start',ticket:(await b.read(proc)).ticket})
+ await stored.promise
+ const stop=phone.call(proc,{op:'control',action:'Stop'})
+ await wait(40);release.resolve()
+ assert.ok((await go).error);assert.equal((await stop).ack,true);assert.deepEqual(w.starts(),[])
+})
+test('a start by hand on another server during the last checks withdraws the scheduled one',async t=>{
+ const w=await home(t),proc=await w.server(),b=await w.open(proc),other=await w.server(),phone=await w.open(other)
  await w.add(b,proc)
- const release=Promise.withResolvers(),real=global.fetch
+ const entered=Promise.withResolvers(),release=Promise.withResolvers(),real=global.fetch
  let armed=false,held=false
+ // Only the scheduled start reads the rooms again. Hold its next battery reading.
  global.fetch=async(url,o)=>{
-  const {cmdName,payload}=JSON.parse(o.body)
-  if(cmdName==='getMapSet_V2')armed=true
-  // The active floor is asked for last, beside the write that announces the start.
-  if(armed&&cmdName==='getMapInfo_V2'&&w.plan().items[0].run&&cloud.sent.at(-1)!=='getMapSet_V2'){held=true;await release.promise}
+  const name=JSON.parse(o.body).cmdName
+  if(name==='getMapSet_V2')armed=true
+  if(armed&&!held&&name==='getBattery'){held=true;entered.resolve();await release.promise}
   return real(url,o)
  }
  try{
-  w.at=due;await w.wake(proc)
-  for(let i=0;i<200&&w.plan().items[0].run?.phase!=='sending';i++)await wait(5)
-  assert.ok(held);assert.equal(w.plan().items[0].run.phase,'sending')
-  assert.equal((await w.ask(b,proc,{do:'off'})).status,200)
+  w.at=due;const ticket=(await phone.read(other)).ticket
+  await w.wake(proc);await entered.promise
+  cloud.silent.add('clean_V2') // Nothing confirms it, and the Cube still looks idle.
+  assert.match((await phone.call(other,{op:'control',action:'Start',ticket})).error,/No confirmation/)
  }finally{release.resolve();global.fetch=real}
- for(let i=0;i<100&&w.plan().items[0].last?.kind==='unclear';i++)await wait(10)
- assert.deepEqual(w.starts(),[]);assert.equal(w.plan().items[0].last.kind,'skipped')
+ const last=await w.settled()
+ assert.equal(last.kind,'skipped');assert.match(last.text,/Another start/)
+ assert.equal(cloud.sent.filter(n=>n==='clean_V2').length,1)
+})
+test('a first save that began before Stop, Off or a sign-out elsewhere is refused before it stores anything',async t=>{
+ for(const action of ['Stop','off','logout']){
+  const w=await home(t),proc=await w.server(),b=await w.open(proc),other=await w.server(),phone=await w.open(other)
+  const waiting=Promise.withResolvers(),release=Promise.withResolvers()
+  let once=false
+  // The very first write of the save. Nothing is known about this home yet.
+  w.net.gate=async body=>{if(!once&&body.op==='save'&&body.id===planId){once=true;waiting.resolve();await release.promise}}
+  const first=w.ask(b,proc,{do:'save',days:[0,1,2,3,4,5,6],time:'10:00',rooms:null,store:true})
+  await waiting.promise;assert.equal(w.plan(),undefined)
+  if(action==='Stop')assert.equal((await phone.call(other,{op:'control',action:'Stop'})).ack,true)
+  else if(action==='off')assert.equal((await w.ask(phone,other,{do:'off'})).status,200)
+  else assert.deepEqual((await phone.raw(other,{op:'logout'})).body,{})
+  release.resolve()
+  const r=await first
+  assert.equal(r.status,400,action);assert.match(r.error,/another device/);assert.equal(w.creds(),0)
+  w.at=due;await w.wake(proc);await wait(60);assert.deepEqual(w.starts(),[],action)
+  await proc.stop();await other.stop()
+ }
+})
+test('a last write whose answer comes too late sends nothing and blocks nobody',async t=>{
+ const w=await home(t);await w.asleep()
+ const reply=holdReply(w),proc=await w.server()
+ w.at=due;await w.wake(proc);await reply.stored
+ w.at+=2001;reply.release()
+ const last=await w.settled()
+ assert.equal(last.kind,'skipped');assert.match(last.text,/did not answer/);assert.deepEqual(w.sent,[])
+ assert.equal(w.cube().attempt,null)
 })
 test('signing out on any device removes the stored sign-ins, also after a restart',async t=>{
  for(const restart of [false,true]){
@@ -362,6 +453,15 @@ test('deleting the Sweep data removes schedules, sign-ins and the wake-up',async
   await proc.stop()
   w.at=due;await w.wake(await w.server());await wait(60);assert.deepEqual(w.starts(),[])
  }
+})
+test('a Stop that could not be stored does not write the record back after a deletion',async t=>{
+ const w=await home(t),proc=await w.server(),b=await w.open(proc)
+ await w.add(b,proc);w.net.mode='down'
+ assert.equal((await b.call(proc,{op:'control',action:'Stop'})).hold,'pending')
+ w.net.mode=null;w.at+=1000
+ assert.equal((await b.call(proc,{op:'erase',confirm:true})).erased,true)
+ for(let i=0;i<5;i++){proc.tick();await wait(10)}
+ assert.deepEqual(w.net.rows().map(r=>r.id),[hash('erased-v1','ca','fake')])
 })
 test('rows restored from before a deletion cannot start the Cube',async t=>{
  const w=await home(t),proc=await w.server(),b=await w.open(proc)
@@ -424,7 +524,7 @@ test('only if due uses the saved runs in the owner’s days and cleans only the 
  await save([run(due-7*day,['1']),run(Date.parse('2026-12-16T03:00Z'),['2'])])
  w.at=due;const second=await w.server();await w.wake(second)
  const last=await w.settled()
- assert.equal(last.kind,'started',JSON.stringify(last));assert.match(last.text,/1 of 2 rooms was due/);assert.equal(w.starts()[0].content.value,'2')
+ assert.equal(last.kind,'started',JSON.stringify(last));assert.match(last.text,/Due rooms/);assert.deepEqual(last.args,[1,2]);assert.equal(w.starts()[0].content.value,'2')
  await second.stop()
  cloud.data.getCleanInfo_V2={state:'idle'};cloud.data.getChargeState={isCharging:1}
  await save([run(due+day-2*hour,['1','2'])])
@@ -473,6 +573,35 @@ test('guests, strangers, other actions and older Workers get nowhere',async t=>{
  const r=await w.ask(b,proc,{do:'save',days:[1],time:'10:00',rooms:null,store:true})
  assert.equal(r.status,400);assert.match(r.error,/needs its update/);assert.equal(w.creds(),0);assert.equal(w.plan(),undefined)
  assert.deepEqual(w.sent,[])
+})
+test('a room schedule neither starts nor turns on again after the room switch went off',async t=>{
+ const w=await home(t);await w.asleep({rooms:['1']})
+ const proc=await w.server({roomRuns:false}),b=await w.open(proc),seen=await w.ask(b,proc,{do:'list'})
+ assert.equal(seen.items[0].next,null);assert.equal(seen.items[0].roomsOff,true)
+ w.at=due;await w.wake(proc);const last=await w.settled()
+ assert.match(last.text,/Room cleaning is switched off/);assert.deepEqual(w.sent,[])
+ assert.match((await w.ask(b,proc,{do:'on',id:seen.items[0].id,store:true})).error,/switched off on this server/)
+})
+test('a server that dies while it stores the first sign-in leaves nothing behind',async t=>{
+ const w=await home(t)
+ // The sign-in is stored. Every later request of this server is lost.
+ const real=w.net.send
+ let stored=false
+ w.net.gate=()=>{if(stored)throw Error('killed')}
+ w.net.send=async(url,o)=>{
+  const reply=await real(url,o),q=JSON.parse(o.body)
+  if(q.op==='save'&&credIds.includes(q.id))stored=true
+  return reply
+ }
+ const proc=await w.server(),b=await w.open(proc)
+ const r=await w.ask(b,proc,{do:'save',days:[1],time:'10:00',rooms:null,store:true})
+ assert.ok(r.status>=400);await proc.stop();w.net.gate=null;w.net.send=real
+ assert.equal(w.creds(),1);assert.equal(w.plan().intents.length,1);assert.equal(w.alarm().length,0)
+ // A server with schedules on waits for the time that a save may take. One without does not.
+ const next=await w.server();await w.wake(next);await wait(60);assert.equal(w.creds(),1);assert.equal(w.alarm().length,1)
+ w.at+=3*minute;await w.wake(next)
+ for(let i=0;i<100&&w.creds();i++)await wait(10)
+ assert.equal(w.creds(),0);assert.deepEqual(w.plan().intents,[]);assert.deepEqual(w.alarm(),[])
 })
 test('room schedules need the room switch, and the whole home does not',async t=>{
  const w=await home(t,{options:{roomRuns:false}}),proc=await w.server(),b=await w.open(proc)

@@ -39,13 +39,13 @@ Run npm ci --ignore-scripts and npm test on Node 24. The mock test in render-tes
 
 ### Private phone pilot
 
-Only the invited Render tester can use the optional remote. Set SWEEP_REMOTE_ENABLED to 1 to enable it. Remove the variable and redeploy to disable it. The inspect controller and MQTT receiver stay read-only. The remote is a separate path for real commands, including for remembered sessions on either hostname. Keep it disabled on shared devices. Stop and Pause interrupt pending checks. Acknowledgement does not prove motion or safe stopping. Never retry a missed command before checking the robot.
+Invited accounts can use the optional remote according to their household role. Set SWEEP_REMOTE_ENABLED to 1 to enable it. Remove the variable and redeploy to disable it. The inspect controller and MQTT receiver stay read-only. The remote is a separate path for real commands, including for remembered sessions on either hostname. Keep it disabled on shared devices. Stop and Pause interrupt pending checks. Acknowledgement does not prove motion or safe stopping. Never retry a missed command before checking the robot.
 
 Under **Clean**, choose **Set up first run** and review the preparation steps. **Start mapping clean** starts a real auto clean. Keep the browser open and awake. The new Sweep map starts with fresh positions, then grows over later cleans. Use **Save SVG** for an unencrypted drawing you can view offline. Keep it private. Remapping replaces the position drawing once new points arrive. Rooms and dividers stay on the separate room map. The Cube still uses its own navigation. Sweep needs cloud access, a floor ID and valid positions. It cannot force a visit to every space.
 
 **Clean → Cleaning settings → Check settings on Cube** reads the mode, suction, water flow and pass count. Acknowledged setting changes trigger one readback. Sweep only marks reported values and warns about mismatches. Unknown values stay unselected. The summary clears after one minute, on disconnect, or when you leave the page. Room overrides may differ. The water setting describes mop flow, not the tank level.
 
-Readback is for the signed-in owner with remote controls enabled. It allows up to 24 checks per Cube every ten minutes across tabs. Each check uses the existing read operations and may refresh battery status. It grants no control ticket. A command supersedes pending results. No setting is sent again automatically.
+Owners and controllers can read back settings with remote controls enabled. It allows up to 24 checks per Cube every ten minutes across tabs. Each check uses the existing read operations and may refresh battery status. It grants no control ticket. A command supersedes pending results. No setting is sent again automatically.
 
 **Drive** is experimental. Supervise next to the idle robot on a level floor clear of hazards. Each directional tap schedules a separate stop request after 350 ms on the server. Delivery, order, stopping distance and model support are unverified. Be ready to stop the Cube physically. The direction pad locks after 30 seconds or when leaving the tab.
 
@@ -110,25 +110,54 @@ FROM sweep_history AS h WHERE sweep_floors.id='ID' AND h.id=sweep_floors.id AND 
 
 Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.
 
+### Rolling back to a version before cleaning history
+
+Room names, dividers and several areas survive a rollback and the way forward again. Two things do not:
+
+- **Cleaning history and replays are lost.** The older version merges a cloud map without its history and saves it like that, also into the browser copy. Save a map file first, or put an earlier day back with the statement above.
+- **A deletion does not hold.** The older version does not know the record of a deletion. A second phone or browser with an old copy brings the deleted map back into the cloud. After going forward again, open Sweep once on every device and delete again.
+
+Reload every open page after a rollback or a deploy.
+
 ### Repeat the touch and route checks
 
 With Node 24 dependencies, Python Playwright and Chromium available, run `python tests/browser_checks.py` from the repository root. Optionally set `CHROMIUM_PATH` to an existing Chromium binary. The checks intercept browser requests, serve a synthetic floor and call the planner in a local Node process. They exercise drag cancellation, snapping, edit recovery, both stop constraints and blocked corridors at 320, 390, 820 and 1366 px. These checks require no account or connected robot. With the Playwright WebKit runtime installed, run `python tests/browser_checks.py --webkit` for the controls, routing, calendar and path preview subset. The full Chromium run also tests drag and held presses through CDP. Neither engine replaces testing on an iPhone.
 
 ### Control and diagnostic checks
 
-- The hosted control panel still requires the existing private pilot configuration. A read-only session gains no controls. Stop, Pause and Brake remain available during normal command locks. Pause, Stop and Brake each send one command. Stop all on the Drive screen sends a brake and a stop, because the last status cannot tell a manual move from a cleaning. The centre Brake only ends a manual move. A button acts on what it said when the press began. If the Cube’s status changes before release, nothing is sent. Pause is cancelled only if its job ended, not because the Cube left the dock or a reading was missed. Stop and Brake always go through. Steering requires an idle Cube off the dock and a visible, armed page. Leaving Drive, losing focus or an expired control ticket clears the checkbox.
+- The hosted control panel still requires the existing private pilot configuration. With the remote disabled, no account can send a command. With it enabled, everyone who can see the Cube can press Stop. Stop, Pause and Brake remain available during normal command locks. Pause, Stop and Brake each send one command. Stop all on the Drive screen sends a brake and a stop, because the last status cannot tell a manual move from a cleaning. The centre Brake only ends a manual move. A button acts on what it said when the press began. If the Cube’s status changes before release, nothing is sent. Pause is cancelled only if its job ended, not because the Cube left the dock or a reading was missed. Stop and Brake always go through. Steering requires an idle Cube off the dock and a visible, armed page. Leaving Drive, losing focus or an expired control ticket clears the checkbox.
 - Start and Resume require a known dock state. Acknowledgement alone leaves the page waiting for a fresh matching reading. For 25 seconds after dispatch the server rejects another Start or Resume across tabs, even if the first reply was lost. An acknowledged Stop or Pause clears that hold. Sweep never automatically retries a movement, a pause or a stop. Each steering tap sends a move and a brake. Before steering, the operator must explicitly allow one extra brake for late moves during the 30-second arming window. Older pages cannot steer. If the move is still unanswered when the brake leaves, that extra brake fires as soon as the move settles, even on timeout. A failed brake alone never triggers another command. If a Start, Resume or Dock may have reached the Cube after a stop, the page asks the owner to check and press Stop again. The page and the server must be the same version for Stop all on the Drive screen. Reload open pages after a deploy or a rollback, and do neither while the Cube is moving.
 - **Checks** groups the same 23 read operations into reported values, warnings and missing readings. Missing data is inconclusive. The snapshot can contain settings and estimated part life. It cannot establish that a physical sensor works.
 - **Checks → Map backups → Offline floor plan** saves a PNG. It has no credentials, position trail or live controls. The room-name option starts off. Keep the image private because the layout is visible. Use the separate encrypted backup for restoring edits.
 - The browser regression script now also checks mock command timeouts, interruption availability, dock status, alert filters and PNG export. Its control requests are intercepted in the browser and answered by a synthetic fixture.
 
+### Household access in the Render pilot
+
+The owner can open **Checks → Household access** after selecting a Cube. Choose View only or Can control and set access for 1 hour, 1 day or 7 days. The clock starts immediately. Sweep sends no email. Tell the person to sign in. Each person signs in with their own Yeedi account and region. They see only Cubes already visible to that account in Yeedi. To use the same Cube, family members need access there first. Never share a password or a browser session.
+
+| Role | Server setting | Permissions when the remote is enabled |
+| --- | --- | --- |
+| Owner | `SWEEP_TEST_EMAIL` | All enabled features, including editing and restoring maps, mapping, Drive, and separately enabled room and spot runs |
+| Can control | `SWEEP_CONTROLLER_EMAILS` | Start, Resume, Pause, Stop, Dock and cleaning preferences |
+| View only | `SWEEP_GUEST_EMAILS` | Status, map, history, Checks, route previews and Stop |
+
+Everyone can see the same kinds of readings, download their own backup, sign out and delete their own Sweep data. Maps, histories, sign-ins and backups remain separate by account. The server never hands another family member the owner’s credentials or control ticket. An invitation applies to all supported Cubes already available to that Yeedi account.
+
+Both optional server lists default to empty and use comma-separated addresses. They have no automatic expiry. An address in both prevents startup. Allow up to ten people across the two lists and in-app invitations. To change access in the app, remove the old invitation before issuing a new one. Removing someone ends their sessions on this server immediately. Other processes can reuse a confirmed membership for up to 20 seconds for ordinary polling. A new start always needs a fresh check. A new invitation never renews an earlier in-app login. Previously issued guest cookies require a fresh sign-in on upgrade.
+
+Keep the existing encrypted archive enabled on hosts with temporary disks. Without an archive the roster uses this server’s local data directory. Losing that directory drops temporary grants and restores the configured list, so also remove revoked addresses from deployment settings. A storage outage blocks new access and starts. A failed check leaves an existing session signed in. On a server with an open, unexpired session, Stop and authorized Pause remain available without waiting for storage, even before that server learns of a removal elsewhere. Expired invitations grant no access and are omitted when the roster is next written. Deleting the owner’s Sweep data removes their in-app invitations. It does not delete another person’s records.
+
+`SWEEP_REMOTE_ENABLED=1` is still required for every physical command, including Stop. Stop needs a signed-in, verified session and a selected Cube. It can interrupt a pending check without a fresh ticket. Accounts on this server that see the same Cube share one command lock. An interrupt invalidates outstanding tickets and reviewed plans across accounts. Commands already in transit may still reach the Cube. Check the robot after an uncertain reply. Sweep never resends Stop automatically.
+
+To check permissions offline, run `node --test --test-name-pattern='family|household' remote-test.cjs session-test.cjs` and `python tests/household_browser.py`. These use simulated accounts and intercepted requests.
+
 ### Optional pilot features
 
-Guest invitations and room runs default to off. The existing owner, encryption key, cookie scope and archive settings stay unchanged.
+Room runs default to off.
 
-- Set `SWEEP_GUEST_EMAILS` on the server to a comma-separated list of up to ten additional Yeedi sign-in addresses. Each guest uses their own Yeedi account and can view its robots, edit their Sweep maps and compare routes. Guests cannot send robot commands. A restart with an address removed blocks its remembered login. Avoid reusing a revoked address while a previously issued ticket is valid. Keep addresses in private server settings. This is an invitation pilot. It has no public signup.
 - `SWEEP_ROOM_RUNS=1` requires existing owner controls. Leave it unset until supervised testing. Compare a route with no avoided rooms, review the numbered cleaning stops, confirm supervision and start within one minute. A split in Sweep still addresses one full original robot room. The robot determines transit and cleaning order. Never depend on a preview as a virtual boundary.
 - A room request uses one server-selected list. An out-of-date map revision can still produce a comparison, but it cannot arm room cleaning. After a failed check, refresh the map and compare again. The server checks the account session, device, current graph, freshly reported room data, idle state, dock, battery and recent controls. The 20% threshold is a Sweep pilot precaution. A map change or interrupted preflight cancels the request. If the robot reports a different order or no room IDs, inspect the job before doing anything else. No automatic retry.
+- Open **Review room cleaning → Saved room settings** to see suction, water flow and passes for each original stop. These come from the usual room list. **Not reported** means the Cube did not provide a recognized combination. Overall cleaning settings can differ. Sweep sends only the stop list and leaves saved settings unchanged. If a selected profile changes, appears or disappears at the final check, compare again and review it before starting.
 - A weekly reminder downloads a calendar file with room numbers, the Sweep origin and a local time. The calendar may sync these details. The file includes no sign-in token or robot commands. It opens Sweep for review and never schedules physical movement.
 - Each map read can wait up to 450 ms for a shared location update. Server sleep still interrupts recording. Do not infer cleaned areas from missing samples.
 
@@ -178,21 +207,49 @@ The dots are reported positions. Sweep joins only readings that follow each othe
 
 **Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.
 
+### Notices when the page is closed
+
+Off by default. Set `SWEEP_NOTICES=1` and redeploy to offer them, and remove the variable to stop. While it is off, the page, its content policy and the public files are the same as before. No other service, account, secret or package is needed. **Checks → Notices** then turns them on per browser, for up to five devices per Yeedi account.
+
+A notice is sent when a cleaning ends, on a fault, when the battery is below 20% as the Cube stops, when a start from Sweep did not work, and when a part has 5% or less left. Each event is written to the encrypted storage before it is sent, so a crash can lose a notice and does not repeat one. An event older than ten minutes, or one between two readings more than five minutes apart, is not sent.
+
+- **The server must be awake.** A free Render service sleeps after about 15 minutes without a visitor. Then no cleaning is watched and nothing is sent. An open Sweep page that is on screen keeps it awake. After a restart, open Sweep once.
+- **Reading.** Notices use the status that Sweep already reads once a minute while a session is active. By itself that status holds no fault number, and part life is only read by **Run checks**. `SWEEP_NOTICE_READS=1` allows two more reads per event: the fault number once when a fault begins, and part life once after a cleaning, at most every 20 hours. It is off by default.
+- **Key.** The VAPID signing key is derived with HKDF-SHA256 from SWEEP_KEY and the label `sweep/web-push/vapid-p256/v1`. It is the same after each restart. A new SWEEP_KEY ends every subscription, and each device must turn notices on again. The hostname is sent to the push services as the contact address.
+- **Outgoing traffic.** The server needs outgoing TCP 443 to `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. Every other address, private IP addresses and redirects are refused.
+- **Storage.** With cloud map storage, each account can have five sealed device rows and one sealed row with what the Cube was last seen doing and which notices were sent. The Worker needs no change. Without it, they are in the server's data directory. On Render without cloud map storage a restart loses them, and a browser that had them on registers again when Sweep is opened.
+- **Removal.** Turning off, signing out on that device, a 404 or 410 from the push service and **Delete my Sweep data** remove the rows and their recovery copies. Switching the server off leaves the sealed rows in place until then.
+- **iPhone and iPad.** Web Push needs iOS 16.4 or later and Sweep on the Home Screen. The Sweep iOS app does not show these notices.
+
+Run `node --test web-push-test.cjs notices-test.cjs` and `python tests/notice_browser.py`. The push services, the archive and the Cube are simulated. A real push service, a real iPhone and a real Cube need a separate check.
+
+### Languages
+
+The header language selector switches English, French, Spanish, German, Hindi and Gujarati without reloading the form or starting a new session. The browser remembers the code in local storage and a language-only cookie for the public help pages. A first visit uses the browser’s preferred supported language. The edge forwards only a validated language on public routes. Sign-in and control values stay unchanged. Names supplied by a household stay in the original language.
+
+Each browser subscription records the language selected when notices are enabled or their room-name setting is saved. Push events and test notices use that device’s sealed preference, including after a server restart. Unrecognized or legacy codes use English. With notices disabled there is no subscription prompt or worker registration.
+
+The shared source is `ios/Sweep.swiftpm/SweepText.json`. English is the key. Each row contains French, Spanish, German, Hindi and Gujarati in that order. Keep numbered placeholders intact. The browser uses Intl.PluralRules. The iOS app selects the corresponding integer forms. Unknown firmware fields or messages that Sweep does not recognize retain their original text.
+
+Run `python tests/language_browser.py` with Playwright Chromium and `node --test public-language-test.cjs safety-language-test.cjs notices-test.cjs`. The browser check covers a 320 × 568 phone and desktop, including the sign-in form, all five tabs, review consent and room editing. The iOS workflow checks localized resources and an offline simulator matrix.
+
 ### Cleaning schedules
 
 Schedules are off by default. A schedule starts the Cube with nobody at the screen, so the owner of the service has to switch them on. While they are off, the page has only the calendar reminder, `/wake` answers 404, and every start of the server removes any sign-in that an earlier setting stored. They have been tested only with simulated robots.
 
 **How a start happens.** The free server sleeps, so the archive Worker carries the clock. Sweep stores the next time in `sweep_wake`. A cron trigger looks at it once a minute. From six minutes before that time it sends an empty, authenticated `POST /wake` to the server, which wakes up, reads the schedules and waits for the exact time. The call names no schedule and starts nothing that is not due. A server that missed its time is called twice an hour until it answers.
 
-- Each due time is claimed with one conditional write before anything else, and a second one just before the command. A second server, a double cron, a restart or a clock set back finds the claim and does nothing. A crash after the second write is reported as unclear. Sweep never sends a start again.
+- One sealed record holds the schedules and, for each physical Cube, the last Stop, the last attempt to start it and a number that grows with every cancellation. Each due time is claimed there with one conditional write before anything else. A second server, a double cron, a restart or a clock set back finds the claim and does nothing.
+- The last conditional write comes after the last question to the Cube and directly before the one command. It fails if a Stop, a Pause, the off switch, a sign-out, new settings, a deletion or another start came first, or if room runs are switched off or the stored sign-in has expired. If its answer takes longer than two seconds, nothing is sent. A crash after it is reported as not confirmed. Sweep never sends a start again.
+- With schedules on, a start by hand also notes its time in that record before it is sent. No server then starts the same Cube within 25 seconds, also if nothing confirmed the first start. Deleting a schedule does not remove the note. If the archive does not answer within 2.5 seconds, a start by hand goes ahead, because somebody is there.
 - A start may be up to 10 minutes late. After that it is a miss. It is reported and not caught up.
 - The rules of a room run apply to rooms and to the whole home: idle, charging on the dock, at least 20% battery, no paused or unfinished job, and the same floor, rooms, names and doorways as when the schedule was saved. Anything unknown means that the run is skipped with a reason.
-- **Stop** cancels a start on its way and holds all schedules for 6 hours, on every server. The owner can lift the hold. The button on the Cube and the Yeedi app cannot tell Sweep about a stop.
+- **Stop** by anyone in the household cancels a start that has not been sent and holds the schedules of that Cube for 6 hours, on every server. The command itself never waits for the archive. Its answer waits up to 2.5 seconds, so that it can say if the hold is not stored yet or if another server had already sent its start. In that case the page asks to watch the Cube and press Stop again. The owner can lift the hold. The button on the Cube and the Yeedi app cannot tell Sweep about a stop.
 - Times follow the owner's time zone. A time that happens twice in autumn runs once, at the first one. A time that is left out in spring runs one hour later.
-- Two scheduled starts are at least 10 minutes apart. An account can keep ten schedules.
+- Two scheduled starts of a Cube are at least 10 minutes apart. An account can keep ten schedules.
 - Sweep looks at the Cube for about 20 seconds after a start and then lets go. The history shows such a run as partial. The Cube finishes on its own.
 
-**What is stored, and what a leak means.** Without schedules, a remembered Yeedi session exists only in the browser's cookie. Each schedule that is on adds one encrypted copy to D1. The copy has its own key, derived from `SWEEP_KEY` for this purpose, fits only its schedule and expires after 30 days. It is removed when the schedule or the main switch is turned off, when the owner signs out on any device, and by **Delete my Sweep data**. It is never logged and never sent to a browser. It holds no password.
+**What is stored, and what a leak means.** Without schedules, a remembered Yeedi session exists only in the browser's cookie. Each schedule that is on adds one encrypted copy to D1. The copy has its own key, derived from `SWEEP_KEY` for this purpose, fits only its schedule and expires after 30 days. It is removed when the schedule or the main switch is turned off, when the owner signs out on any device, and by **Delete my Sweep data**. The record names the place before the copy is written, so a server that stops halfway leaves nothing that the next one does not remove. It is never logged and never sent to a browser. It holds no password.
 
 The derived key protects against mistakes, not against a leak of `SWEEP_KEY`. Render holds both `SWEEP_KEY` and `SWEEP_ARCHIVE_TOKEN`. Somebody who gets both can read the stored session, act as the owner towards Yeedi, see the home map and move the Cube at any time. The 30 days are Sweep's own rule and do not stop them. Without schedules, the same leak would expose the saved maps, but no Yeedi session unless they also had a cookie. After a leak, turn all schedules off, change the Yeedi password, sign out all devices in Yeedi, and replace both values. Whether Yeedi ends old sessions after a password change has not been checked. Cloudflare's point-in-time recovery can bring back a removed copy for 7 days on the free plan and 30 days on the paid plan. The next start time is the only part of this that Cloudflare can read.
 
@@ -206,4 +263,4 @@ The derived key protects against mistakes, not against a leak of `SWEEP_KEY`. Re
 
 To switch the feature off, remove `SWEEP_SCHEDULES` and redeploy once. The server then deletes the stored sign-ins and the wake-up time. The cron trigger can stay.
 
-Run `node schedule-test.cjs`, `node schedule-runner-test.cjs` and `python tests/schedule_browser.py`. They use a synthetic account, a simulated Cube and a local database.
+Run `node schedule-test.cjs`, `node schedule-runner-test.cjs`, `node schedule-review-test.cjs` and `python tests/schedule_browser.py`. They use a synthetic account, a simulated Cube and a local database.

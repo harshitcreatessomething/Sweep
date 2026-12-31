@@ -218,3 +218,21 @@ test('a second missed state stops tracking, and a foreign floor retires the prev
  assert.deepEqual(w.live.trail('7'),[])
  w.live.close()
 })
+
+test('room profiles invalidate a comparison on catalog refresh without exposing settings in status or ordinary routes',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:100000})
+ let profile='1-1-2'
+ const live=coverage(async name=>name==='getMapInfo_V2'?{mid:'7',using:1}:
+  {mid:'7',type:'ar',subsets:[['3','Den',0,'',0,0,0,profile]]})
+ t.after(()=>live.close())
+ live.activate('7','idle')
+ await turn()
+ const {graph}=live.snapshot(),query={ids:['3'],base:'3',graph}
+ assert.doesNotMatch(JSON.stringify([live.snapshot(),live.route(query)]),/roomSettings|roomProfiles|passes/)
+ profile='1-1000-2'
+ t.mock.timers.tick(90001)
+ live.activate('7','idle')
+ await turn()
+ assert.notEqual(live.snapshot().graph,graph)
+ assert.throws(()=>live.route(query))
+})

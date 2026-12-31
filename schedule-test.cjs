@@ -5,8 +5,9 @@ const R=require('./schedule.cjs')
 const minute=60000,hour=60*minute,day=24*hour,zone='America/Toronto'
 const at=text=>Date.parse(text)
 const every=[0,1,2,3,4,5,6]
-const item=(extra={})=>({id:'a',days:every,time:'10:00',rooms:null,due:false,robot:'r',floor:'f',since:0,claimed:0,skip:null,run:null,last:null,cred:{n:0,nonce:'x',until:Infinity},...extra})
-const plan=(items,extra={})=>({zone,quiet:null,pause:null,stopAt:0,items,...extra})
+const item=(extra={})=>({id:'a',days:every,time:'10:00',rooms:null,due:false,robot:'r',cube:'c',floor:'f',since:0,claimed:0,skip:null,run:null,last:null,cred:{n:0,nonce:'x',until:Infinity},...extra})
+const plan=(items,extra={})=>({...R.blank('me'),zone,items,...extra})
+const cube=c=>({cubes:{c:{cancel:0,stopAt:0,attempt:null,...c}}})
 const iso=list=>list.map(t=>new Date(t).toISOString().slice(0,16))
 test('a daily time keeps its wall clock across both clock changes',()=>{
  assert.deepEqual(iso(R.slots(item(),zone,at('2027-03-13T00:00Z'),at('2027-03-16T00:00Z'))),['2027-03-13T15:00','2027-03-14T14:00','2027-03-15T14:00'])
@@ -38,7 +39,7 @@ test('one job per due time, never early, never late, never after the clock went 
  const due=at('2026-12-30T15:00Z'),p=plan([item({since:due-hour})])
  assert.equal(R.settle(p,due-1,'x').changed,false)
  const now=R.settle(p,due,'x')
- assert.deepEqual(now.job.run,{id:'x',slot:due,at:due,phase:'checking'})
+ assert.deepEqual(now.job.run,{id:'x',slot:due,at:due,phase:'checking',cancel:'0.0'})
  // Claimed: the same time never returns, also not after the clock was set back.
  for(const t of [due,due+minute,due-hour,due+9*minute,due-3*day])assert.equal(R.settle(now.plan,t,'y').job,null)
  assert.ok(R.settle(p,due+R.grace,'x').job)
@@ -54,7 +55,7 @@ test('two schedules at one time or close together give one start',()=>{
  const due=at('2026-12-30T15:00Z'),since=due-hour
  const both=R.settle(plan([item({since}),item({id:'b',since})]),due,'x')
  assert.equal(both.job.id,'a');assert.match(both.plan.items[1].last.text,/Another schedule/)
- const next=R.settle(plan([item({since:due,last:{kind:'unclear',at:due+minute}}),item({id:'b',time:'10:05',since})]),due+5*minute,'x')
+ const next=R.settle(plan([item({since:due,claimed:due}),item({id:'b',time:'10:05',since})],cube({attempt:{at:due,by:'schedule',id:'x'}})),due+5*minute,'x')
  assert.equal(next.job,null);assert.match(next.plan.items[1].last.text,/Another schedule/)
 })
 test('a claim that nobody finished is reported, and only a sent one as unclear',()=>{
@@ -69,10 +70,31 @@ test('a claim that nobody finished is reported, and only a sent one as unclear',
 test('Stop holds due times just before it and for six hours after it',()=>{
  const due=at('2026-12-30T15:00Z')
  for(const [stop,held] of [[due+minute,true],[due-1,true],[due-6*hour+1,true],[due-6*hour,false]]){
-  const r=R.settle(plan([item({since:due-day/2})],{stopAt:stop}),due+2*minute,'x')
+  const r=R.settle(plan([item({since:due-day/2})],cube({stopAt:stop})),due+2*minute,'x')
   assert.equal(!r.job,held);if(held)assert.match(r.plan.items[0].last.text,/Stop/)
  }
- assert.equal(R.next(plan([item({since:due-day/2})],{stopAt:due-minute}),item({since:due-day/2}),due-1000),due+day)
+ assert.equal(R.next(plan([item({since:due-day/2})],cube({stopAt:due-minute})),item({since:due-day/2}),due-1000),due+day)
+})
+test('an attempt on the same Cube counts whoever made it and whatever happened to its schedule',()=>{
+ const due=at('2026-12-30T15:00Z'),since=due-hour
+ for(const [by,ago,text] of [['hand',24999,/Another start/],['hand',25000,null],['schedule',10*minute-1,/Another schedule/],['schedule',10*minute,null]]){
+  const r=R.settle(plan([item({since})],cube({attempt:{at:due-ago,by,id:'gone'}})),due,'x')
+  assert.equal(!r.job,!!text,by+ago);if(text)assert.match(r.plan.items[0].last.text,text)
+  assert.ok(R.settle(plan([item({since,cube:'another'})],cube({attempt:{at:due-ago,by,id:'gone'}})),due,'x').job)
+ }
+})
+test('a room schedule does not run while the server allows no room runs',()=>{
+ const due=at('2026-12-30T15:00Z'),r=R.settle(plan([item({since:due-hour,rooms:['1']})]),due,'x',{roomRuns:false})
+ assert.equal(r.job,null);assert.match(r.plan.items[0].last.text,/switched off on this server/)
+ const [seen]=R.view(plan([item({since:due-hour,rooms:['1'],cred:{until:due+9*day}})]),due-minute,{roomRuns:false}).items
+ assert.equal(seen.next,null);assert.equal(seen.roomsOff,true)
+})
+test('the preview has the same ends as the start: the last moment of grace, not the expiry',()=>{
+ const due=at('2026-12-30T15:00Z'),one=item({since:due-hour,cred:{n:0,until:due}})
+ assert.equal(R.next(plan([one]),one,due-1000),null);assert.equal(R.settle(plan([one]),due,'x').job,null)
+ const long=item({since:due-hour,cred:{n:0,until:due+3*day}})
+ assert.equal(R.next(plan([long]),long,due+R.grace),due);assert.ok(R.settle(plan([long]),due+R.grace,'x').job)
+ assert.equal(R.next(plan([long]),long,due+R.grace+1),due+day);assert.equal(R.settle(plan([long]),due+R.grace+1,'x').job,null)
 })
 test('quiet hours can span midnight and also bind a start that comes late',()=>{
  const quiet={from:'22:00',to:'07:00'}
@@ -121,4 +143,12 @@ test('only plain, complete requests are accepted',()=>{
 test('a browser never sees the robot key, the floor or the stored sign-in',()=>{
  const text=JSON.stringify(R.view(plan([item({robot:'SECRETROBOT',floor:'SECRETFLOOR',cred:{n:3,nonce:'SECRETNONCE',until:9e15},run:{id:'SECRETRUN',slot:1,at:1,phase:'checking'}})]),1000,{alias:'SECRETROBOT',signature:'other'}))
  assert.doesNotMatch(text,/SECRET/);assert.match(text,/"changed":true/)
+})
+test('every sentence of the schedules exists in all languages, with its numbers in place',()=>{
+ const table=require('./ios/Sweep.swiftpm/SweepText.json'),{words}=require('./schedule-words.cjs'),all=words()
+ assert.ok(all.length>140)
+ for(const key of all){
+  assert.equal(table[key]?.length,5,key)
+  for(const text of table[key]){assert.ok(text.trim(),key);assert.deepEqual((text.match(/\{\d\}/g)||[]).sort(),(key.match(/\{\d\}/g)||[]).sort(),text)}
+ }
 })

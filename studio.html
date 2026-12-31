@@ -52,12 +52,22 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #others label span{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
 #others i{width:16px;height:16px;border-radius:5px;border:1px solid #0002;flex:none}
 #areaTools{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:10px}
+#mapZones{font-size:13px;line-height:1.35;color:#354666;padding:4px 0 6px}
+#mapZoneList{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:0 0 3px;padding:0}
+#mapZoneList:empty{display:none}
+#mapZoneList li{display:flex;align-items:center;gap:6px;font-weight:600;color:#141f36}
+#mapZoneList svg{width:26px;height:16px;flex:none}
+#mapZones p{font-size:13px;margin:0;color:#354666}
+.stage:has(#plan[style*="display: none"]) #mapZones{display:none}
+#plan:has(#zoneLayer) text:not([style*="fill"]){paint-order:stroke;stroke:#fff;stroke-width:3px}
+@media(max-width:760px){.stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
 <main hidden>
 <section class="stage"><div class="between"><div><h1>My floor</h1><div id="total"></div></div><span id="title" class="muted"></span></div>
 <div id="canvas"><svg id="plan" viewBox="0 0 560 386" aria-label="Editable room outlines"></svg><p id="waiting" hidden>Waiting for the Cube to report a floor plan.</p></div>
+<div id="mapZones" role="group" aria-label="Zones on this map" hidden><ul id="mapZoneList"></ul><p id="mapZoneNote"></p></div>
 <div class="between"><small id="meta"></small><div class="tools"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button></div></div></section>
 <aside>
 <section id="overview"><div class="between"><h2>Rooms</h2><div><button id="undo" hidden>↶ Undo</button><button id="redo" hidden>↷ Redo</button></div></div><p id="info">Tap a room on the map or below to rename or split it.</p><div id="list"></div><p id="storage"></p></section>
@@ -209,10 +219,67 @@ function svg(tag,attrs){
 }
 function color(i,n=0){return colors[(i+n*4)%colors.length]}
 let pickRoom=edit,projectPoint=null
+// How each kind of zone looks, on the map and in the legend. They differ in shape and
+// pattern as well as colour: a solid bar with end dots, stripes, and a dashed dotted area.
+const ZONE_RED='#b4232c',ZONE_BLUE='#0a5f80'
+function drawZones(xy,scale){
+ const zones=zoneMarks.list(floor)
+ if(!zones.length)return
+ const make=(parent,tag,attrs)=>{
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag)
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
+  parent.append(el);return el
+ }
+ const defs=make($('plan'),'defs',{}),u=1/scale
+ const hatch=make(defs,'pattern',{id:'zoneStripes',patternUnits:'userSpaceOnUse',width:8*u,height:8*u,patternTransform:'rotate(45)'})
+ make(hatch,'rect',{width:3*u,height:8*u,fill:ZONE_RED,'fill-opacity':.45})
+ const dots=make(defs,'pattern',{id:'zoneDots',patternUnits:'userSpaceOnUse',width:9*u,height:9*u})
+ make(dots,'circle',{cx:4.5*u,cy:4.5*u,r:1.7*u,fill:ZONE_BLUE,style:'cursor:auto'})
+ const layer=make($('plan'),'g',{id:'zoneLayer',style:'pointer-events:none'})
+ const count={}
+ for(const zone of zones){
+  const points=zone.points.map(xy),d='M'+points.map(p=>p.join(' ')).join('L')+(zone.line?'':'Z'),name=zoneMarks.name(zone)
+  const item=make(layer,'g',{role:'img','aria-label':name+' '+(count[name]=(count[name]||0)+1),class:zone.line?'noGoLine':zone.key==='go'?'noGoArea':'noMopArea'})
+  const path=attrs=>make(item,'path',{d,fill:'none','stroke-linejoin':'round',...attrs})
+  if(zone.line){
+   path({stroke:'#fff','stroke-width':8*u,'stroke-linecap':'round'})
+   path({stroke:ZONE_RED,'stroke-width':4*u,'stroke-linecap':'butt'})
+   for(const [cx,cy] of points)make(item,'circle',{cx,cy,r:4.5*u,fill:ZONE_RED,stroke:'#fff','stroke-width':1.5*u,style:'cursor:auto'})
+  }else{
+   path({fill:zone.key==='go'?'url(#zoneStripes)':'url(#zoneDots)'})
+   path({stroke:'#fff','stroke-width':4.5*u})
+   path({stroke:zone.key==='go'?ZONE_RED:ZONE_BLUE,'stroke-width':2.5*u,...(zone.key==='mop'&&{'stroke-dasharray':7*u+' '+4*u})})
+  }
+ }
+}
+const zoneSwatches={
+ 'No-go line':'<path d="M5 8H21" stroke="#b4232c" stroke-width="3.5"/><circle cx="5" cy="8" r="3.5" fill="#b4232c"/><circle cx="21" cy="8" r="3.5" fill="#b4232c"/>',
+ 'No-go area':'<path d="M2 9l7-7M2 15L15 2M8 15L21 2M14 15l10-10M20 15l4-4" stroke="#b4232c" stroke-width="2" opacity=".55"/><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="#b4232c" stroke-width="2"/>',
+ 'No-mop area':'<g fill="#0a5f80"><circle cx="7" cy="6" r="1.7"/><circle cx="13" cy="10" r="1.7"/><circle cx="19" cy="6" r="1.7"/></g><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="#0a5f80" stroke-width="2" stroke-dasharray="5 3"/>'
+}
+let zoneKeyShown=''
+// The legend appears only when there are zones, or when they could not be read.
+function zoneKey(){
+ const zones=zoneMarks.list(floor),failed=zoneMarks.failed(floor),key=JSON.stringify([zoneMarks.words(zones),failed])
+ $('mapZones').hidden=!zones.length&&!failed
+ if(key===zoneKeyShown)return
+ zoneKeyShown=key
+ $('mapZoneList').replaceChildren(...Object.entries(zoneSwatches).flatMap(([name,art])=>{
+  const n=zones.filter(z=>zoneMarks.name(z)===name).length
+  if(!n)return []
+  const li=document.createElement('li')
+  li.innerHTML='<svg viewBox="0 0 26 16" aria-hidden="true">'+art+'</svg>'
+  li.append(name+(n>1?'s ('+n+')':''))
+  return [li]
+ }))
+ $('mapZoneNote').textContent=(failed?(zones.length?'Zones could not be read just now. These were read earlier. ':'Zones could not be read. Open Checks and run them to try again. '):'')+
+  (zones.length?'Set in the Yeedi app. Sweep can’t change them yet.':'')
+}
 function draw(){
  projectPoint=null
  $('plan').replaceChildren()
  $('waiting').hidden=!!floor
+ zoneKey()
  if(!floor){$('waiting').hidden=false;return}
  const all=[...floor.rooms,...floor.walls].flatMap(r=>r.points)
   let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
@@ -270,6 +337,8 @@ function draw(){
  const placed=handle?[{x:(handle.a[0]+handle.b[0])/2,y:(handle.a[1]+handle.b[1])/2,w:28,h:28}]:[]
  const scale=Math.max(.2,Math.min($('canvas').clientWidth*zoom/560,$('canvas').clientHeight*zoom/386))
  const font=Math.min(16,Math.max(12,12*scale))
+ // Over the rooms and walls, under the names and the divider handle.
+ drawZones(xy,scale)
  // Measure the actual type. A narrow corridor gets a number, never a clipped name.
  const measure=svg('text',{style:'font-size:'+font/scale+'px;visibility:hidden'})
  function fits(x,y,w,h){
@@ -595,7 +664,7 @@ async function change(room,value,undo=false){
  const previous=floor.edits[room]||{reset:true}
  try{
   if(DEMO){if(value.reset)delete floor.edits[room];else floor.edits[room]=value;floor.revision++}
-  else floor=(await api({op:'edit',room,revision:floor.revision,...value})).floor
+  else floor=(await api({op:'edit',room,revision:floor.revision,areas:true,...value})).floor
   selected=null
   if(undo===true){undoStack.pop();redoStack.push({room,value:previous})}
   else{if(undo==='redo')redoStack.pop();else redoStack=[];undoStack.push({room,value:previous});if(undoStack.length>40)undoStack.shift()}

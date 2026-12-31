@@ -1,0 +1,435 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B00000000000000000000001 /* Sweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000001 /* Sweep.swift */; };
+		B00000000000000000000002 /* SweepLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002 /* SweepLinks.swift */; };
+		B00000000000000000000003 /* FloorFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003 /* FloorFrame.swift */; };
+		B00000000000000000000004 /* RoomDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000004 /* RoomDirectory.swift */; };
+		B00000000000000000000005 /* CubeSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000005 /* CubeSnapshot.swift */; };
+		B00000000000000000000006 /* LiveUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000006 /* LiveUpdates.swift */; };
+		B00000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000007 /* Assets.xcassets */; };
+		B00000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* PrivacyInfo.xcprivacy */; };
+		B00000000000000000000032 /* SweepText.json in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000032 /* SweepText.json */; };
+		B00000000000000000000009 /* SweepWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000009 /* SweepWidgets.swift */; };
+		B00000000000000000000010 /* CubeSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000005 /* CubeSnapshot.swift */; };
+		B00000000000000000000011 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* PrivacyInfo.xcprivacy */; };
+		B00000000000000000000012 /* SweepWidgets.appex in Embed App Extensions */ = {
+			isa = PBXBuildFile;
+			fileRef = F00000000000000000000014 /* SweepWidgets.appex */;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		B00000000000000000000013 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F00000000000000000000015 /* WidgetKit.framework */; };
+		B00000000000000000000014 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F00000000000000000000016 /* SwiftUI.framework */; };
+		B00000000000000000000015 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000017 /* Shortcuts.swift */; };
+		B00000000000000000000021 /* Home3D.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* Home3D.swift */; };
+		B00000000000000000000022 /* RunReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000022 /* RunReplay.swift */; };
+		B00000000000000000000031 /* SweepLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000031 /* SweepLanguage.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A00000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000002;
+			remoteInfo = SweepWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D00000000000000000000004 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			name = "Embed App Extensions";
+			files = (
+				B00000000000000000000012 /* SweepWidgets.appex in Embed App Extensions */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		F00000000000000000000001 /* Sweep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sweep.swift; sourceTree = "<group>"; };
+		F00000000000000000000002 /* SweepLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepLinks.swift; sourceTree = "<group>"; };
+		F00000000000000000000003 /* FloorFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorFrame.swift; sourceTree = "<group>"; };
+		F00000000000000000000004 /* RoomDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomDirectory.swift; sourceTree = "<group>"; };
+		F00000000000000000000005 /* CubeSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CubeSnapshot.swift; sourceTree = "<group>"; };
+		F00000000000000000000006 /* LiveUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveUpdates.swift; sourceTree = "<group>"; };
+		F00000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F00000000000000000000008 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F00000000000000000000032 /* SweepText.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = SweepText.json; sourceTree = "<group>"; };
+		F00000000000000000000009 /* SweepWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepWidgets.swift; sourceTree = "<group>"; };
+		F00000000000000000000010 /* Sweep-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Sweep-Info.plist; sourceTree = "<group>"; };
+		F00000000000000000000011 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widgets-Info.plist; sourceTree = "<group>"; };
+		F00000000000000000000012 /* Sweep.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sweep.entitlements; sourceTree = "<group>"; };
+		F00000000000000000000013 /* Sweep.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sweep.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000014 /* SweepWidgets.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = SweepWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000015 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		F00000000000000000000016 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		F00000000000000000000017 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
+		F00000000000000000000021 /* Home3D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Home3D.swift; sourceTree = "<group>"; };
+		F00000000000000000000022 /* RunReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunReplay.swift; sourceTree = "<group>"; };
+		F00000000000000000000031 /* SweepLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepLanguage.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D00000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000000000000000000013 /* WidgetKit.framework in Frameworks */,
+				B00000000000000000000014 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C00000000000000000000001 /* Sweep.swiftpm */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000001 /* Sweep.swift */,
+				F00000000000000000000002 /* SweepLinks.swift */,
+				F00000000000000000000003 /* FloorFrame.swift */,
+				F00000000000000000000004 /* RoomDirectory.swift */,
+				F00000000000000000000005 /* CubeSnapshot.swift */,
+				F00000000000000000000006 /* LiveUpdates.swift */,
+				F00000000000000000000017 /* Shortcuts.swift */,
+				F00000000000000000000021 /* Home3D.swift */,
+				F00000000000000000000022 /* RunReplay.swift */,
+				F00000000000000000000031 /* SweepLanguage.swift */,
+				F00000000000000000000007 /* Assets.xcassets */,
+				F00000000000000000000008 /* PrivacyInfo.xcprivacy */,
+				F00000000000000000000032 /* SweepText.json */,
+			);
+			path = Sweep.swiftpm;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000002 /* Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000009 /* SweepWidgets.swift */,
+			);
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000003 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000010 /* Sweep-Info.plist */,
+				F00000000000000000000011 /* Widgets-Info.plist */,
+				F00000000000000000000012 /* Sweep.entitlements */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000013 /* Sweep.app */,
+				F00000000000000000000014 /* SweepWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000005 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000015 /* WidgetKit.framework */,
+				F00000000000000000000016 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000000 /* Main Group */ = {
+			isa = PBXGroup;
+			children = (
+				C00000000000000000000001 /* Sweep.swiftpm */,
+				C00000000000000000000002 /* Widgets */,
+				C00000000000000000000003 /* Config */,
+				C00000000000000000000005 /* Frameworks */,
+				C00000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00000000000000000000002 /* SweepWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000022 /* Build configuration list for PBXNativeTarget "SweepWidgets" */;
+			buildPhases = (
+				D00000000000000000000005 /* Sources */,
+				D00000000000000000000006 /* Frameworks */,
+				D00000000000000000000007 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = SweepWidgets;
+			productName = SweepWidgets;
+			productReference = F00000000000000000000014 /* SweepWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A00000000000000000000001 /* Sweep */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000012 /* Build configuration list for PBXNativeTarget "Sweep" */;
+			buildPhases = (
+				D00000000000000000000001 /* Sources */,
+				D00000000000000000000002 /* Frameworks */,
+				D00000000000000000000003 /* Resources */,
+				D00000000000000000000004 /* Embed App Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				A00000000000000000000004 /* PBXTargetDependency */,
+			);
+			name = Sweep;
+			productName = Sweep;
+			productReference = F00000000000000000000013 /* Sweep.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A00000000000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
+					};
+					A00000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
+					};
+				};
+			};
+			buildConfigurationList = E00000000000000000000002 /* Build configuration list for PBXProject "Sweep" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C00000000000000000000000 /* Main Group */;
+			productRefGroup = C00000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A00000000000000000000001 /* Sweep */,
+				A00000000000000000000002 /* SweepWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D00000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000000000000000000007 /* Assets.xcassets in Resources */,
+				B00000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */,
+				B00000000000000000000032 /* SweepText.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000000000000000000011 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D00000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000000000000000000001 /* Sweep.swift in Sources */,
+				B00000000000000000000002 /* SweepLinks.swift in Sources */,
+				B00000000000000000000003 /* FloorFrame.swift in Sources */,
+				B00000000000000000000004 /* RoomDirectory.swift in Sources */,
+				B00000000000000000000005 /* CubeSnapshot.swift in Sources */,
+				B00000000000000000000006 /* LiveUpdates.swift in Sources */,
+				B00000000000000000000015 /* Shortcuts.swift in Sources */,
+				B00000000000000000000021 /* Home3D.swift in Sources */,
+				B00000000000000000000022 /* RunReplay.swift in Sources */,
+				B00000000000000000000031 /* SweepLanguage.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000000000000000000009 /* SweepWidgets.swift in Sources */,
+				B00000000000000000000010 /* CubeSnapshot.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A00000000000000000000004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000002 /* SweepWidgets */;
+			targetProxy = A00000000000000000000003 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		E00000000000000000000000 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E00000000000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E00000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Sweep.entitlements;
+				INFOPLIST_FILE = "Config/Sweep-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = me.harshitpatel.sweep.preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SWEEP_WIDGETS";
+			};
+			name = Debug;
+		};
+		E00000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Sweep.entitlements;
+				INFOPLIST_FILE = "Config/Sweep-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = me.harshitpatel.sweep.preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SWEEP_WIDGETS";
+			};
+			name = Release;
+		};
+		E00000000000000000000020 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Sweep.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = me.harshitpatel.sweep.preview.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		E00000000000000000000021 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Sweep.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = me.harshitpatel.sweep.preview.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E00000000000000000000002 /* Build configuration list for PBXProject "Sweep" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000000 /* Debug */,
+				E00000000000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E00000000000000000000012 /* Build configuration list for PBXNativeTarget "Sweep" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000010 /* Debug */,
+				E00000000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E00000000000000000000022 /* Build configuration list for PBXNativeTarget "SweepWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000020 /* Debug */,
+				E00000000000000000000021 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00000000000000000000000 /* Project object */;
+}

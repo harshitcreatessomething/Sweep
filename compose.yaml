@@ -24,6 +24,8 @@ services:
       SWEEP_HOST: ${SWEEP_HOST:?Set SWEEP_HOST}
       SWEEP_SUPPORT_EMAIL: ${SWEEP_SUPPORT_EMAIL:-}
       SWEEP_KEY: ${SWEEP_KEY:?Set SWEEP_KEY}
+      SWEEP_NOTICES: ${SWEEP_NOTICES:-}
+      SWEEP_NOTICE_READS: ${SWEEP_NOTICE_READS:-}
     volumes:
       - floors:/var/lib/sweep
       - ./ca.pem:/srv/sweep/ca.pem:ro

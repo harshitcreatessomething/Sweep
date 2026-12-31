@@ -9,6 +9,8 @@ const spacing=10*minute    // Between two scheduled starts.
 const stuck=3*minute       // A claimed start that nobody finished.
 const consent=30*day       // Lifetime of a stored sign-in.
 const maxItems=10
+const manual=25000         // After a start by hand, like the hold in remote.cjs.
+const intent=2*minute      // Time to finish storing a sign-in that was announced.
 const fail=userMessage=>{throw Object.assign(Error(userMessage),{userMessage})}
 
 const formats=new Map()
@@ -60,21 +62,38 @@ function inQuiet(quiet,t,zone){
  return from<to?at>=from&&at<to:at>=from||at<to
 }
 const resumes=plan=>plan.pause?instant(plan.zone,...calendar(plan.pause),0,0):0
-const heldUntil=plan=>plan.stopAt?plan.stopAt+hold:0
+// What all servers share about one physical Cube, whoever owns the schedule or pressed
+// the button: the last Stop, the last attempt to start it, and a number that grows with
+// every cancellation. It outlives the schedules, so deleting one cannot hide an attempt.
+const blank=owner=>({v:2,owner,account:'',login:'',zone:null,quiet:null,pause:null,cancel:0,cubes:{},intents:[],items:[]})
+const cubeOf=(plan,id)=>plan.cubes[id]??={cancel:0,stopAt:0,attempt:null}
+const heldUntil=(plan,cube)=>plan.cubes[cube]?.stopAt?plan.cubes[cube].stopAt+hold:0
+// A claim is good only while this has not changed.
+const stamp=(plan,item)=>plan.cancel+'.'+(plan.cubes[item.cube]?.cancel||0)
+// Another start of the same Cube that is too recent, also an unconfirmed one.
+function recent(plan,cube,now,own){
+ const a=plan.cubes[cube]?.attempt
+ if(!a||a.id===own)return null
+ const gap=Math.abs(now-a.at)
+ return a.by==='schedule'?gap<spacing?'other':null:gap<manual?'hand':null
+}
 // Why a due time will not start, as far as the settings alone can say.
 function why(plan,item,slot){
  if(slot<resumes(plan))return 'pause'
  if(item.skip===slot)return 'skip'
- if(plan.stopAt&&slot>=plan.stopAt-grace&&slot<heldUntil(plan))return 'stop'
+ const {stopAt}=plan.cubes[item.cube]||{}
+ if(stopAt&&slot>=stopAt-grace&&slot<stopAt+hold)return 'stop'
  if(inQuiet(plan.quiet,slot,plan.zone))return 'quiet'
  return null
 }
 const said={
  skip:'You asked to skip this run.',
- stop:'You had pressed Stop, so Sweep did not start.',
+ stop:'Stop was pressed, so Sweep did not start.',
  quiet:'It was inside your quiet hours.',
  late:'Sweep was not awake in time. It does not catch up later.',
  other:'Another schedule had just started.',
+ hand:'Another start had just been sent.',
+ rooms:'Room cleaning is switched off on this server.',
  changed:'You changed your schedules at that time.',
  lost:'Sweep restarted before it sent the start. Nothing was sent.',
  unclear:'Sweep was interrupted while it sent the start. The Cube may be cleaning. Check it. Sweep did not send it again.',
@@ -84,14 +103,18 @@ const considered=item=>Math.max(item.claimed||0,item.since||0)
 // The next due time that would really start, and is not over yet.
 function next(plan,item,now){
  if(!item.cred||item.cred.until<=now)return null
- for(const t of slots(item,plan.zone,Math.max(considered(item),now-grace),Math.min(item.cred.until,now+400*day)))if(!why(plan,item,t))return t
+ // The same ends as settle(): the last moment of grace still counts, the expiry does not.
+ for(const t of slots(item,plan.zone,Math.max(considered(item),now-grace-1),Math.min(item.cred.until-1,now+400*day)))if(!why(plan,item,t))return t
  return null
 }
 // Take every due time that has come. At most one of them becomes a job. The caller must
 // store the returned plan with a conditional write before it does anything else.
-function settle(old,now,id){
+function settle(old,now,id,{roomRuns=true}={}){
  const plan=structuredClone(old),ready=[],expired=[]
  let changed=false,job=null
+ if(plan.intents.some(x=>Math.abs(now-x.at)>intent)){
+  expired.push(...plan.intents.map(x=>x.n));plan.intents=plan.intents.filter(x=>Math.abs(now-x.at)<=intent);changed=true
+ }
  const note=(item,slot,kind,text,run)=>{item.last={slot,at:now,kind,text,...(run&&{run})};changed=true}
  for(const item of plan.items){
   if(item.run&&now-item.run.at>stuck){
@@ -108,8 +131,8 @@ function settle(old,now,id){
   }
   const slot=slots(item,plan.zone,Math.max(considered(item),now-8*day),now).at(-1)
   if(!slot)continue
-  const reason=why(plan,item,slot)||(now<heldUntil(plan)&&now<=slot+grace?'stop':null)||
-   (now>slot+grace?'late':inQuiet(plan.quiet,now,plan.zone)?'quiet':null)
+  const reason=why(plan,item,slot)||(now<heldUntil(plan,item.cube)&&now<=slot+grace?'stop':null)||
+   (now>slot+grace?'late':inQuiet(plan.quiet,now,plan.zone)?'quiet':item.rooms&&!roomRuns?'rooms':null)
   item.claimed=slot;changed=true
   if(item.skip!==null&&item.skip<=slot)item.skip=null
   if(reason==='pause')continue
@@ -118,15 +141,15 @@ function settle(old,now,id){
  }
  ready.sort((a,b)=>a[0]-b[0])
  for(const [slot,item] of ready){
-  const busy=job||plan.items.some(x=>x.run||x.last&&['started','unclear','stopped','failed'].includes(x.last.kind)&&Math.abs(now-x.last.at)<spacing)
-  if(busy){note(item,slot,'skipped',said.other);continue}
-  item.run={id,slot,at:now,phase:'checking'};job=item
+  const busy=job||plan.items.some(x=>x.run)?'other':recent(plan,item.cube,now)
+  if(busy){note(item,slot,'skipped',said[busy]);continue}
+  item.run={id,slot,at:now,phase:'checking',cancel:stamp(plan,item)};job=item
  }
  return {plan,changed,job,expired}
 }
 // When somebody must look at this plan again, in milliseconds. Null when never.
 function wakeAt(plan,now){
- const times=[]
+ const times=plan.intents.map(x=>x.at+intent+1000)
  for(const item of plan.items){
   if(item.run)times.push(item.run.at+stuck+1000)
   if(!item.cred)continue
@@ -172,16 +195,16 @@ const quietAt=(quiet,time)=>{
  return a<b?time>=a&&time<b:time>=a||time<b
 }
 // What a browser may see. No robot key, sign-in reference or claim.
-function view(plan,now,{alias,signature}={}){
+function view(plan,now,{alias,signature,cube,roomRuns=true}={}){
  if(!plan)return {zone:null,quiet:null,pause:null,heldUntil:null,items:[]}
- const held=heldUntil(plan)
+ const held=heldUntil(plan,cube)
  return {zone:plan.zone,quiet:plan.quiet,pause:resumes(plan)>now?plan.pause:null,heldUntil:held>now?held:null,
   items:plan.items.map(item=>{
    const on=!!item.cred&&item.cred.until>now,here=item.robot===alias
    return {id:item.id,days:item.days,time:item.time,rooms:item.rooms,due:item.due,on,here,
-    until:on?item.cred.until:null,next:next(plan,item,now),skip:on&&item.skip>now?item.skip:null,starting:!!item.run,
+    until:on?item.cred.until:null,next:item.rooms&&!roomRuns?null:next(plan,item,now),roomsOff:!!item.rooms&&!roomRuns,skip:on&&item.skip>now?item.skip:null,starting:!!item.run,
     quiet:quietAt(plan.quiet,item.time),changed:!!(here&&signature&&signature!==item.floor),
-    last:item.last?{slot:item.last.slot,at:item.last.at,kind:item.last.kind,text:item.last.text}:null}
+    last:item.last?{slot:item.last.slot,at:item.last.at,kind:item.last.kind,text:item.last.text,args:item.last.args||[]}:null}
   })}
 }
-module.exports={grace,hold,spacing,stuck,consent,maxItems,validZone,wall,instant,slots,inQuiet,next,why,settle,wakeAt,touch,shape,quietHours,pauseDate,quietAt,view,said}
+module.exports={blank,cubeOf,heldUntil,stamp,recent,manual,intent,grace,hold,spacing,stuck,consent,maxItems,validZone,wall,instant,slots,inQuiet,next,why,settle,wakeAt,touch,shape,quietHours,pauseDate,quietAt,view,said}

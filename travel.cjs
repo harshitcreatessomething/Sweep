@@ -1,5 +1,6 @@
 'use strict'
 const {createHash}=require('node:crypto')
+const {isDeepStrictEqual}=require('node:util')
 const {footprint,learn}=require('./map-engine.cjs')
 const {recorder}=require('./recorder.cjs')
 const {rooms,optimize}=require('./planner.cjs')
@@ -66,6 +67,11 @@ function coverage(read,store,clock={}){
   return age>=0&&age<120000?{x:latest.x,y:latest.y,age}:null
  }
  let graph=0,floorVersion=0,closed=false,mid,grid,projection,catalog=[],revision=0,pending=false,next=0,selected=false
+ // Keep decoded settings out of the shared status, floor history and route previews.
+ let settings={}
+ function profiles(ids,source=settings){
+  return Object.fromEntries(ids.filter(id=>Object.hasOwn(source,id)).map(id=>[id,{...source[id]}]))
+ }
  function recalc(){
   const model={rooms:catalog.map(r=>({id:r.id,center:[r.x,r.y].every(v=>Number.isFinite(v)&&Math.abs(v)<100000)?[r.x,r.y]:null}))}
   projection=grid?learn(model,grid):null
@@ -77,7 +83,7 @@ function coverage(read,store,clock={}){
   if(mid)requested=0
   latest=positionRead=null;requestedAt=-Infinity
   paths=journal()
-  graph++;floorVersion++;mid=id;grid=null;catalog=[];next=0;revision++
+  graph++;floorVersion++;mid=id;grid=null;catalog=[];settings={};next=0;revision++
   try{grid=store?.read('track:'+mid)}catch{}
   recalc()
  }
@@ -99,14 +105,16 @@ function coverage(read,store,clock={}){
  async function refresh(){
   if(pending||closed||Date.now()<next)return
   pending=true;next=Date.now()+90000
-  const version=floorVersion
+  const version=graph
   try{
-   const map=await rooms(read)
-   if(closed||version!==floorVersion)return
+   const map=await rooms(read,true)
+   // A floor switch or a newer RoomRun preflight supersedes this read.
+   if(closed||version!==graph)return
    if(!mid)switchTo(map.mid)
    if(mid!==map.mid)return
-   if(JSON.stringify(map.rooms)!==JSON.stringify(catalog)){
-    graph++;catalog=map.rooms;recalc()
+   const latest=map.roomSettings||{}
+   if(!isDeepStrictEqual(map.rooms,catalog)||!isDeepStrictEqual(latest,settings)){
+    graph++;catalog=map.rooms;settings=latest;recalc()
    }
   }catch{}finally{pending=false}
  }
@@ -198,11 +206,20 @@ function coverage(read,store,clock={}){
   // One floor with exactly these rooms, names, doorways and positions. A schedule keeps
   // this instead of the rooms themselves.
   signature:()=>closed||!mid||mid==='0'||!catalog.length?null:createHash('sha256').update(JSON.stringify([mid,catalog])).digest('hex'),
+  profiles,
+  confirmProfiles(map,ids,reviewed){
+   const latest=map.roomSettings||{}
+   if(isDeepStrictEqual(profiles(ids,latest),reviewed))return true
+   // The floor and room graph already matched. Make the corrected values
+   // available for immediate review without another device request.
+   settings=latest;graph++;revision++
+   return false
+  },
   route(q){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()
    return optimize(catalog,q.ids,q.base,q.focus,q.last,q.avoid,q.first)
   },
-  close(){closed=true;latest=null;clearTrack();tracker.stop(true);grid=projection=null;catalog=[]}
+  close(){closed=true;latest=null;clearTrack();tracker.stop(true);grid=projection=null;catalog=[];settings={}}
  }
 }
 module.exports={coverage}

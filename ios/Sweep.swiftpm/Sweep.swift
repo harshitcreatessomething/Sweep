@@ -2,30 +2,114 @@ import SwiftUI
 import WebKit
 import Network
 
+// The view holds no cookie, transport or path cache. Keep exactly one weak
+// reference to the current page and invalidate pending reads on interruptions.
+@MainActor
+final class ReplaySource {
+    weak var web: WKWebView?
+    private(set) var epoch = UUID()
+    private var version: Int?
+    private var received: Date?
+    private var available: [Int64] = []
+
+    func update(_ frame: FloorFrame?) {
+        if frame == nil || version != frame?.floorVersion { epoch = UUID() }
+        version = frame?.floorVersion
+        received = frame?.received
+        available = frame?.replayIDs ?? []
+    }
+
+    func read(_ run: Int64, version: Int, session: UUID) async -> RunReplay? {
+        guard let page = web else { return nil }
+        func current() -> Bool {
+            guard session == epoch, web === page, !page.isLoading, let url = page.url,
+                  url.scheme == "https", url.host == SweepLinks.host, (url.port ?? 443) == 443,
+                  let received, self.version == version, available.contains(run),
+                  page.window?.windowScene?.activationState == .foregroundActive, !Task.isCancelled else { return false }
+            return (0..<15).contains(Date().timeIntervalSince(received))
+        }
+        guard current() else { return nil }
+        // The overload with two "in" labels returns Void. Always provide
+        // its callback and revalidate the page after receiving the answer.
+        let replay = await RunReplay.request(run) { finish in
+            page.callAsyncJavaScript(
+                "return await window.sweepNativeReplay(run, version)",
+                arguments: ["run": NSNumber(value: run), "version": version], in: nil, in: .page
+            ) { response in
+                switch response {
+                case .success(let value): finish(value)
+                case .failure: finish(nil)
+                }
+            }
+        }
+        return current() ? replay : nil
+    }
+}
+
 // Credentials and control requests stay in the single, origin-restricted web view.
+@MainActor
 struct Portal: UIViewRepresentable {
     @Binding var frame: FloorFrame?
     @Binding var showing: Bool
     @Binding var connection: PortalState
     @Binding var offline: Bool
+    let replays: ReplaySource
+    @Binding var language: SweepLanguage
     static let host = SweepLinks.host
+    static let home = URL(string: "https://" + host + "/")!
 
-    final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        let owner: Portal
+    @MainActor
+    final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, ShortcutPortal {
+        var owner: Portal
+        private var sentLanguage: SweepLanguage?
         let monitor = NWPathMonitor()
         var active = true
+        weak var web: WKWebView?
+        private var pageReady = false
+        private var authenticated = false
+        private var committed = false
 
         init(_ owner: Portal) { self.owner = owner }
+
+        func invalidateShortcuts() {
+            authenticated = false
+            ShortcutRouter.shared.invalidate(self)
+        }
+
+        func respond(to request: CubeRequest) async throws -> String? {
+            guard active, committed, pageReady, authenticated, !owner.offline, owner.connection == .ready,
+                  let frame = owner.frame, (0..<15).contains(Date().timeIntervalSince(frame.received)),
+                  let web, web.url == Portal.home, !web.isLoading,
+                  let scene = web.window?.windowScene, scene.activationState != .background else { return nil }
+            if request.showControls { owner.showing = true }
+            return try await web.callAsyncJavaScript("return await window.sweepShortcut(action,room)",
+                                                    arguments: request.arguments, in: nil, contentWorld: .page) as? String
+        }
+
+        func syncLanguage(_ web: WKWebView) {
+            guard active, !web.isLoading, let url = web.url, url.scheme == "https",
+                  url.host == Portal.host, (url.port ?? 443) == 443,
+                  url.user == nil, url.password == nil, sentLanguage != owner.language else { return }
+            sentLanguage = owner.language
+            web.callAsyncJavaScript("window.sweepLanguage?.(code)",
+                                    arguments: ["code": owner.language.rawValue],
+                                    in: nil, in: .page) { _ in }
+        }
 
         func observePath() {
             monitor.pathUpdateHandler = { [weak self] path in
                 let lost = path.status != .satisfied
                 DispatchQueue.main.async {
                     guard let self, self.active else { return }
+                    if lost { self.invalidateShortcuts() }
                     if self.owner.offline && !lost && self.owner.frame != nil {
                         self.owner.connection = .interrupted
                     }
+                    if lost { self.owner.replays.update(nil) }
                     self.owner.offline = lost
+                    #if SWEEP_WIDGETS
+                    if lost { LiveUpdates.shared.disconnected() }
+                    #endif
                 }
             }
             monitor.start(queue: DispatchQueue(label: "Sweep.Path"))
@@ -41,12 +125,25 @@ struct Portal: UIViewRepresentable {
                 UIApplication.shared.open(page)
                 return
             }
+            // The signed-out demo is an inline, sandboxed child. It cannot
+            // navigate the portal or use the main frame's message handlers.
+            if active, committed, !authenticated, webView === web, webView.url == Portal.home,
+               action.sourceFrame.isMainFrame, action.targetFrame?.isMainFrame == false,
+               url?.absoluteString == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
             let permitted = url?.scheme == "https" && url?.host == Portal.host
                 && (url?.port ?? 443) == 443 && action.targetFrame?.isMainFrame == true
             decisionHandler(active && permitted ? .allow : .cancel)
         }
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            if active, committed, !authenticated, webView === web, webView.url == Portal.home,
+               !response.isForMainFrame, response.response.url?.absoluteString == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
             guard active, let http = response.response as? HTTPURLResponse,
                   http.url?.scheme == "https", http.url?.host == Portal.host,
                   (http.url?.port ?? 443) == 443, (200..<300).contains(http.statusCode) else {
@@ -58,8 +155,15 @@ struct Portal: UIViewRepresentable {
         }
         private func fail(_ error: Error? = nil) {
             guard active else { return }
+            invalidateShortcuts()
+            pageReady = false
             if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
+            owner.replays.update(nil)
+            committed = false
             owner.connection = .failed
+            #if SWEEP_WIDGETS
+            LiveUpdates.shared.disconnected()
+            #endif
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             fail(error)
@@ -67,9 +171,29 @@ struct Portal: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             fail(error)
         }
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            guard active else { return }
+            if pageReady || authenticated { invalidateShortcuts() }
+            pageReady = false
+            committed = false
+            owner.replays.update(nil)
+            owner.frame = nil
+            owner.showing = true
+        }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            guard active, webView === owner.replays.web else { return }
+            if authenticated { invalidateShortcuts() }
+            committed = true
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard active, owner.connection != .interrupted else { return }
+            guard active else { return }
+            guard committed, webView === web else { return }
+            pageReady = true
+            sentLanguage = nil
+            syncLanguage(webView)
+            guard owner.connection != .interrupted else { return }
             owner.connection = .ready
+            if authenticated { ShortcutRouter.shared.ready(self) }
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             guard active else { return }
@@ -79,44 +203,91 @@ struct Portal: UIViewRepresentable {
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let origin = message.frameInfo.securityOrigin
-            guard active, message.frameInfo.isMainFrame, origin.protocol == "https",
+            guard active, committed, message.webView === web, message.webView === owner.replays.web, message.frameInfo.isMainFrame, origin.protocol == "https",
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
+            if message.name == "sweepLanguage" {
+                guard let code = message.body as? String, let language = SweepLanguage(rawValue: code) else { return }
+                sentLanguage = language
+                owner.language = language
+                return
+            }
+            guard message.name == "sweepFrame" else { return }
             if message.body is NSNull {
+                invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.clear()
+                #endif
+                owner.replays.update(nil)
                 owner.frame = nil
                 owner.showing = true
                 owner.connection = .ready
                 return
             }
+            // Follows the empty frame after an actual sign-out or deletion.
+            if message.body as? String == "signedOut" {
+                invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.signedOut()
+                #endif
+                return
+            }
             if message.body as? String == "reconnecting" {
+                invalidateShortcuts()
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.disconnected()
+                #endif
+                owner.replays.update(nil)
                 owner.connection = .interrupted
                 return
             }
             guard JSONSerialization.isValidJSONObject(message.body),
                   let bytes = try? JSONSerialization.data(withJSONObject: message.body),
                   bytes.count < 3_000_000,
-                  let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
-                  next.isValid else { return }
+                  var next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
+                  next.isValid else { invalidateShortcuts(); owner.replays.update(nil); return }
             owner.connection = .ready
             if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
+            owner.replays.update(next)
+            next.sessionEpoch = owner.replays.epoch
             owner.frame = next
+            if !owner.offline && web?.url == Portal.home {
+                authenticated = true
+                if pageReady { ShortcutRouter.shared.ready(self) }
+            }
+            #if SWEEP_WIDGETS
+            if !owner.offline { LiveUpdates.shared.receive(next) }
+            #endif
         }
     }
     func makeCoordinator() -> Bridge { Bridge(self) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "sweepFrame")
+        config.userContentController.add(context.coordinator, name: "sweepLanguage")
         let web = WKWebView(frame: .zero, configuration: config)
+        replays.web = web
         web.navigationDelegate = context.coordinator
+        context.coordinator.web = web
+        ShortcutRouter.shared.attach(context.coordinator)
         context.coordinator.observePath()
-        web.load(URLRequest(url: URL(string: "https://" + Self.host + "/")!))
+        web.load(URLRequest(url: Self.home))
         return web
     }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.owner = self
+        context.coordinator.syncLanguage(uiView)
+    }
     static func dismantleUIView(_ web: WKWebView, coordinator: Bridge) {
         coordinator.active = false
+        coordinator.invalidateShortcuts()
+        if coordinator.owner.replays.web === web {
+            coordinator.owner.replays.update(nil)
+            coordinator.owner.replays.web = nil
+        }
         coordinator.monitor.cancel()
         web.navigationDelegate = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "sweepFrame")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "sweepLanguage")
         web.stopLoading()
     }
 }
@@ -125,6 +296,35 @@ private extension Color {
     init(rgb: Int) {
         self.init(.sRGB, red: Double(rgb >> 16 & 255) / 255,
                   green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
+private struct LanguageKey: EnvironmentKey {
+    static let defaultValue = SweepLanguage.en
+}
+
+extension EnvironmentValues {
+    var sweepLanguage: SweepLanguage {
+        get { self[LanguageKey.self] }
+        set { self[LanguageKey.self] = newValue }
+    }
+}
+
+private struct LanguageMenu: View {
+    @AppStorage("sweep.language") private var language = SweepLanguage.preferred()
+
+    var body: some View {
+        Menu {
+            Picker(language("Language"), selection: $language) {
+                ForEach(SweepLanguage.allCases, id: \.self) { option in
+                    Text(option.name).tag(option)
+                }
+            }.pickerStyle(.inline)
+        } label: {
+            Label(language("Language") + " · " + language.name, systemImage: "globe")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+        }
     }
 }
 
@@ -162,6 +362,7 @@ enum Finish: String, CaseIterable {
 }
 
 struct Plan: View {
+    @Environment(\.sweepLanguage) private var language
     let frame: FloorFrame
     let date: Date
     let showTrail: Bool
@@ -170,14 +371,15 @@ struct Plan: View {
     @State private var following = false
     @State private var focus: CGPoint?
     private var target: CGPoint? {
-        guard age < 15, let fix = frame.location else { return nil }
+        guard let fix = frame.currentFix(at: date) else { return nil }
         return CGPoint(x: fix.x, y: fix.y)
     }
     private var mapValue: String {
-        var details = ["Zoom \(Int(scale * 100)) percent"]
-        if rooms, let inspected { details.append("Selected room, " + inspected.name) }
-        if let current = frame.room(at: date) { details.append("Cube in " + current.name) }
-        if following { details.append("Following Cube") }
+        let zoom = Int(scale * 100).formatted(.number.locale(language.locale))
+        var details = [language("Zoom {0} percent", zoom)]
+        if rooms, let inspected { details.append(language("Selected room, {0}", inspected.name)) }
+        if let current = frame.room(at: date) { details.append(language("Cube in {0}", current.name)) }
+        if following { details.append(language("Following Cube")) }
         return details.joined(separator: ". ")
     }
     private func fit() {
@@ -255,7 +457,7 @@ struct Plan: View {
             }
             if let fix = frame.location, age < 120 {
                 let p = project(fix.x,fix.y)
-                let shade = age < 15 ? palette.accent : palette.muted
+                let shade = target == nil ? palette.muted : palette.accent
                 func disk(_ r: CGFloat) -> Path {
                     Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
                 }
@@ -283,11 +485,11 @@ struct Plan: View {
         })
         .clipped()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rooms ? "Floor plan, " + frame.mapSummary :
-                            (frame.walls.isEmpty ? "No reported walls" : "Reported walls"))
+        .accessibilityLabel(rooms ? language("Floor plan, {0}", frame.mapSummary(in: language)) :
+                            (frame.walls.isEmpty ? language("No reported walls") : language("Reported walls")))
         .accessibilityValue(mapValue)
-        .accessibilityHint(frame.directory("").isEmpty ? "Swipe up or down to zoom." :
-            "Swipe up or down to zoom. Use Rooms to hear names and sizes.")
+        .accessibilityHint(frame.directory("").isEmpty ? language("Swipe up or down to zoom.") :
+            language("Swipe up or down to zoom. Use Rooms to hear names and sizes."))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: scale = min(5, scale + 0.5)
@@ -301,9 +503,9 @@ struct Plan: View {
         let description = VStack(alignment: .leading, spacing: 2) {
             Text(room.name).font(.subheadline.bold()).foregroundStyle(palette.ink)
             if let area = room.area, area > 0 {
-                Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
+                Text(language.area(area))
                     .font(.caption).foregroundStyle(palette.muted)
-                    .accessibilityLabel("About \(area, format: .number.precision(.fractionLength(1))) square metres")
+                    .accessibilityLabel(language.area(area, spoken: true))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -315,7 +517,7 @@ struct Plan: View {
             }.frame(maxHeight: 100)
             Button { inspected = nil } label: {
                 Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-            }.accessibilityLabel("Close room details")
+            }.accessibilityLabel(language("Close room details"))
         }
         .padding(.leading, 14).padding(.vertical, 4)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
@@ -343,9 +545,9 @@ struct Plan: View {
                     Image(systemName:"square.dashed").font(.title)
                         .foregroundStyle(palette.accent)
                         .accessibilityHidden(true)
-                    Text("Waiting for walls").font(.title2.bold())
+                    Text(language("Waiting for walls")).font(.title2.bold())
                     if !typeSize.isAccessibilitySize {
-                        Text("Sweep draws only wall segments sent by your Cube.")
+                        Text(language("Sweep draws only wall segments sent by your Cube."))
                             .foregroundStyle(palette.muted).frame(maxWidth:280)
                     }
                 }.multilineTextAlignment(.center).allowsHitTesting(false)
@@ -371,14 +573,14 @@ struct Plan: View {
                         browsing = true
                     } label: {
                         ViewThatFits(in: .horizontal) {
-                            Label("Rooms", systemImage: "list.bullet").fixedSize()
+                            Label(language("Rooms"), systemImage: "list.bullet").fixedSize()
                             Image(systemName: "list.bullet")
                         }
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .background(palette.surface, in: Capsule())
                     }
-                    .accessibilityLabel("Rooms")
-                    .accessibilityHint("Search by name, hear room sizes and locate a room on the floor plan.")
+                    .accessibilityLabel(language("Rooms"))
+                    .accessibilityHint(language("Search by name, hear room sizes and locate a room on the floor plan."))
                     if showTrail && !frame.recent(at: date).isEmpty {
                         Button {
                             recentOnly = true
@@ -389,8 +591,8 @@ struct Plan: View {
                                 .foregroundStyle(palette.onAction)
                                 .background(palette.accent, in: Circle())
                         }
-                        .accessibilityLabel("Recent rooms")
-                        .accessibilityHint("Find the last reported positions from the past five minutes.")
+                        .accessibilityLabel(language("Recent rooms"))
+                        .accessibilityHint(language("Find the last reported positions from the past five minutes."))
                     }
                 }
                 .font(.subheadline.weight(.semibold))
@@ -413,8 +615,8 @@ struct Plan: View {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .frame(width: 46, height: 46).background(palette.surface, in: Circle())
                     }
-                    .accessibilityLabel("Fit floor")
-                    .accessibilityHint("Resets zoom and stops following the Cube.")
+                    .accessibilityLabel(language("Fit floor"))
+                    .accessibilityHint(language("Resets zoom and stops following the Cube."))
                     Button {
                         guard let target else { return }
                         following.toggle()
@@ -432,9 +634,9 @@ struct Plan: View {
                     }
                     .disabled(target == nil)
                     .opacity(target == nil ? 0.42 : 1)
-                    .accessibilityLabel(following ? "Stop following robot" : "Follow robot")
+                    .accessibilityLabel(following ? language("Stop following robot") : language("Follow robot"))
                     .accessibilityAddTraits(following ? .isSelected : [])
-                    .accessibilityHint(target == nil ? "Waiting for a fresh position." : "Centres the map on fresh positions. Drag to stop following.")
+                    .accessibilityHint(target == nil ? language("Waiting for a fresh position.") : language("Centres the map on fresh positions. Drag to stop following."))
                 }
             }
             .foregroundStyle(palette.accent)
@@ -444,6 +646,7 @@ struct Plan: View {
 }
 
 struct Dashboard: View {
+    @Environment(\.sweepLanguage) private var language
     let frame: FloorFrame
     @Binding var showing: Bool
     @Environment(\.colorScheme) private var scheme
@@ -451,7 +654,12 @@ struct Dashboard: View {
     private var palette: Finish.Palette { finish.palette(scheme) }
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
+    var loadReplay: ReplayLoader? = nil
     @State private var showingHistory = false
+    #if SWEEP_WIDGETS
+    @AppStorage("sweep.widgets") private var widgets = false
+    #endif
+    @State private var threeD = false
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
@@ -459,8 +667,8 @@ struct Dashboard: View {
                 .foregroundStyle(palette.accent).frame(width: 58, height: 58)
                 .background(palette.accent.opacity(0.09), in: Circle())
                 .accessibilityHidden(true)
-            Text(notice.title).font(.title3.bold())
-            Text(notice.detail).foregroundStyle(palette.muted)
+            Text(language(notice.title)).font(.title3.bold())
+            Text(language(notice.detail)).foregroundStyle(palette.muted)
         }
         .accessibilityElement(children: .combine)
         .multilineTextAlignment(.center).frame(maxWidth: 320).padding(.horizontal, 18)
@@ -474,21 +682,38 @@ struct Dashboard: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text("My home").font(typeSize.isAccessibilitySize ? .title2.bold() : .largeTitle.bold())
+                Text(language("My home")).font(typeSize.isAccessibilitySize ? .title2.bold() : .largeTitle.bold())
                     .accessibilityAddTraits(.isHeader)
                 if frame.mapNotice == nil {
-                    Text(frame.mapSummary).font(.subheadline).monospacedDigit()
+                    Text(frame.mapSummary(in: language)).font(.subheadline).monospacedDigit()
                         .foregroundStyle(palette.muted)
                 }
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if frame.mapNotice == nil && Home3DCamera.confirmed(frame) {
+                Button {
+                    threeD.toggle()
+                } label: {
+                    Text(language(threeD ? "2D" : "3D")).font(.headline)
+                        .frame(minWidth: 46, minHeight: 46)
+                        .background(palette.surface, in: Capsule())
+                }
+                .accessibilityLabel(language(threeD ? "Show flat map" : "Show 3D home"))
+            }
             Menu {
-                Button("Cleaning history", systemImage: "calendar") { showingHistory = true }
-                Toggle("Room colours",isOn:$showRooms)
-                Toggle("Recent positions · 5 min", isOn: $showTrail)
-                Picker("Appearance",selection:$finish) {
+                Button(language("Cleaning history"), systemImage: "calendar") { showingHistory = true }
+                #if SWEEP_WIDGETS
+                Toggle(language("Widgets and Live Activity"), isOn: $widgets)
+                    .accessibilityHint(language("Shares status, battery and the last run with this phone’s Lock Screen."))
+                #endif
+                if !threeD || !Home3DCamera.confirmed(frame) {
+                    Toggle(language("Room colours"),isOn:$showRooms)
+                    Toggle(language("Recent positions · 5 min"), isOn: $showTrail)
+                }
+                LanguageMenu()
+                Picker(language("Appearance"),selection:$finish) {
                     ForEach(Finish.allCases,id: \.self) { style in
-                        Text(style.rawValue).tag(style)
+                        Text(language(style.rawValue)).tag(style)
                     }
                 }
             } label: {
@@ -496,14 +721,16 @@ struct Dashboard: View {
                     .foregroundStyle(palette.accent).background(palette.surface, in: Circle())
                     .shadow(color: .black.opacity(0.07), radius: 7, y: 3)
             }
-            .accessibilityLabel("Cleaning history, map layers and appearance")
-            .accessibilityValue(finish.rawValue)
+            .accessibilityLabel(language("Cleaning history, map layers, language and appearance"))
+            .accessibilityValue(language(finish.rawValue))
         }.padding(.horizontal, 22)
     }
 
     @ViewBuilder private func floorView(at date: Date) -> some View {
         if let notice = frame.mapNotice {
             noticeView(notice)
+        } else if threeD && Home3DCamera.confirmed(frame) {
+            Home3D(frame: frame, date: date).id(frame.floorVersion)
         } else {
             Plan(frame: frame, date: date, showTrail: showTrail, rooms: $showRooms, palette: palette)
                 .id(frame.floorVersion)
@@ -513,7 +740,7 @@ struct Dashboard: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tick in
             let status = statusPanel(age: frame.age(tick.date),
-                                     place: frame.room(at: tick.date)?.name ?? "Position received",
+                                     place: frame.room(at: tick.date)?.name ?? language("Position received"),
                                      stale: frame.statusIsStale(at: tick.date))
             GeometryReader { viewport in
                 if typeSize >= .xxxLarge {
@@ -547,7 +774,16 @@ struct Dashboard: View {
         }
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink).tint(palette.accent)
-        .sheet(isPresented: $showingHistory) { CleaningHistoryView(runs: frame.history?.runs) }
+        .sheet(isPresented: $showingHistory) {
+            CleaningHistoryView(runs: frame.history?.runs, frame: frame, loadReplay: loadReplay)
+                .id(frame.sessionEpoch)
+        }
+        #if SWEEP_WIDGETS
+        .onChange(of: widgets) { _, enabled in
+            if enabled { LiveUpdates.shared.receive(frame) }
+            else { LiveUpdates.shared.clear() }
+        }
+        #endif
     }
 
     private func statusPanel(age: Int, place: String, stale: Bool) -> some View {
@@ -555,25 +791,29 @@ struct Dashboard: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 8))
         let fresh = age < 15 && !stale
-        let position = fresh ? place : (age >= 120 ? "Position unavailable" : "Last known position")
-        let updated = age >= 120 ? "Waiting for the next reading" :
-            (age == 0 ? "Updated just now" : age == 1 ? "Updated 1 second ago" : "Updated \(age) seconds ago")
+        let position = fresh ? place : (age >= 120 ? language("Position unavailable") : language("Last known position"))
+        let updated = age >= 120 ? language("Waiting for the next reading") :
+            (age == 0 ? language("Updated just now") :
+             language.counted(age, "Updated {0} second ago", "Updated {0} seconds ago"))
         return VStack(alignment:.leading,spacing:16) {
             layout {
                 VStack(alignment:.leading,spacing:4) {
                     Text("Yeedi Cube").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(stale ? "Waiting for status" : frame.state).foregroundStyle(palette.muted)
+                    Text(stale ? language("Waiting for status") : language.status(frame.state, label: frame.stateLabel))
+                        .fixedSize(horizontal: false, vertical: true).foregroundStyle(palette.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !stale, let level = frame.battery, (0...100).contains(level) {
+                    let number = level.formatted(.number.locale(language.locale))
                     ViewThatFits(in: .horizontal) {
-                        Label("\(level)%", systemImage: "battery.\(level/25*25)percent").fixedSize()
-                        Text("Battery \(level)%").fixedSize(horizontal: false, vertical: true)
+                        Label((Double(level) / 100).formatted(.percent.locale(language.locale)),
+                              systemImage: "battery.\(level/25*25)percent").fixedSize()
+                        Text(language("Battery {0}%", number)).fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(palette.accent).monospacedDigit().layoutPriority(1)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Battery")
-                    .accessibilityValue("\(level) percent")
+                    .accessibilityLabel(language("Battery"))
+                    .accessibilityValue(language("{0} percent", number))
                 }
             }
             HStack(spacing: 12) {
@@ -589,10 +829,10 @@ struct Dashboard: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Cube position")
+            .accessibilityLabel(language("Cube position"))
             .accessibilityValue(position + ". " + updated)
             Button { showing = true } label: {
-                Label(frame.mapNotice?.action ?? "Open controls",
+                Label(language(frame.mapNotice?.action ?? "Open controls"),
                       systemImage: frame.mapNotice == nil ? "slider.horizontal.3" : "arrow.right")
                     .font(.headline).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -601,7 +841,7 @@ struct Dashboard: View {
                     .foregroundStyle(palette.onAction)
                     .background(palette.action, in: RoundedRectangle(cornerRadius: 27))
             }
-            .accessibilityHint("Opens the control page, including Stop when enabled.")
+            .accessibilityHint(language("Opens the control page, including Stop when enabled."))
         }
         .padding(typeSize.isAccessibilitySize ? 16 : 24)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 32))
@@ -611,11 +851,13 @@ struct Dashboard: View {
 
 struct Home: View {
     @AppStorage("sweep.introSeen") private var introSeen = false
+    @AppStorage("sweep.language") private var language = SweepLanguage.preferred()
     @State private var frame: FloorFrame?
     @State private var showing = true
     @State private var connection = PortalState.loading
     @State private var offline = false
     @State private var retry = 0
+    @State private var replays = ReplaySource()
     @Environment(\.scenePhase) private var phase
 
     private func tip(_ symbol: String, _ title: String, _ detail: String) -> some View {
@@ -635,27 +877,43 @@ struct Home: View {
             VStack(alignment: .leading, spacing: 24) {
                 Image(systemName: "house.and.flag.fill").foregroundStyle(.tint)
                     .font(.largeTitle).accessibilityHidden(true)
-                Text("Welcome to Sweep").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                tip("person.crop.circle", "Connect your Cube",
-                    "Sign in on the hosted page with your Yeedi account and choose your region.")
-                tip("map", "Find your way around",
-                    "The map appears when your Cube shares a floor. Open controls to return to the page.")
-                tip("eye", "Supervise cleaning",
-                    "Keep the Cube in sight. If Sweep loses contact, use the button on the Cube to stop it.")
-                Button { introSeen = true } label: {
-                    Text("Continue to Sweep").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityHint("Opens the sign-in page without starting a cleaning.")
-                HStack(spacing: 24) {
-                    Link("Privacy", destination: SweepLinks.privacy).frame(minHeight: 44)
-                    Link("Support", destination: SweepLinks.support).frame(minHeight: 44)
-                }
-                .frame(maxWidth: .infinity)
+                LanguageMenu()
+                Text(language("Welcome to Sweep")).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                tip("person.crop.circle", language("Connect your Cube"),
+                    language("Sign in on the hosted page with your Yeedi account and choose your region."))
+                tip("map", language("Find your way around"),
+                    language("The map appears when your Cube shares a floor. Open controls to return to the page."))
+                tip("eye", language("Supervise cleaning"),
+                    language("Keep the Cube in sight. If Sweep loses contact, use the button on the Cube to stop it."))
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(24).frame(maxWidth: 560)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                Button { introSeen = true } label: {
+                    Text(language("Continue to Sweep")).font(.headline)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint(language("Opens the sign-in page without starting a cleaning."))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { links }.fixedSize()
+                    VStack(spacing: 4) { links }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity).background(.regularMaterial)
+        }
+    }
+
+    @ViewBuilder private var links: some View {
+        Link(language("Privacy"), destination: SweepLinks.privacy).frame(minHeight: 44)
+        Link(language("Support"), destination: SweepLinks.support).frame(minHeight: 44)
     }
 
     @ViewBuilder private func connectionBar(_ note: String) -> some View {
@@ -666,14 +924,14 @@ struct Home: View {
             Text(note).font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.updatesFrequently)
             if connection == .failed {
-                Button("Try again") {
+                Button(language("Try again")) {
                     frame = nil
                     showing = true
                     connection = .retrying
                     retry += 1
                 }
                 .frame(minHeight: 44)
-                .accessibilityHint("Reopens Sweep. No cleaning command will be repeated.")
+                .accessibilityHint(language("Reopens Sweep. No cleaning command will be repeated."))
             }
         }
         .padding(.horizontal).padding(.vertical, 6)
@@ -687,14 +945,17 @@ struct Home: View {
         ZStack {
             VStack(spacing: 0) {
                 if showing && frame != nil {
-                    Button("Back to map", systemImage: "chevron.left") { showing = false }
+                    Button(language("Back to map"), systemImage: "chevron.left") { showing = false }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal)
                 }
-                Portal(frame: $frame, showing: $showing, connection: $connection, offline: $offline).id(retry)
+                Portal(frame: $frame, showing: $showing, connection: $connection, offline: $offline, replays: replays, language: $language).id(retry)
             }
             .allowsHitTesting(showing).accessibilityHidden(!showing)
             if let frame, !showing {
-                Dashboard(frame: frame.displayed(disconnected: offline || connection != .ready), showing: $showing)
+                Dashboard(frame: frame.displayed(disconnected: offline || connection != .ready), showing: $showing,
+                          loadReplay: { run, version, session in
+                              await replays.read(run, version: version, session: session)
+                          })
             }
         }
         // A failed status read must never cover the Stop control or reload an edit.
@@ -702,7 +963,7 @@ struct Home: View {
             TimelineView(.periodic(from: .now, by: 1)) { tick in
                 let lost = frame.map { tick.date.timeIntervalSince($0.received) >= 15 } ?? false
                 if let note = connection.notice(offline: offline, heartbeatLost: lost) {
-                    connectionBar(note)
+                    connectionBar(language(note))
                 }
             }
         }
@@ -712,6 +973,8 @@ struct Home: View {
         Group {
             if introSeen { session } else { welcome }
         }
+        .environment(\.locale, language.locale)
+        .environment(\.sweepLanguage, language)
         .accessibilityHidden(phase != .active)
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
     }

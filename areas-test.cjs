@@ -130,6 +130,21 @@ test('the rectangle for an area stays inside it and passes the server check',()=
  const walled={...floor,walls:[{room:null,points:[[2000,0],[2000,5000]]}]},rect=areaBox(splitRoom(room,'x',50)[0],walled)
  assert.ok(hostedPlan(rect,walled));assert.ok(rect[0]>2000||rect[2]<2000)
 })
+test('an area rectangle goes around no-go zones and may cover a no-mop zone',()=>{
+ const marks=require('./zone-marks.cjs'),room=box(0,0,8000,5000)
+ const at=(go,mop=[])=>({rooms:[line('1',room)],walls:[],zones:{go:{at:1,list:go},mop:{at:1,list:mop}}})
+ const free=areaBox(room,at([]))
+ for(const go of [[[[3000,1000],[4200,1000],[4200,2200],[3000,2200]]],[[[2500,0],[2500,5000]]],[[[0,2400],[8000,2600]]]]){
+  const floor=at(go),rect=areaBox(room,floor),hit=marks.spot(floor,rect)
+  assert.deepEqual(hostedPlan(rect,floor).box,rect)
+  assert.equal(hit.noGo||hit.line,false)
+  assert.ok((rect[2]-rect[0])*(rect[3]-rect[1])<(free[2]-free[0])*(free[3]-free[1]))
+ }
+ // Nothing is left when the whole area is closed off.
+ assert.equal(areaBox(room,at([[[-100,-100],[8100,-100],[8100,5100],[-100,5100]]])),null)
+ const wet=at([],[[[3000,1000],[4200,1000],[4200,2200],[3000,2200]]])
+ assert.deepEqual(areaBox(room,wet),free);assert.equal(marks.spot(wet,free).noMop,true)
+})
 test('narrow areas give no rectangle and long ones stop at ten metres',()=>{
  const hall=box(0,0,8000,1059)
  assert.equal(areaBox(hall,{rooms:[line('1',hall)],walls:[]}),null)
@@ -162,4 +177,25 @@ test('300 seeded rooms with corners, slants and walls: every rectangle is valid 
   }
  }
  assert.ok(found>300,String(found))
+})
+
+test('an older open tab cannot flatten a room with several areas, the current page and a reset can',async t=>{
+ const {cloud,square,d1,boot,browser}=require('./archive-fixture.cjs')
+ cloud.reset()
+ const net=await d1(t),proc=await boot(t,net.archive()),b=browser()
+ await b.open(proc);proc.draw([square('1')]);await b.read(proc)
+ const names=['Sofa','Table','Door'],cuts=[{part:0,axis:'x',percent:50},{part:1,axis:'y',percent:50}]
+ assert.equal((await b.name(proc,'1',names,{cuts})).status,200)
+ // What the page of 2ad3b6f sends when its owner renames the room it shows as one.
+ const old=browser(undefined,b.backup);await old.open(proc);await old.read(proc)
+ assert.equal((await old.name(proc,'1',['Sofa'],{axis:'',percent:50})).status,409)
+ await b.read(proc);assert.deepEqual(b.floor.edits['1'],{names,cuts})
+ assert.equal((await b.name(proc,'1',['Lounge'],{axis:'',percent:50,areas:true})).status,200)
+ assert.deepEqual(b.names(),{1:'Lounge'})
+ assert.equal((await b.name(proc,'1',names,{cuts})).status,200)
+ assert.equal((await old.read(proc)).status,200)
+ assert.equal((await old.call(proc,{op:'edit',room:'1',revision:old.floor.revision,reset:true})).status,200)
+ assert.deepEqual(old.floor.edits,{})
+ // The page says that it knows areas.
+ assert.match(require('./web-page.cjs').page(),/op:'edit',room,revision:floor\.revision,areas:true/)
 })

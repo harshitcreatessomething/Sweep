@@ -1,7 +1,7 @@
 'use strict'
 // What the run history can say about the home. Pure rules, shared by the page
 // and the tests. A run is a report that a room was a target, never that it is clean.
-const fallbackDays=7,minRateRuns=3,keptRuns=30
+const fallbackDays=7,minRateRuns=3,keptRuns=30,wholeHome=180
 
 // Calendar days in the browser's zone. Counting hours would be off around a clock change.
 function dayNumber(t){
@@ -16,8 +16,10 @@ function median(values){
 }
 // A run without room numbers counts for every room. Otherwise daily whole-home
 // cleaning would leave every room due. A spot covers one rectangle, so it counts for none.
+// Nor does a start that Sweep saw end within three minutes: nobody's home was cleaned in that.
+const stopped=r=>!r.partial&&!(r.seconds>=wholeHome)
 function roomRecord(history,id,now){
- const runs=history.filter(r=>r.rooms.length?r.rooms.includes(id):!r.spot)
+ const runs=history.filter(r=>r.rooms.length?r.rooms.includes(id):!r.spot&&!stopped(r))
  if(!runs.length)return {last:null,whole:false,days:null,usual:fallbackDays,own:false,due:false}
  const latest=runs.reduce((a,b)=>b.at>a.at?b:a)
  // Two runs on one day are one visit. A split record must not shrink the usual gap.

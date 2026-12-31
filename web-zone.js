@@ -19,9 +19,11 @@ function zoneBox(a,b){
 // The largest rectangle inside one area that is 1 to 10 m per side and clear of every
 // room edge and reported wall. Lines run through the corners plus an even spacing, so a
 // slanted edge only makes the result smaller, never wrong. The server checks it again.
+// No-go lines and areas that the Cube reported are kept out as well.
 function areaBox(ring,floor){
  const gap=30,least=1000,most=10000
- const edges=[...floor.rooms,...floor.walls].flatMap(l=>l.points.slice(1).map((p,i)=>[l.points[i],p]))
+ const banned=(floor.zones?.go?.list||[]).map(p=>p.length>2?[...p,p[0]]:p)
+ const edges=[...floor.rooms.map(l=>l.points),...floor.walls.map(l=>l.points),...banned].flatMap(l=>l.slice(1).map((p,i)=>[l[i],p]))
  const grid=[0,1].map(k=>{
   const own=ring.map(p=>p[k]),lo=Math.ceil(Math.min(...own)),hi=Math.floor(Math.max(...own))
   const even=[lo,lo+gap,hi-gap,hi],step=Math.max(100,Math.ceil((hi-lo)/120))
@@ -34,12 +36,14 @@ function areaBox(ring,floor){
  const [xs,ys]=grid,w=xs.length-1,h=ys.length-1
  if(w<1||h<1)return null
  const free=Array.from({length:h},(_,j)=>{
-  const y=(ys[j]+ys[j+1])/2,cross=[]
-  for(let i=1;i<ring.length;i++){
-   const [a,b]=ring[i-1],[c,d]=ring[i]
-   if((b>y)!==(d>y))cross.push(a+(c-a)*(y-b)/(d-b))
-  }
-  return Uint8Array.from({length:w},(_,i)=>cross.filter(x=>x<(xs[i]+xs[i+1])/2).length%2)
+  const y=(ys[j]+ys[j+1])/2
+  const across=line=>line.slice(1).flatMap(([c,d],i)=>{
+   const [a,b]=line[i]
+   return (b>y)!==(d>y)?[a+(c-a)*(y-b)/(d-b)]:[]
+  })
+  const inside=(cross,x)=>cross.filter(v=>v<x).length%2
+  const own=across(ring),out=banned.filter(p=>p.length>3).map(across)
+  return Uint8Array.from({length:w},(_,i)=>{const x=(xs[i]+xs[i+1])/2;return inside(own,x)&&!out.some(o=>inside(o,x))})
  })
  // The dividers between areas may be touched. Room edges and walls may not.
  function block(a,b,touch){

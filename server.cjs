@@ -122,6 +122,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   if(hosted?.zones)outline=null
   if(currentMid)editor?.revoke()
   currentMid=mid;book.load(mid);book.state(lastState)
+  readZones(mid)
+ }
+ // No-go and no-mop zones are read once when the floor changes, never in a poll.
+ function readZones(mid){
+  const selected=bot,target=book
+  if(!selected||mid==='0')return
+  require('./zone-marks.cjs').read((name,data)=>request(selected,name,data,AbortSignal.timeout(6000)),mid)
+   .then(found=>{if(selected===bot&&target===book)target.zones(mid,found)}).catch(()=>{})
  }
  function startFeed(selected){
   if(!listen)return
@@ -463,6 +471,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }else if(q.op==='sensors'){
    if(!bot||!verified)fail('Select your robot and verify battery first.')
    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')
+   // Zones changed in the Yeedi app show after a floor change or here, when the owner asks.
+   if(hosted&&currentMid&&q.batch===0)readZones(currentMid)
    const slice=Object.keys(checks).slice(q.batch*2,q.batch*2+2)
    const rows=await Promise.all(slice.map(async key=>{
     const report=key==='Cleaning'?book?.captureJob?.():null
@@ -565,9 +575,10 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  async function checkRooms(plan){
   if(!bot||!verified||!hosted?.remote||!coverage)fail('Select the Cube again.')
   const selected=bot,signal=AbortSignal.timeout(5500)
-  const map=await planner.rooms((n,d)=>request(selected,n,d,signal))
+  const map=await planner.rooms((n,d)=>request(selected,n,d,signal),!!plan.roomProfiles)
   if(signal.aborted||bot!==selected||!coverage?.matches(map,plan.graph)||
     !plan.ids.every(id=>map.rooms.some(room=>room.id===id)))fail('Map changed. Compare rooms again.')
+  if(plan.roomProfiles&&!coverage.confirmProfiles(map,plan.ids,plan.roomProfiles))fail('Saved room settings changed. Compare rooms again.')
   return map.mid
  }
  // A cached catalog can outlive a floor switch. Once room and status reads

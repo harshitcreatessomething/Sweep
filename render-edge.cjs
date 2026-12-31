@@ -1,10 +1,11 @@
 'use strict'
-// Read-only by default. The single tester can opt into a separate remote. The controller stays on loopback.
+// Read-only by default. The owner can enable the household remote. The controller stays on loopback.
 const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
-const {create}=require('./hosted.cjs')
-const {publicPageRequest}=require('./public-pages.cjs')
+const {create,switched}=require('./hosted.cjs')
+const noticeFiles=require('./notice-files.cjs')
+const {publicPageRequest,publicLanguage}=require('./public-pages.cjs')
 function customHost(value){
  if(value==null||value==='')return null
  if(typeof value!=='string'||value.length>253||!value.includes('.')||
@@ -25,7 +26,7 @@ function setup(env){
  }catch{fs.rmSync(dir,{recursive:true,force:true});throw Error('Verified Yeedi CA required')}
  return {host,port,dir,ca,email}
 }
-function proxy(host,target,alias){
+function proxy(host,target,alias,notices=false){
  const extra=customHost(alias)
  return http.createServer((req,res)=>{
   const fail=status=>{if(!res.headersSent)res.writeHead(status);res.end()}
@@ -35,12 +36,14 @@ function proxy(host,target,alias){
   const post=req.method==='POST'&&req.url==='/floor'
   // The archive Worker asks a sleeping server to look at its schedules. It has its own token.
   const wake=req.method==='POST'&&req.url==='/wake'&&incoming===host
-  const info=publicPageRequest(req.method,req.url)
+  // Files of the service itself, never of a session. No cookie goes along.
+  const info=publicPageRequest(req.method,req.url)||notices&&noticeFiles.known(req.method,req.url)
   if(!post&&!wake&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
   if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
   // Keep one canonical internal origin after checking the external host and exact origin.
   if(post)headers.origin='https://'+host
+  if(info)headers['accept-language']=publicLanguage(req.headers)
   if(wake)headers.authorization=req.headers.authorization||''
   else if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{
@@ -58,8 +61,10 @@ if(require.main===module){
  process.env.SWEEP_MQTT_CA=ca
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
  const archive=require('./cloud-store.cjs').storage(process.env)
- const app=create({archive,supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
+ const notices=switched(process.env),alias=customHost(process.env.SWEEP_CUSTOM_HOST)
+ const app=create({archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
+  controllers:(process.env.SWEEP_CONTROLLER_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
   schedules:process.env.SWEEP_SCHEDULES==='1',wakeToken:process.env.SWEEP_WAKE_TOKEN,
   enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
@@ -70,7 +75,7 @@ if(require.main===module){
  }
  void app.dropSchedules()
  app.listen(0,'127.0.0.1',()=>{
-  const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
+  const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST,!!notices)
   edge.listen(port,'0.0.0.0')
   process.once('SIGTERM',()=>app.sync().catch(()=>{}).finally(()=>edge.close(()=>app.close(()=>fs.rmSync(dir,{recursive:true,force:true})))))
  })
