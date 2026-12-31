@@ -297,3 +297,19 @@ test('two large recordings merge up to the limit and never block names or saving
  assert.equal(Object.keys(saved.grid.cells).length,40000)
  assert.ok(saved.grid.cells['500,0']&&saved.grid.cells['699,149']) // All of the newest recording.
 })
+
+test('the documented recovery statement brings back a damaged cloud map',async t=>{
+ const {net,proc,b,later}=await home(t)
+ net.db.exec('UPDATE sweep_floors SET updated=updated-86400')
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'saved')
+ net.db.exec("UPDATE sweep_floors SET value='"+'A'.repeat(500)+"',version='"+crypto.randomUUID()+"'")
+ await b.name(proc,'1',['Office']);later()
+ assert.equal((await b.read(proc)).cloud,'conflict')
+ const [{day}]=net.db.prepare('SELECT day FROM sweep_history WHERE id=?').all(id('1'))
+ const sql=fs.readFileSync('HOSTING.md','utf8').match(/```sql\n(UPDATE sweep_floors[^`]+)```/)[1]
+ net.db.exec(sql.replace("'ID'","'"+id('1')+"'").replace('DAY',day))
+ later()
+ assert.equal((await b.read(proc)).cloud,'saved')
+ assert.deepEqual(row(net).floor.edits['1'].names,['Office'])
+ assert.deepEqual(row(net).floor.edits['2'].names,['L','R'])
+})
