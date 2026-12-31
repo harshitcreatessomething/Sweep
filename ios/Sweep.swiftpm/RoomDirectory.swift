@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RoomDirectory: View {
+    @Environment(\.sweepLanguage) private var language
     let frame: FloorFrame
     let palette: Finish.Palette
     let selected: FloorFrame.Room?
@@ -43,12 +44,13 @@ struct RoomDirectory: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(room.name).font(.headline).foregroundStyle(palette.ink)
                     if let age {
-                        Text(age == 0 ? "Seen just now" : age == 1 ? "Seen 1 second ago" : "Seen \(age) seconds ago")
+                        Text(age == 0 ? language("Seen just now") :
+                             language.counted(age, "Seen {0} second ago", "Seen {0} seconds ago"))
                             .font(.subheadline).monospacedDigit().foregroundStyle(palette.muted)
                     } else if let area = room.area, area > 0 {
-                        Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
+                        Text(language.area(area))
                             .font(.subheadline).foregroundStyle(palette.muted)
-                            .accessibilityLabel("About \(area, format: .number.precision(.fractionLength(1))) square metres")
+                            .accessibilityLabel(language.area(area, spoken: true))
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -61,7 +63,7 @@ struct RoomDirectory: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected == room ? .isSelected : [])
-        .accessibilityHint("Centres the floor plan on this room and stops following the robot.")
+        .accessibilityHint(language("Centres the floor plan on this room and stops following the robot."))
     }
 
     var body: some View {
@@ -75,27 +77,27 @@ struct RoomDirectory: View {
                     }
                 } footer: {
                     if recentOnly && !matches.isEmpty {
-                        Text("Latest position in each room over the past five minutes. A position alone can’t tell you how much was cleaned.")
+                        Text(language("Latest position in each room over the past five minutes. A position alone can’t tell you how much was cleaned."))
                     }
                 }
             }
             .overlay {
                 if matches.isEmpty {
                     if recentOnly && query.isEmpty {
-                        ContentUnavailableView("No recent rooms", systemImage: "clock",
-                            description: Text("Waiting for a position inside a room outline."))
+                        ContentUnavailableView(language("No recent rooms"), systemImage: "clock",
+                            description: Text(language("Waiting for a position inside a room outline.")))
                     } else {
-                        ContentUnavailableView.search(text: query)
+                        ContentUnavailableView(language("No matching rooms"), systemImage: "magnifyingglass")
                     }
                 }
             }
-            .navigationTitle(recentOnly ? "Recent rooms" : "Rooms")
+            .navigationTitle(recentOnly ? language("Recent rooms") : language("Rooms"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Find a room")
+                        prompt: Text(language("Find a room")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(language("Cancel")) { dismiss() }
                 }
             }
         }
@@ -106,29 +108,73 @@ struct RoomDirectory: View {
     }
 }
 
+typealias ReplayLoader = @MainActor (Int64, Int, UUID) async -> RunReplay?
+
 struct CleaningHistoryView: View {
+    @Environment(\.sweepLanguage) private var language
     let runs: [CleaningHistory.Run]?
+    var frame: FloorFrame? = nil
+    var loadReplay: ReplayLoader? = nil
+    @State private var pending: Int64?
+    @State private var replay: RunReplay?
+    @State private var failed: Int64?
+
+    private var available: [Int64] { frame?.replayIDs ?? [] }
+    private func clearReplay() {
+        pending = nil
+        failed = nil
+        replay = nil
+    }
+
+    private func recording(_ run: CleaningHistory.Run) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(run)
+            if available.contains(run.at), loadReplay != nil {
+                Button {
+                    failed = nil
+                    pending = run.at
+                } label: {
+                    Label(language(pending == run.at ? "Opening replay…" : "Replay"), systemImage: "play.circle")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel(language("Replay cleaning from {0}", run.date.formatted(.dateTime.year().month().day().hour().minute().locale(language.locale))))
+                .accessibilityHint(language("Shows recorded positions. Does not start a cleaning."))
+                .buttonStyle(.borderless)
+                .disabled(pending != nil)
+                if failed == run.at {
+                    Text(language("Replay unavailable. Check the connection and try again."))
+                        .font(.subheadline).accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
 
     private func row(_ run: CleaningHistory.Run) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(run.date.formatted(date: .abbreviated, time: .shortened)).font(.headline)
-            if run.partial { Label("Partial record", systemImage: "clock.badge.questionmark") }
+            Text(run.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: language.locale)))
+                .font(.headline)
+            if run.partial { Label(language("Partial record"), systemImage: "clock.badge.questionmark") }
             if let minutes = run.minutes {
-                let value = minutes > 0 && minutes < 1 ? "Under 1" :
-                    minutes.formatted(.number.precision(.fractionLength(0...1)))
-                Text(value + (run.observed ? " min observed" : " min reported"))
+                if minutes > 0 && minutes < 1 {
+                    Text(run.observed ? language("Under 1 min observed") : language("Under 1 min reported"))
+                } else {
+                    let value = minutes.formatted(.number.locale(language.locale).precision(.fractionLength(0...1)))
+                    Text(run.observed ? language("{0} min observed", value) : language("{0} min reported", value))
+                }
             } else {
-                Text("Duration unknown")
+                Text(language("Duration unknown"))
             }
             if let area = run.area {
-                Text("\(area, format: .number.precision(.fractionLength(0...2))) m² reported")
+                let value = area.formatted(.number.locale(language.locale).precision(.fractionLength(0...2)))
+                Text(language("{0} m² reported", value))
             } else {
-                Text("Area unknown")
+                Text(language("Area unknown"))
             }
-            Text(run.rooms.isEmpty ? (run.spot == true ? "One spot" : "Rooms unknown") :
-                "Robot rooms " + run.rooms.map { "#" + $0 }.joined(separator: ", "))
+            Text(run.rooms.isEmpty ? language(run.spot == true ? "One spot" : "Rooms unknown") :
+                language("Robot rooms {0}", run.rooms.map { "#" + $0 }.joined(separator: ", ")))
                 .foregroundStyle(.secondary)
         }
         .font(.subheadline).monospacedDigit().padding(.vertical, 5)
@@ -138,21 +184,40 @@ struct CleaningHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                Text("Sweep keeps up to 30 runs by the time it first saw them. Runs while Sweep was asleep are missing. Observed minutes cover only the time Sweep saw the Cube cleaning.")
+                Text(language("Sweep keeps up to 30 runs by the time it first saw them. Runs while Sweep was asleep are missing. Observed minutes cover only the time Sweep saw the Cube cleaning."))
                     .font(.subheadline).foregroundStyle(.secondary)
                 if let runs {
-                    if runs.isEmpty { Text("No runs recorded yet.") }
-                    ForEach(runs.indices, id: \.self) { index in row(runs[index]) }
+                    if runs.isEmpty { Text(language("No runs recorded yet.")) }
+                    ForEach(runs.indices, id: \.self) { index in recording(runs[index]) }
                 } else {
-                    Text("Cleaning history is unavailable for this floor.")
+                    Text(language("Cleaning history is unavailable for this floor."))
                 }
             }
-            .navigationTitle("Cleaning history")
+            .navigationTitle(language("Cleaning history"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(language("Done")) { dismiss() } }
             }
         }
+        .task(id: pending) {
+            guard let run = pending, let frame, let version = frame.floorVersion,
+                  let loadReplay, available.contains(run), phase == .active else { return }
+            let result = await loadReplay(run, version, frame.sessionEpoch)
+            guard !Task.isCancelled, phase == .active, pending == run else { return }
+            if let result, result.run == run { replay = result }
+            else { failed = run }
+            pending = nil
+        }
+        .onChange(of: phase) { _, next in if next != .active { clearReplay() } }
+        .onChange(of: available) { _, ids in
+            if let run = pending ?? replay?.run ?? failed, !ids.contains(run) { clearReplay() }
+        }
+        .sheet(item: $replay) { path in
+            if let frame, available.contains(path.run) {
+                RunReplayView(frame: frame, replay: path, phase: phase)
+            }
+        }
+        .accessibilityHidden(phase != .active)
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
     }
 }

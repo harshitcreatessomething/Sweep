@@ -12,16 +12,23 @@ function laneWorker(){
 function insightRules(){
  return 'const insights=(()=>{const module={exports:{}};\n'+source(path.join(__dirname,'insights.cjs'))+'\nreturn module.exports})()\n'
 }
-function page(){
+function language(notices){
+ const table=require('./ios/Sweep.swiftpm/SweepText.json')
+ // Do not advertise the optional notices feature when it is switched off.
+ const visible=notices?table:Object.fromEntries(Object.entries(table).filter(([key])=>!/\bnotices?\b/i.test(key)))
+ const safe=JSON.stringify(visible).replaceAll('<','\\u003c')
+ return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>safe)+'</script>'
+}
+function page({notices=false}={}){
  const template=editor()
  const auth=source(path.join(__dirname,'web-login.html'))
  const [markup,script]=auth.split('<!--client-->')
  return template.slice(0,template.indexOf('<section id="pair"'))+markup+
  template.slice(template.indexOf('<main hidden>'),template.indexOf('async function api('))
  .replace('\n draw()\n}\nfunction mode','\n draw();routes(false);paint();view(activeView)\n}\nfunction mode')
- .replace('if(!r.closed||saving)return','if(floor?.previous||!r.closed||saving)return')
- .replace('el.disabled=!r.closed','el.disabled=floor.previous||!r.closed')
- .replace("$('info').textContent=floor?.rooms", "$('info').textContent=floor?.previous?'Saved view. Editing resumes when the Cube confirms this floor.':floor?.rooms")
+ .replace('if(!r.closed||saving)return','if(!ownsMap()||floor?.previous||!r.closed||saving)return')
+ .replace('el.disabled=!r.closed','el.disabled=!ownsMap()||floor.previous||!r.closed')
+ .replace("$('info').textContent=floor?.rooms", "$('info').textContent=!ownsMap()?'Only the owner can edit rooms.':floor?.previous?'Saved view. Editing resumes when the Cube confirms this floor.':floor?.rooms")
  .replace("'Private map'", "panel.hidden?'Read only':'Cube'")
  .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')
@@ -32,6 +39,6 @@ function page(){
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
- source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+'</html>'
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+language(notices)+'</html>'
 }
 module.exports={page}

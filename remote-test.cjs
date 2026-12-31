@@ -519,7 +519,7 @@ test('room jobs require a single-use plan, owner, matching map and docked Cube',
  await b({op:'login',country:'ca',email:'two@example.com',password:'fake'})
  await b({op:'select',index:0})
  assert.equal((await b(read)).ticket,undefined)
- await b({op:'control',action:'Stop'},403)
+ await b({op:'control',action:'Pause'},403)
  await a(read)
  const {coverage:{graph},floor}=await a(read)
  const route={op:'route',ids:['1'],base:'0',graph,floorRevision:floor.revision}
@@ -575,7 +575,7 @@ async function remotePair(t,now,options={},lines){
  return {a,b,read,login,draw:lines=>redraw({mid:'1',at:101,lines})}
 }
 
-test('settings readback is owner-only and reads only the four hosted preferences',async t=>{
+test('settings readback excludes viewers and reads only the four hosted preferences',async t=>{
  cloud.reset()
  t.after(()=>cloud.reset())
  const {a,b,login}=await remotePair(t,()=>100000,{guests:['two@example.com']})
@@ -1070,3 +1070,370 @@ for(const [change,old,next] of [['changed','1-1-1','2-1-1'],['appeared',null,'2-
   assert.deepEqual(retry.roomProfiles['1'],expected)
  })
 }
+for(const role of ['viewer','controller']){
+ test('family '+role+' can stop without a ticket but cannot borrow owner access',async t=>{
+  cloud.reset();t.after(()=>cloud.reset())
+  let time=100000
+  const email='member@example.com',list=role==='viewer'?'guests':'controllers'
+  const {a,b,login,read}=await remotePair(t,()=>time,{roomRuns:true,zoneRuns:true,[list]:[' '+email.toUpperCase()]})
+  await login(a)
+  await b({op:'login',country:'ca',email,password:'fake',role:'owner'})
+  await b({op:'select',index:0})
+  const member=await b({...read,role:'owner'}),owner=await a(read)
+  assert.equal(member.role,role)
+  assert.equal(owner.role,'owner')
+  assert.equal(member.canStop,true)
+  assert.equal(owner.canStop,true)
+  assert.equal(!!member.ticket,role==='controller')
+  assert.equal(!!member.remoteEnabled,role==='controller')
+  assert.equal(member.zoneEnabled,undefined)
+  const denied=['RoomRun','ZoneRun','Forward','Back','Left','Right','Brake','StopAll']
+  if(role==='viewer')denied.push('Pause','Start','Resume','Dock','Normal','Twice')
+  for(const action of denied)
+   await b({op:'control',action,role:'owner',nearby:true,allowLateBrake:true,ticket:member.ticket||owner.ticket},403)
+  await b({op:'control',action:'Start',survey:true,ticket:member.ticket||owner.ticket},403)
+  for(const op of ['edit','restoreMap','zonePlan'])await b({op,role:'owner'},403)
+  await b({op:'settings'},role==='viewer'?403:200)
+  await b({op:'control',action:'Stop',binding:'expired'},401)
+  assert.deepEqual(cloud.writes(),[])
+  const acts=[]
+  cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+  await b({op:'control',action:'Stop'})
+  assert.deepEqual(acts,['stop'])
+  assert.deepEqual(cloud.writes(),['clean_V2'])
+  if(role==='controller'){
+   const run=async action=>{
+    time+=1000
+    const cmd={op:'control',action,ticket:(await b(read)).ticket}
+    await b(cmd)
+    await b(cmd,400)
+   }
+   await run('Normal')
+   await run('Start')
+   await b({op:'control',action:'Pause'})
+   cloud.data.getChargeState={isCharging:0}
+   cloud.data.getCleanInfo_V2={state:'clean',cleanState:{motionState:'paused'}}
+   await run('Resume')
+   await run('Dock')
+   assert.deepEqual(acts,['stop','start','pause','resume'])
+   assert.deepEqual(cloud.writes(),['clean_V2','setSpeed','clean_V2','clean_V2','clean_V2','charge'])
+  }
+ })
+}
+test('family Stop obeys the global remote switch for all roles',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ const options={enableRemote:false,controllers:['two@example.com'],guests:['three@example.com']}
+ const {a,b,read}=await remotePair(t,()=>100000,options)
+ for(const [role,email] of [['owner','one@example.com'],['controller',options.controllers[0]],['viewer',options.guests[0]]]){
+  const c=role==='owner'?a:b
+  await c({op:'login',country:'ca',email,password:'fake'})
+  await c({op:'select',index:0})
+  const result=await c(read)
+  assert.equal(result.role,role)
+  assert.equal(!!result.canStop,false)
+  assert.equal(result.ticket,undefined)
+  await c({op:'control',action:'Stop'},403)
+  await c({op:'logout'})
+ }
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('family viewer Stop cancels another account’s Start during preflight on the same Cube',async t=>{
+ cloud.reset()
+ let time=100000
+ const email='viewer@example.com',acts=[],mockFetch=global.fetch
+ const {a,b,read,login}=await remotePair(t,()=>time,{guests:[email]})
+ const checking=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{release.resolve();global.fetch=mockFetch;cloud.reset()})
+ await login(a)
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+ const start=async()=>({op:'control',action:'Start',ticket:(await a(read)).ticket})
+ const stale=await start()
+ await b({op:'control',action:'Stop'})
+ time+=1000
+ await a(stale,400)
+ assert.deepEqual(acts,['stop'])
+ acts.length=0
+ const next=await start()
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getBattery'){
+   checking.resolve()
+   await release.promise
+  }
+  return mockFetch(url,options)
+ }
+ const pending=a(next,400)
+ try{
+  await Promise.race([checking.promise,pending.then(()=>assert.fail('Start never checked the Cube'))])
+  await b({op:'control',action:'Stop'})
+ }finally{release.resolve();global.fetch=mockFetch}
+ await pending
+ time+=1000
+ await a(next,400)
+ // Stop settled first. Both accounts should see a post-interrupt reading,
+ // with no second Stop and without waiting for the minute poll.
+ const until=Date.now()+3000
+ let pair
+ do{
+  await new Promise(resolve=>setTimeout(resolve,80))
+  pair=await Promise.all([a(read),b(read)])
+ }while(pair.some(p=>p.at!==time)&&Date.now()<until)
+ assert.deepEqual(pair.map(p=>p.at),[time,time])
+ assert.deepEqual(acts,['stop'])
+})
+
+for(const list of ['guests','controllers']){
+ test('family '+list+' can preview routes and erase only their own copies',async t=>{
+  const email='member@example.com'
+  const {a,b,read,view,frame}=await zonePair(t,{roomRuns:true,[list]:[email]})
+  await b({op:'login',country:'ca',email,password:'fake'})
+  await b({op:'select',index:0})
+  await b(read)
+  const {coverage:{graph},floor,ticket}=await b(read)
+  const route={op:'route',ids:['1'],base:'0',graph,floorRevision:floor.revision}
+  const preview=await b(route)
+  assert.deepEqual(preview.ids,['1'])
+  assert.equal(preview.plan,undefined)
+  const {plan}=await a({...route,...view})
+  assert.ok(plan)
+  await b({op:'control',action:'RoomRun',plan,ticket:ticket||frame.ticket,confirm:true},403)
+  const memberCache=(await b({op:'session'})).cacheId
+  const ownerCache=(await a({op:'session'})).cacheId
+  assert.ok(memberCache&&ownerCache&&memberCache!==ownerCache)
+  const erased=await b({op:'erase',confirm:true})
+  assert.deepEqual(erased.cacheIds,[memberCache])
+  await b(read,401)
+  assert.equal((await a(read)).role,'owner')
+  assert.deepEqual(cloud.writes(),[])
+ })
+}
+
+test('family starts on a shared Cube honor one hold across logins',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ const email='member@example.com'
+ let time=100000
+ const {a,b,read,login}=await remotePair(t,()=>time,{controllers:[email]})
+ await login(a)
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ await a({op:'control',action:'Start',ticket:(await a(read)).ticket})
+ time+=2000
+ // The delayed synthetic status still reports idle, even on the second account.
+ await b({op:'control',action:'Start',ticket:(await b(read)).ticket},400)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
+test('family Stop on a different Cube leaves another Cube’s ticket valid',async t=>{
+ cloud.reset()
+ const api=require('ecovacs-deebot').EcovacsAPI.prototype,devices=api.devices
+ t.after(()=>{api.devices=devices;cloud.reset()})
+ const email='viewer@example.com',acts=[]
+ api.devices=async function(){
+  const [cube]=await devices.call(this)
+  return [{...cube,did:this.uid===email?'other':'fake'}]
+ }
+ const {a,b,read,login}=await remotePair(t,()=>100000,{guests:[email]})
+ await login(a)
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const {ticket}=await a(read)
+ cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+ await b({op:'control',action:'Stop'})
+ await a({op:'control',action:'Start',ticket})
+ assert.deepEqual(acts,['stop','start'])
+})
+
+test('family deletion blocks another login starting the same Cube but leaves Stop available',async t=>{
+ cloud.reset()
+ let time=100000
+ const email='member@example.com',mockFetch=global.fetch
+ const {a,b,read,login}=await remotePair(t,()=>time,{controllers:[email]})
+ const entered=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{release.resolve();global.fetch=mockFetch;cloud.reset()})
+ await login(a)
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const {ticket}=await b(read)
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getBattery'){
+   global.fetch=mockFetch
+   entered.resolve()
+   await release.promise
+  }
+  return mockFetch(url,options)
+ }
+ const deleting=a({op:'erase',confirm:true})
+ const actions=[]
+ cloud.data.clean_V2=d=>{actions.push(d.act);return {}}
+ try{
+  await Promise.race([entered.promise,deleting.then(()=>assert.fail('Missing status check'))])
+  await b({op:'control',action:'Start',ticket},409)
+  await b({op:'control',action:'Stop'})
+ }finally{release.resolve();await deleting.catch(()=>{})}
+ assert.equal((await deleting).erased,true)
+ assert.deepEqual(actions,['stop'])
+ time+=2000
+ await b({op:'control',action:'Start',ticket:(await b(read)).ticket})
+ assert.deepEqual(actions,['stop','start'])
+})
+
+async function householdMember(t,role){
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=100000
+ const email='member@example.com',list=role==='viewer'?'guests':'controllers'
+ const archive={async get(){return null},async put(){return true}}
+ const {b,read}=await remotePair(t,()=>time,{archive,[list]:[email]})
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const member=await b(read)
+ assert.equal(member.role,role)
+ return {b,archive,ticket:member.ticket,advance:ms=>time+=ms}
+}
+
+for(const failure of ['throwing','hanging']){
+ for(const [role,action] of [['viewer','Stop'],['controller','Stop'],['controller','Pause'],['viewer','Pause']]){
+  test('household '+role+' '+action+' uses local permission with a '+failure+' archive',async t=>{
+   const {b,archive,advance}=await householdMember(t,role)
+   advance(21000)
+   const denied=role==='viewer'&&action==='Pause'
+   const acts=[],entered=Promise.withResolvers(),release=Promise.withResolvers()
+   cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+   let calls=0
+   archive.get=async()=>{
+    calls++
+    if(failure==='throwing')throw Error('offline')
+    entered.resolve()
+    return release.promise
+   }
+   const pending=b({op:'control',action},denied?403:200)
+   try{
+    await Promise.race([pending,entered.promise.then(()=>assert.fail('Interrupt waited for archive'))])
+    assert.equal(calls,0)
+    assert.deepEqual(acts,denied?[]:[action.toLowerCase()])
+   }finally{
+    release.resolve(null)
+    await pending
+   }
+   assert.deepEqual(cloud.writes(),denied?[]:['clean_V2'])
+  })
+ }
+}
+
+test('household controller Start needs a working archive even just after a successful read',async t=>{
+ const {b,archive,ticket,advance}=await householdMember(t,'controller')
+ assert.ok(ticket)
+ advance(1000)
+ let calls=0
+ archive.get=async()=>{calls++;throw Error('offline')}
+ await b({op:'control',action:'Start',ticket},503)
+ assert.equal(calls,1)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('household removal cancels an in-flight Start before dispatch and ends repeated logins',async t=>{
+ cloud.reset()
+ const mockFetch=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers()
+ t.after(()=>{release.resolve();global.fetch=mockFetch;cloud.reset()})
+ const {a,b,read,login}=await remotePair(t,()=>100000)
+ await login(a)
+ const email='temporary@example.com'
+ const {members:[member]}=await a({op:'invite',email,role:'controller',hours:1})
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const {ticket}=await b(read)
+ assert.ok(ticket)
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getBattery'){
+   global.fetch=mockFetch
+   entered.resolve()
+   await release.promise
+  }
+  return mockFetch(url,options)
+ }
+ const pending=b({op:'control',action:'Start',ticket},400)
+ try{
+  await Promise.race([entered.promise,pending.then(()=>assert.fail('Missing status check'))])
+  assert.deepEqual((await a({op:'removeInvite',id:member.id})).members,[])
+  await b({op:'control',action:'Stop'},401)
+  await b(read,401)
+ }finally{release.resolve()}
+ await pending
+ assert.deepEqual(cloud.writes(),[])
+ assert.equal((await a(read)).role,'owner')
+})
+
+test('household Stop overtakes a suspended archive check and the delayed Start cannot follow it',async t=>{
+ const {b,archive,ticket}=await householdMember(t,'controller')
+ const entered=Promise.withResolvers(),release=Promise.withResolvers(),acts=[]
+ cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+ let calls=0
+ archive.get=async()=>{
+  if(++calls!==1)throw Error('Interrupt contacted archive')
+  entered.resolve()
+  return release.promise
+ }
+ const starting=b({op:'control',action:'Start',ticket},400)
+ try{
+  await Promise.race([entered.promise,starting.then(()=>assert.fail('Start skipped the archive'))])
+  assert.deepEqual(acts,[])
+  await b({op:'control',action:'Stop'})
+  assert.deepEqual(acts,['stop'])
+  assert.equal(calls,1)
+ }finally{
+  release.resolve(null)
+  await starting
+ }
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})
+
+test('a lost start stays blocked when the last account leaves and a controller opens the same Cube',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=100000
+ const email='member@example.com'
+ const {a,b,login,read}=await remotePair(t,()=>time,{controllers:[email]})
+ await login(a)
+ cloud.silent.add('clean_V2')
+ await a({op:'control',action:'Start',ticket:(await a(read)).ticket},400)
+ cloud.silent.clear()
+ await a({op:'logout'})
+ await b({op:'login',email,country:'ca',password:'fake'})
+ await b({op:'select',index:0})
+ time+=24999
+ assert.match((await b({op:'control',action:'Start',ticket:(await b(read)).ticket},400)).error,/already sent/)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ await b({op:'control',action:'Stop'})
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2'])
+})
+
+test('a viewer Stop suppresses a misleading cleaning-ended notice for the same Cube’s owner',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=1700000000000,tick
+ const email='viewer@example.com',net=require('./notice-fixture.cjs').service()
+ const every=global.setInterval
+ const timer=t.mock.method(global,'setInterval',(fn,ms,...args)=>{
+  if(ms===60000)tick=fn
+  return every(fn,ms,...args)
+ })
+ const {a,b,login}=await remotePair(t,()=>time,{guests:[email],notices:{send:net.send}})
+ timer.mock.restore()
+ await login(a)
+ await a({op:'notices',do:'on',subscription:net.browser('owner')})
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const see=async state=>{
+  cloud.data.getCleanInfo_V2={state}
+  cloud.data.getChargeState={isCharging:state==='idle'?1:0}
+  time+=60000;tick()
+  await new Promise(resolve=>setTimeout(resolve,100))
+ }
+ await see('clean')
+ await b({op:'control',action:'Stop'})
+ await see('idle')
+ assert.deepEqual(net.titles(),[])
+ await see('clean')
+ await see('idle')
+ assert.deepEqual(net.titles(),['Cleaning ended'])
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+})

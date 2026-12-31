@@ -85,7 +85,7 @@ function create({origin,aliases=[],key,hash,boxes,archive,ledger,erasedAt,now=Da
   throw Error('Busy')
  }
  async function deliver(a,sub,e){
-  const {title,body}=rules.notice(e,sub.names)
+  const {title,body}=rules.notice(e,sub.names,sub.language)
   let status=0
   try{status=await send(push.message(sub,JSON.stringify({title,body,tag:e.tag}),{keys,now:now(),ttl,urgent:['fault','start','battery'].includes(e.kind)}))}catch{}
   if(status===404||status===410)await serial(a,()=>remove(a,s=>s.endpoint===sub.endpoint)).catch(()=>{})
@@ -183,7 +183,7 @@ function create({origin,aliases=[],key,hash,boxes,archive,ledger,erasedAt,now=Da
       if(s.closed)return fail(400,'Sign in again.')
       // Another address: erase the old row first, so that no recovery copy keeps it.
       if(slots[slot].version&&slots[slot].value?.endpoint!==found.endpoint){await drop(a,[slot]);slots[slot]={value:null,version:null}}
-      if(await put(a,slot,{...found,device,names:q.names===true,at},slots[slot])){
+      if(await put(a,slot,{...found,device,names:q.names===true,language:rules.language(q.language),at},slots[slot])){
        // Signed out while this was being stored.
        if(s.closed){await drop(a,[slot]);return fail(400,'Sign in again.')}
        return {status:200,body:{on:true,at,account:a.id,names:q.names===true}}
@@ -197,7 +197,7 @@ function create({origin,aliases=[],key,hash,boxes,archive,ledger,erasedAt,now=Da
     const {subs}=await serial(a,()=>load(a)),sub=[...subs.values()].find(is)
     if(!sub)return fail(400,'Notices are off on this device.')
     let status=0
-    try{status=await send(push.message(sub,JSON.stringify({title:'Test notice from Sweep',body:'Notices reach this device.',tag:'test'}),{keys,now:now(),ttl:60,urgent:true}))}catch{}
+    try{status=await send(push.message(sub,JSON.stringify({...rules.notice({kind:'test'},false,sub.language),tag:'test'}),{keys,now:now(),ttl:60,urgent:true}))}catch{}
     if([404,410].includes(status)){await serial(a,()=>remove(a,x=>x.endpoint===sub.endpoint));return fail(400,'This browser no longer accepts notices. Turn them on again.')}
     return status>=200&&status<300?{status:200,body:{sent:true}}:fail(503,'The notice service did not take the test. Try again later.')
    }

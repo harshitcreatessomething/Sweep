@@ -1,0 +1,78 @@
+'use strict'
+// Synthetic states only. No transports, subscriptions or WebKit store.
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),vm=require('node:vm')
+const {fixes,notice}=require('./notice-rules.cjs')
+const table=require('./ios/Sweep.swiftpm/SweepText.json')
+const read=file=>fs.readFileSync(file,'utf8')
+const codes=['en','fr','es','de','hi','gu']
+const consent='I’m beside the Cube on a clear, level floor. I allow one extra brake if a move is still unconfirmed when braking starts.'
+const late=action=>'A '+action+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.'
+const needed=['Stop','Stop all','Stop the Cube','You can still stop the Cube.',
+ 'I couldn’t confirm a stop. Use the button on the Cube to stop it.',
+ 'Stop acknowledged. Check that the Cube has stopped.','Check the Cube now. Stop was not confirmed.',
+ 'Stop was not sent. Use the button on the Cube.','Stop is unavailable. Use the button on the Cube.',
+ 'Brake','Brake acknowledged. Check the Cube.','Move and brake acknowledged. Check the Cube.',
+ 'Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.',
+ 'No matching status in 25 seconds. Check the Cube before trying again.',
+ ...['Start','Resume','Dock','room cleaning','spot cleaning'].map(late)]
+// Run the actual browser formatter with a detached document and no network.
+const page={window:{},document:{documentElement:{},createElement:()=>({add(){},setAttribute(){}}),
+ querySelector:()=>({after(){}})},navigator:{languages:['en']},Option:class{},
+ MutationObserver:class{disconnect(){}observe(){}}}
+vm.runInNewContext(read('web-language.js').replace('/*SWEEP_TEXT*/',()=>JSON.stringify(table)),page)
+const startResult=vm.runInNewContext(read('start-result.js')+'\nstartResult')
+for(const [index,language] of codes.entries()){
+ const t=key=>{
+  if(!index)return key
+  assert.ok(table[key]?.[index-1],language+' '+key)
+  return table[key][index-1]
+ }
+ test(language+' keeps Stop, brake and uncertain start reports distinct',()=>{
+  page.window.sweepLanguage(language)
+  const tr=page.window.sweepText
+  for(const key of needed){
+   if(index)assert.notEqual(t(key),key)
+   assert.equal(tr(key),t(key))
+  }
+  assert.equal(new Set(needed.map(t)).size,needed.length)
+  for(const action of ['Start','Resume','Dock','room cleaning','spot cleaning']){
+   assert.ok(tr(late(action)).includes(t('Stop')))
+  }
+  assert.equal(tr(consent),t(consent))
+  const check=(watch,state,...sentences)=>{
+   const {text}=startResult(watch,state,true)
+   assert.equal(tr(text),sentences.map(t).join(' '))
+  }
+  check({},{clean:'unknown'},'Start unconfirmed after 25 seconds.','Check the Cube in person.')
+  check({},{clean:'idle',dock:'charging'},'The Cube did not start.','It stayed idle on the dock.','Check that the path off the dock is clear.')
+  check({},{clean:'cleaning',dock:'charging'},'Start unconfirmed after 25 seconds.','The Cube reports cleaning but is still on the dock.','Check the Cube in person.')
+  check({roomIds:['1']},{clean:'cleaning',jobIds:['2']},'Cleaning started.','Different room order reported (room mismatch).','Check the Cube now.')
+  check({box:[0,0,2,2]},{clean:'cleaning',zone:[1,1,2,2]},'Cleaning started.','Different area reported.','Check the Cube now.')
+  for(const [code,[name]] of Object.entries(fixes)){
+   const result=startResult({},{clean:'error',faults:[Number(code)]},true)
+   const step=[101,1024].includes(+code)?'Let the Cube charge.':[108,109].includes(+code)?
+    'With the Cube switched off, check the brush for tangles.':'Open Checks to review the fault.'
+   assert.equal(tr(result.text),t('The Cube did not start.')+' '+t('The Cube reported a fault')+' — '+t(name)+' ('+code+'). '+t(step))
+  }
+ })
+ test(language+' keeps every reported fault code and matching action in start and fault notices',()=>{
+  const start=(saw,codes=[])=>notice({kind:'start',saw,codes},false,language)
+  assert.deepEqual(start('silent'),{title:t('Start not confirmed'),body:t('Sweep sent the start, but got no answer from the Cube. Look at the Cube before you start again.')})
+  for(const [saw,state,action] of [
+   ['docked','It stayed idle on its dock.','Check that the way off the dock is clear.'],
+   ['idle','It stayed idle.','Look at the Cube.'],
+   ['paused','It is still paused.','Finish or stop the paused job first.'],
+   ['dock','It reported cleaning, but was not seen off its dock.','Check that the way off the dock is clear.']
+  ])assert.deepEqual(start(saw),{title:t('Cleaning did not start'),body:t(state)+' '+t(action)})
+  for(const [code,[name,step]] of Object.entries(fixes)){
+   const body=t('It reported: {0} ({1}).').replace('{0}',t(name)).replace('{1}',code)+' '+t(step)
+   assert.deepEqual(start('error',[+code]),{title:t('Cleaning did not start'),body})
+   const fault=notice({kind:'fault',codes:[+code]},false,language)
+   assert.deepEqual(fault,{title:t(+code===105?'The Cube is stuck':'The Cube needs help'),body})
+  }
+  const next=' '+t('Look at the Cube, then open Checks in Sweep.')
+  assert.equal(start('error',[9999]).body,t('It reported code {0}.').replace('{0}','9999')+next)
+  assert.equal(start('error').body,t('It reported a fault.')+next)
+ })
+}

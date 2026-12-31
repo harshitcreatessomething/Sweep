@@ -1,5 +1,6 @@
 """Use a fictional signed-in page. Block every non-fixture request."""
-import os
+import json, os
+from pathlib import Path
 from browser_checks import HTML, sync_playwright
 
 
@@ -70,6 +71,13 @@ def check_shortcuts(t):
             assert 'unavailable' in today(old,'due',ids)
     assert 'unavailable' in today(None,'due',['0'])
     assert 'Kitchen, Den' in today(old,'due',['2','0'])
+    table = json.loads(Path('ios/Sweep.swiftpm/SweepText.json').read_text(encoding='utf8'))
+    for i, code in enumerate(['fr','es','de','hi','gu']):
+        t.select_option('#language', code)
+        assert ask('status') == table['Charging'][i] + ' · ' + table['{0}% battery'][i].format(67)
+        assert ask('due') == table['Due today · {0}'][i].format('Kitchen, Den')
+        assert ask('Start') == table['That shortcut is unavailable.'][i]
+    t.select_option('#language','en')
     t.evaluate("cover.floorVersion++")
     assert 'unavailable' in ask('due')
     t.evaluate("cover.floorVersion--")
@@ -102,7 +110,11 @@ def check_shortcuts(t):
     t.wait_for_timeout(1450)
     assert commands==['Stop','Stop']
     frame.pop('ticket')
+    # A post-Stop refresh may still hold the old frame. sync() skips a
+    # concurrent read, so let it finish before requesting the ticketless one.
+    t.wait_for_function('!reading')
     t.evaluate('sync()')
+    t.wait_for_function('panel.hidden')
     assert 'unavailable' in ask('stop')
     t.evaluate('promptUser()')
     assert 'Sign in' in ask('stop') and 'Use the button on the Cube' in ask('stop')
