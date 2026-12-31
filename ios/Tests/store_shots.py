@@ -190,7 +190,8 @@ if __name__ == '__main__':
         if not args.web_only:
             native = Path(work) / 'native'
             subprocess.run(['bash', 'ios/store-3d.sh', str(native)], cwd=ROOT, check=True)
-        browser = (p.chromium.launch(executable_path=args.chromium) if args.web_only and args.chromium
-                   else p.webkit.launch())
+        # Chromium serves intercepted navigations with the context fully offline.
+        # WebKit can reject the initial navigation before the route handler runs.
+        browser = p.chromium.launch(executable_path=args.chromium if args.web_only else None)
         render(browser, native, args.output.resolve())
         browser.close()
