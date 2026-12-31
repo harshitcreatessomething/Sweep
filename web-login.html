@@ -2079,6 +2079,8 @@ async function api(q){
   // A restarted server refused this command before it reached the Cube. Bring the
   // controls back and ask for a new press. Never repeat a command by itself.
   if(!main.hidden)feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+  // No session came back, so the sign-in form covers the controls. Say it there.
+  else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
   throw Error('Nothing was sent.')
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}

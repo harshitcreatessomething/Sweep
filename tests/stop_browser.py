@@ -121,6 +121,29 @@ def check_restart(b, width, height):
     t.close()
 
 
+def check_signed_out(b):
+    # Access was removed, or a restarted server does not remember this browser. The sign-in form
+    # takes the place of the controls, so it has to say that the press did nothing.
+    for code, stop, rest in [('en', 'Stop was not sent. Use the button on the Cube.', 'Nothing was sent.'),
+                             ('fr', 'La commande d’arrêt n’a pas été envoyée. Utilisez le bouton du Cube.', 'Rien n’a été envoyé.')]:
+        for button, said, answer in [('Stop', stop, dict(login=True)), ('Pause', rest, dict(login=True, expired=True)), ('Stop', stop, None)]:
+            t = open_page(b, 390, 844)
+            t.evaluate('c=>sweepLanguage(c)', code)
+            t.state.update(clean='cleaning', dock='not charging')
+            t.evaluate('sync()')
+            until(t, "document.querySelector('#go').dataset.cmd==='Pause'")
+            t.refuse.add('control')
+            t.route('**/floor', lambda r: r.fulfill(json=answer) if answer and r.request.post_data_json['op'] == 'session' else
+                    r.fulfill(status=503, json={}) if r.request.post_data_json['op'] == 'session' else r.fallback())
+            t.click('#deck [data-cmd="'+button+'"]')
+            until(t, "document.querySelector('main').hidden&&document.querySelector('#error').textContent!==''")
+            t.wait_for_timeout(2600 if answer is None else 100)
+            shown = t.inner_text('#error')
+            assert shown.startswith(said), (code, button, answer, shown)
+            assert not t.writes and not t.errors, (t.writes, t.errors)
+            t.close()
+
+
 def check_translated(b):
     # Safari drops a click when the pressed label is rewritten. A status refresh must leave a
     # translated Stop alone, as it does in English.
@@ -169,6 +192,8 @@ if __name__ == '__main__':
             print('Stop in reach', *size, 'passed', flush=True)
         check_restart(b, 390, 844)
         print('Stop after a server restart passed', flush=True)
+        check_signed_out(b)
+        print('A Stop that could not be sent says so on the sign-in form passed', flush=True)
         check_translated(b)
         print('A translated Stop stays untouched during refreshes passed', flush=True)
         b.close()
