@@ -1,0 +1,47 @@
+name: Combined check (test branch only)
+on:
+  push:
+    branches: [claude/combined-check]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: npm test
+        run: npm test
+      - name: local test
+        run: npm run local:test
+      - run: python -m pip install --quiet playwright
+      - name: browser checks in Chrome for Windows
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = '1'
+          $env:CHROMIUM_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          python tests/browser_checks.py
+          exit $LASTEXITCODE
+  webkit:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet playwright
+          .venv/bin/playwright install webkit
+      - run: .venv/bin/python tests/webkit_press.py
