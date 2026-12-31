@@ -3,7 +3,7 @@ import os
 from playwright.sync_api import sync_playwright
 from schedule_page_browser import fixture, SITE, until
 
-STILL = 'The Cube has not stopped yet. Press Stop again or use the button on the Cube.'
+STILL = 'The Cube has not confirmed that it stopped. Press Stop again or use the button on the Cube.'
 
 
 def check(browser, width, action):

@@ -21,6 +21,19 @@ cloud.data.clean_V2=({act})=>{
  return {}
 }
 cloud.data.charge=({act})=>{delivered.push(act);motion='goCharging';return {}}
+if(process.argv.includes('--late-dock')){
+ // Dock takes effect immediately. Hold only its answer until Stop arrives.
+ const mock=global.fetch,release=Promise.withResolvers()
+ global.fetch=async(url,options)=>{
+  const response=await mock(url,options)
+  const q=JSON.parse(options.body)
+  if(q.cmdName==='charge'){
+   console.log('RETURNING')
+   await release.promise
+  }else if(q.cmdName==='clean_V2'&&q.payload?.body.data.act==='stop')setImmediate(release.resolve)
+  return response
+ }
+}
 const server=create({origin:'https://visit.invalid',dir:process.argv[2],key:Buffer.alloc(32,3),
  testEmail:'owner@example.invalid',enableRemote:true,
  listen:()=>({snapshot:()=>({status:'mock'}),close(){}})})

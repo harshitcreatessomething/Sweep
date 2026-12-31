@@ -33,7 +33,9 @@ GUIDANCE = """()=>[...document.querySelectorAll('#error,#noStop,.doctorNext,#fee
  })"""
 
 
-class Phone(unittest.TestCase):
+class VisitSession(unittest.TestCase):
+    host_options = ()
+
     @classmethod
     def setUpClass(cls):
         cls.play = sync_playwright().start()
@@ -47,7 +49,7 @@ class Phone(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        self.host = subprocess.Popen(['node', 'tests/one-phone-host.cjs', work.name],
+        self.host = subprocess.Popen(['node', 'tests/one-phone-host.cjs', work.name, *self.host_options],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                                      env=dict(os.environ, SWEEP_MOCK=''))
         self.addCleanup(self.shutdown)
@@ -58,29 +60,43 @@ class Phone(unittest.TestCase):
         self.addCleanup(self.page.close)
         self.page.set_default_timeout(8000)
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
-        self.page.context.route('**/*', self.bridge)
+        self.page.context.route('**/*', lambda route: self.bridge(route))
         self.page.goto(SITE + '/')
         self.page.wait_for_selector('#signin')
         self.page.evaluate("""boot({op:'login',country:'ca',email:'owner@example.invalid',
                               password:'synthetic',remember:false})""")
         self.page.wait_for_selector('#go:enabled')
         self.assertTrue(self.page.evaluate("api({op:'visit',do:'start'}).then(r=>r.on)"))
+
+    def start_and_confirm(self):
         self.page.tap('#go')
         until(self.page, "job()==='running' && !expect && !busy")
         self.assertEqual(self.sent, [('Start', 200)])
         self.assertIsNotNone(self.page.evaluate(HIT))
 
-    def bridge(self, route):
+    def bridge(self, route, omit_cookie=False):
         req = route.request
         if (req.method, req.url) not in [('GET', SITE + '/'), ('POST', SITE + '/floor')]:
             return route.abort()
         headers = {'host': 'visit.invalid', 'x-forwarded-proto': 'https'}
         headers.update({k: v for k, v in req.all_headers().items() if k in ('cookie', 'origin', 'content-type')})
+        if omit_cookie:
+            headers.pop('cookie', None)
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=8)
+        conn.request(req.method, req.url[len(SITE):], req.post_data_buffer, headers)
+        if '--late-dock' in self.host_options and req.method == 'POST' and req.post_data_json.get('action') == 'Dock':
+            self.pending_dock = (route, conn)
+            self.addCleanup(conn.close)
+            return
+        self.reply(route, conn, omit_cookie)
+
+    def reply(self, route, conn, omit_cookie=False):
+        req = route.request
         try:
-            conn.request(req.method, req.url[len(SITE):], req.post_data_buffer, headers)
             res = conn.getresponse()
             data = res.read()
+            if omit_cookie:
+                self.assertEqual(res.status, 401)
             if req.method == 'POST' and req.post_data_json['op'] == 'control':
                 self.sent.append((req.post_data_json['action'], res.status))
             route.fulfill(status=res.status, body=data, headers={k: v for k, v in res.getheaders()
@@ -129,12 +145,6 @@ class Phone(unittest.TestCase):
         self.assertEqual([e[2] for e in events], ['Stop'] * 3)
         self.check_trace('Stop')
 
-    def test_ordinary_stop(self):
-        self.single_stop(0)
-
-    def test_one_stop_after_a_stall(self):
-        self.single_stop(1100)
-
     def hold_on_reload(self, operation):
         p, held = self.page, []
 
@@ -152,7 +162,124 @@ class Phone(unittest.TestCase):
         self.assertEqual(len(held), 1)
         return held[0]
 
+
+class FirstReading(VisitSession):
+    def check_reload(self, after, expected_job):
+        p = self.page
+        held = self.hold_on_reload('session')
+        p.wait_for_timeout(15000)  # Give the slow-session card time to appear.
+        with self.subTest(stage='waiting for session', after=after):
+            self.assertTrue(p.evaluate(HIT) or p.evaluate(GUIDANCE), p.inner_text('body')[:420])
+        self.bridge(held)
+        until(p, f"job()==='{expected_job}' && !reading")
+        self.assertIsNotNone(p.evaluate(HIT))
+
+    def miss_first_report(self, action):
+        # The actual command and its acknowledgement pass through the hosted server.
+        # Lose only the first status request after it, then reload the same phone.
+        p, lost = self.page, []
+
+        def drop(route):
+            if route.request.post_data_json['op'] == 'read' and (action, 200) in self.sent and not lost:
+                lost.append('read')
+                return route.abort()
+            return route.fallback()
+
+        p.route(SITE + '/floor', drop)
+        p.tap(f'#deck [data-cmd="{action}"]:enabled')
+        until(p, f"expect?.action==='{action}' && !busy")
+        until(p, "!reading && $('status').innerText.includes('Reconnecting')")
+        self.assertEqual(lost, ['read'])
+        self.assertEqual(p.evaluate('job()'), 'idle')
+        self.check_reload(action, 'running' if action == 'Start' else 'goCharging')
+
+    def test_reload_before_first_cleaning_report(self):
+        self.miss_first_report('Start')
+        self.check_trace()
+
+    def test_reload_before_first_return_report(self):
+        self.start_and_confirm()
+        self.page.tap('#deck [data-cmd=Stop]')
+        until(self.page, "job()==='idle' && !expect && !busy")
+        self.miss_first_report('Dock')
+        self.check_trace('Stop', 'Dock')
+
+    def test_confirmed_cleaning_when_storage_full(self):
+        # Only the fresh, disposable browser context for this test. No storage API mock.
+        self.assertEqual(self.page.evaluate("""()=>{
+          let key=0
+          for(let step=1048576;step>0;step>>=1){
+            while(key<100)try{localStorage.setItem('fill'+(++key),'x'.repeat(step))}catch{break}
+          }
+          try{localStorage.setItem('probe',String(Date.now()));return 'free'}catch(e){return e.name}
+        }"""), 'QuotaExceededError')
+        self.start_and_confirm()
+        self.check_reload('confirmed Cleaning', 'running')
+        self.check_trace()
+
+
+class LateDock(VisitSession):
+    host_options = ('--late-dock',)
+
+    def test_ignored_stop_while_dock_answer_pending(self):
+        self.start_and_confirm()
+        p = self.page
+        p.tap('#deck [data-cmd=Dock]:enabled')
+        until(p, 'busy')
+        self.assertTrue(hasattr(self, 'pending_dock'))
+        self.assertEqual(next(line.strip() for line in self.host.stdout if line.startswith('RETURNING')), 'RETURNING')
+        p.touchscreen.tap(*p.evaluate(HIT))
+        until(p, "expect?.action==='Stop'")
+        self.reply(*self.pending_dock)
+        p.wait_for_timeout(10000)
+        until(p, '!reading')
+        p.evaluate('sync()')
+        self.assertEqual(p.evaluate('job()'), 'goCharging')
+        with self.subTest(stage='return continues after Stop'):
+            self.assertTrue(p.evaluate(GUIDANCE), p.inner_text('#feedback'))
+        self.doCleanups()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.sent, [('Start', 200), ('Stop', 200), ('Dock', 400)])
+        self.assertEqual(self.delivered, ['start', 'go', 'stop'])
+
+
+class MixedInput(VisitSession):
+    def test_enter_away_from_controls_during_stop(self):
+        # Separate accessory check. Neither the key nor keyboard focus is on a control.
+        self.start_and_confirm()
+        p = self.page
+        x, y = p.evaluate(HIT)
+        self.trace_input()
+        touch = p.context.new_cdp_session(p)
+        touch.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(x=x, y=y)]))
+        self.assertTrue(p.evaluate('document.activeElement===document.body'))
+        p.keyboard.press('Enter')
+        touch.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
+        p.wait_for_timeout(450)
+        events = p.evaluate('events')
+        self.assertEqual([(e[0], e[2]) for e in events],
+                         [('pointerdown', 'Stop'), ('pointerup', 'Stop'), ('click', 'Stop')])
+        self.check_trace('Stop')
+
+
+class Phone(VisitSession):
+    def setUp(self):
+        super().setUp()
+        self.start_and_confirm()
+
+    def test_ordinary_stop(self):
+        self.single_stop(0)
+
+    def test_one_stop_after_a_stall(self):
+        self.single_stop(1100)
+
     def test_stop_appears_under_an_unrelated_touch(self):
+        self.unrelated_touch(False)
+
+    def test_stop_appears_under_an_unrelated_touch_after_401(self):
+        self.unrelated_touch(True)
+
+    def unrelated_touch(self, omit_cookie):
         p = self.page
         x, y = p.evaluate(HIT)
         held = self.hold_on_reload('read')
@@ -161,8 +288,10 @@ class Phone(unittest.TestCase):
         self.trace_input()
         touch = p.context.new_cdp_session(p)
         touch.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(x=x, y=y)]))
-        self.bridge(held)
+        # Lose the cookie on just this request. The same host can recover the session.
+        self.bridge(held, omit_cookie=omit_cookie)
         until(p, "job()==='running' && !reading")
+        p.wait_for_timeout(70)
         self.assertEqual(p.evaluate("""([x,y])=>document.elementFromPoint(x,y)
                             .closest('[data-cmd]')?.dataset.cmd""", [x, y]), 'Stop')
         touch.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
