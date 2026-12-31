@@ -1,6 +1,7 @@
 """Exercise a cached floor and a freshly ordered zone list. All requests are intercepted."""
 import os
 from playwright.sync_api import sync_playwright
+from browser_checks import until
 from zone_edit_browser import HTML, POLICY, rect, ring
 
 
@@ -49,7 +50,7 @@ def check(browser, width):
     page.click('#zoneDelete')
     map_id = '1' if left() else '2'
     page.click('#zoneGone')
-    page.wait_for_function("!document.querySelector('#zoneEditDone').disabled")
+    until(page, "!document.querySelector('#zoneEditDone').disabled")
     assert not errors and len(sent) == 1 and sent[0]['act'] == 'remove', (errors, sent)
     print(width, 'map label 1 identifies', map_id, 'delete requested', sent[0]['id'])
     page.close()
