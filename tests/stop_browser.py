@@ -121,6 +121,31 @@ def check_restart(b, width, height):
     t.close()
 
 
+def check_translated(b):
+    # Safari drops a click when the pressed label is rewritten. A status refresh must leave a
+    # translated Stop alone, as it does in English.
+    t = open_page(b, 390, 844)
+    t.state.update(clean='cleaning', dock='not charging')
+    for code, stop, every in [('fr', 'Arrêter', 'Tout arrêter'), ('de', 'Stopp', 'Alles stoppen'), ('en', 'Stop', 'Stop all')]:
+        t.evaluate('c=>sweepLanguage(c)', code)
+        writes = t.evaluate('''async()=>{
+          let n=0
+          const watch=new MutationObserver(rows=>n+=rows.length)
+          watch.observe(document.querySelector('#deck [data-cmd="Stop"]'),{childList:true,characterData:true,subtree:true})
+          for(let i=0;i<4;i++){await sync();buttons()}
+          await new Promise(requestAnimationFrame)
+          return n}''')
+        assert writes == 0, (code, writes)
+        label = lambda: t.inner_text('#deck [data-cmd="Stop"]').strip()
+        assert label() == stop
+        t.evaluate('activeView=4;buttons()')
+        assert label() == every
+        t.evaluate('activeView=0;buttons()')
+        assert label() == stop
+    assert not t.errors, t.errors
+    t.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
@@ -129,4 +154,6 @@ if __name__ == '__main__':
             print('Stop in reach', *size, 'passed', flush=True)
         check_restart(b, 390, 844)
         print('Stop after a server restart passed', flush=True)
+        check_translated(b)
+        print('A translated Stop stays untouched during refreshes passed', flush=True)
         b.close()

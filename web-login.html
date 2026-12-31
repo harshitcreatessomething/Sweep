@@ -1665,7 +1665,7 @@ function intended(e,button,action){
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
 for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
 document.addEventListener('pointercancel',()=>{press=null},true)
-let holdUntil=0
+let holdUntil=0,stopShown='Stop'
 function buttons(){
  notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
@@ -1693,8 +1693,9 @@ function buttons(){
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
- const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
- if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
+ // The page may show this label in another language, so never compare with its text.
+ const stopLabel=activeView===4?'Stop all':'Stop'
+ if(stopShown!==stopLabel)panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=stopShown=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=go.hidden||reviewing||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
