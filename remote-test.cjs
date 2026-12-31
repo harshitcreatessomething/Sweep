@@ -291,7 +291,7 @@ test('the main button cannot start or resume a cleaning just after it said somet
  const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
  const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
  const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','state',
-  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\n"+source+
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
   "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
   $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f})
  assert.deepEqual(page('idle'),['Start',false])
@@ -302,4 +302,55 @@ test('the main button cannot start or resume a cleaning just after it said somet
   clock+=1499;assert.deepEqual(page(),[label,true])
   clock+=1;later();assert.deepEqual(page(),[label,false])
  }
+})
+
+test('a press keeps the action it started with and is cancelled when the robot changes before release',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('let press=null'),html.indexOf('function buttons('))
+ const make=()=>{
+  let clock=1000
+  const page=new Function('Date','state','document','window',`let remoteState=state.robot,activeView=0
+${source}
+return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf,view(v){activeView=v},set(s){remoteState=s;notePress()}}`)({now:()=>clock},{robot:{clean:'cleaning',dock:'not charging'}},{addEventListener(){}},{addEventListener(){}})
+  return {...page,wait(ms){clock+=ms}}
+ }
+ const button=cmd=>{const b={dataset:{cmd},disabled:false};b.closest=()=>b;return b}
+ const idle={clean:'idle',dock:'charging'}
+ const down=(p,b,type)=>p.begin(type==='pointer'?{type:'pointerdown',target:b}:{type:'keydown',key:type,repeat:false,target:b})
+ for(const type of ['pointer','Enter',' ']){
+  // Pressed as Pause, released as Clean all, long after any short lock.
+  const p=make(),go=button('Pause')
+  down(p,go,type);p.wait(4000);p.set(idle);go.dataset.cmd='Start';p.wait(4000);p.end()
+  assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),false)
+  // A fresh press is a new decision.
+  down(p,go,type);p.end()
+  assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),true)
+  // Start is also cancelled when the robot changed and changed back.
+  down(p,go,type);p.set({...idle,dock:'not charging'});p.set(idle);p.end()
+  assert.equal(p.intended({detail:0},go,'Start'),false)
+ }
+ // A new name for the same running job does not cancel Pause.
+ const p=make(),go=button('Pause')
+ down(p,go,'pointer');p.set({clean:'clean',dock:'not charging'});p.end()
+ assert.equal(p.intended({detail:1},go,'Pause'),true)
+ // A held Enter key clicks again and again. Only its first click counts.
+ down(p,go,'Enter')
+ assert.equal(p.intended({detail:0},go,'Pause'),true)
+ for(let i=0;i<20;i++){p.wait(40);p.begin({type:'keydown',key:'Enter',repeat:true,target:go});assert.equal(p.intended({detail:0},go,'Pause'),false)}
+ // A press that began on a disabled button never becomes a start.
+ const locked=button('Start');locked.disabled=true
+ down(p,locked,'pointer');locked.disabled=false;p.end()
+ assert.equal(p.intended({detail:1},locked,'Start'),false)
+ // Stop is never held back, whatever changed. Assistive technology clicks without a press.
+ for(const a of ['Stop','Brake','StopAll']){
+  const stop=button(a==='StopAll'?'Stop':a)
+  down(p,stop,'pointer');p.set(idle);p.set({clean:'cleaning'});p.end()
+  assert.equal(p.intended({detail:1},stop,a),true)
+ }
+ p.drop();assert.equal(p.intended({detail:0},go,'Start'),true)
+ assert.equal(p.intended({detail:1},go,'Start'),false)
+ // On the steering screen Stop is its own action, whatever the last status says.
+ const stop=button('Stop')
+ assert.equal(p.commandOf(stop),'Stop');p.view(4)
+ for(const s of [idle,{clean:'cleaning'},null]){p.set(s);assert.equal(p.commandOf(stop),'StopAll')}
 })

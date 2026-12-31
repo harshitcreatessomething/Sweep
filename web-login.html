@@ -903,9 +903,43 @@ for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+// A press belongs to the action and robot state it started with. The label can
+// change under a finger or a held key, so check both again on release.
+let press=null
+const stopping=a=>['Stop','Brake','StopAll'].includes(a)
 const commandOf=button=>button.dataset.cmd==='Stop'&&activeView===4?'StopAll':button.dataset.cmd
+function robotState(){
+ const clean=remoteState?.clean
+ return (['clean','cleaning','working'].includes(clean)?'running':clean)+' '+remoteState?.dock
+}
+function notePress(){if(press&&press.state!==robotState())press.changed=true}
+function beginPress(e){
+ if(e.type==='keydown'&&(e.repeat||e.key!=='Enter'&&e.key!==' '))return
+ const button=e.target.closest?.('[data-cmd]')
+ press=button?{button,action:commandOf(button),state:robotState(),ready:!button.disabled}:null
+}
+function endPress(){if(press)press.released=Date.now()}
+function intended(e,button,action){
+ // Nothing may hold back a stop.
+ if(stopping(action))return true
+ const now=Date.now(),p=press?.button===button&&!(now-press.released>1000)?press:null
+ if(p?.used){
+  // A held Enter key clicks repeatedly. That is still the same press.
+  if(!p.released&&now-p.used<1000){p.used=now;return false}
+ }else if(p){
+  p.used=now
+  return p.ready&&p.action===action&&(action==='Pause'||!p.changed)
+ }
+ // Assistive technology clicks without a press. A finger or mouse always has one.
+ return e.detail===0
+}
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
+for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
+document.addEventListener('pointercancel',()=>{press=null},true)
+window.addEventListener('blur',()=>{press=null})
 let holdUntil=0
 function buttons(){
+ notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
  const go=$('go'),next=running?'Pause':paused?'Resume':'Start'
  // A tap meant for Pause must not start a cleaning because the job just ended.
@@ -998,6 +1032,7 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=commandOf(button)
+ if(!intended(e,button,action)){feedback('Nothing was sent. The Cube’s status changed while you pressed.',true);return}
  const survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
  busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
