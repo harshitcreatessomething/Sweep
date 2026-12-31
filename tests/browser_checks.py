@@ -379,6 +379,12 @@ def check_routine(t):
     frame.update(at=102)
     t.evaluate('sync()')
     assert 'Different room order' in t.inner_text('#feedback')
+    assert 'Cleaning started' not in t.inner_text('#feedback') and 'dock' in t.inner_text('#feedback')
+    state.update(dock='not charging')
+    frame.update(at=103)
+    t.evaluate('sync()')
+    assert 'Cleaning started' in t.inner_text('#feedback') and 'Different room order' in t.inner_text('#feedback')
+    assert len(actions) == 1
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 

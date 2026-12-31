@@ -26,18 +26,22 @@ function startResult(watch,state,deadline=false){
  const room=watch.roomIds?.length
  const ids=last.jobIds||[]
  const mismatch=room&&ids.length&&ids.join()!==watch.roomIds.join()
- if(running&&last.dock==='charging'&&!watch.started&&!mismatch){
+ const paused=['paused','pause'].includes(last.clean),docked=last.dock==='charging'
+ const order=mismatch?' Different room order reported (room mismatch).':''
+ if(running&&docked&&!watch.started){
   const text=deadline?'Start unconfirmed after 25 seconds.':'Checking for cleaning…'
-  return {text:text+' The Cube reports cleaning but is still on the dock.'+warning+' Check the Cube in person.',alert:true,done:deadline}
+  return {text:text+' The Cube reports cleaning but is still on the dock.'+order+warning+' Check the Cube in person.',alert:true,done:deadline}
  }
  if(running||watch.started){
   if(running)watch.started=true
-  const note=mismatch?' Different room order reported (room mismatch).':room&&!ids.length?' The Cube has not confirmed the rooms.':''
-  const alert=!!(fault||note)
-  return {text:'Cleaning started.'+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||!room||ids.length)}
+  const note=order||(room&&!ids.length?' The Cube has not confirmed the rooms.':'')
+  // While waiting for room IDs the observed job can pause or end.
+  const status=paused?(docked?' It is now paused on the dock.':' It is now paused.'):
+   docked?' The Cube is now on the dock.':running?'':last.clean==='idle'?' The Cube is now idle.':' Current cleaning status unconfirmed.'
+  const alert=!!(fault||note||status)
+  return {text:'Cleaning started.'+status+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||!room||ids.length)}
  }
  if(!deadline)return {text:'Checking for cleaning…'+warning,alert:!!fault,done:false}
- const paused=['paused','pause'].includes(last.clean),docked=last.dock==='charging'
  const known=paused||last.clean==='idle'||last.clean==='error'||last.clean==='washing'
  const detail=paused?(docked?' An earlier job is still paused on the dock.':' The job is still paused.'):
   last.clean==='idle'?(docked?' It stayed idle on the dock.':' It stayed idle.'):
