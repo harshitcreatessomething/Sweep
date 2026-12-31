@@ -16,12 +16,14 @@
 !web-login.html
 !web-trail.html
 !public-pages.cjs
+!web-replay.html
 !hosted.cjs
 !vault.cjs
 !render-edge.cjs
 !map-engine.cjs
 !recorder.cjs
 !travel.cjs
+!replay.cjs
 !zone.cjs
 !map-store.cjs
 !study.cjs

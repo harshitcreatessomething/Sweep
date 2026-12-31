@@ -58,7 +58,7 @@ function history(onFinish,now=Date.now){
    run.area=reading(values?.area)??run.area
   }
  }
- return {sample,captureStats,stats:values=>captureStats()(values),close}
+ return {sample,captureStats,running:()=>run?.at??null,stats:values=>captureStats()(values),close}
 }
 
 // Accept only this summary schema from encrypted backups. No room names,
