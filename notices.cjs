@@ -8,11 +8,13 @@ const most=5,late=600000,ttl=3600,names=['0','1','2','3','4'].map(n=>'notice-'+n
 const batch=key=>Math.floor(Object.keys(checks).indexOf(key)/2)
 // Opaque archive keys. Deleting an account's data always names them, also while the switch is off.
 const archiveIds=(hash,country,uid)=>all.map(name=>hash('notices-v1',country,uid,name))
+// The sign-out row of hosted.cjs, so a load sees a sign-out.
+const deviceId=(hash,family)=>hash('revoked-v1',family)
 
 function create({origin,aliases=[],key,hash,boxes,archive,ledger,erasedAt,now=Date.now,send=push.post,extraReads=false}){
  const keys=push.vapid(key,origin),self=crypto.randomUUID(),accounts=new Map(),out=new Set()
  const card=fs.readFileSync(path.join(__dirname,'web-notices.html'),'utf8').replace(/\r\n/g,'\n').replace('/*SLEEPS*/',String(origin.endsWith('.onrender.com'))).replace('/*READS*/',String(extraReads))
- const deviceOf=family=>hash('revoked-v1',family) // The sign-out row of hosted.cjs, so a load sees a sign-out.
+ const deviceOf=family=>deviceId(hash,family)
  function account(country,uid){
   const id=hash('notice-account',country,uid)
   if(!accounts.has(id))accounts.set(id,{id,country,uid,queue:[],tail:Promise.resolve(),held:false})
@@ -235,4 +237,4 @@ function create({origin,aliases=[],key,hash,boxes,archive,ledger,erasedAt,now=Da
   page:html=>html.replace('<title>','<link rel="manifest" href="'+files.paths.manifest+'"><link rel="apple-touch-icon" href="'+files.icon+'">\n<title>').replace(/<\/html>\s*$/,()=>card+'</html>')
  }
 }
-module.exports={create,archiveIds,ledgerNames:all,most}
+module.exports={create,archiveIds,deviceId,ledgerNames:all,most}

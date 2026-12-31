@@ -53,6 +53,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  const alerts=notices?notifier.create({origin,aliases,key,hash,boxes,archive,ledger,erasedAt,now,...(notices===true?{}:notices)}):null
  const html=alerts?alerts.page(plain):plain
+ // With notices off and no archive, only the disk knows this device. Signing out must still
+ // remove it, or it would be told again once they are on. An archive keeps the sign-out.
+ function dropNotices(s){
+  if(archive||!s.client.identity())return
+  try{
+   const own=ledger(s.country,s.client.identity()),device=notifier.deviceId(hash,s.family)
+   for(const name of notifier.ledgerNames)if(own.read(name)?.device===device)own.remove(name)
+  }catch{} // An unreadable disk must not hold up a sign-out.
+ }
  const filed=(country,uid)=>{try{return ledger(country,uid).read('floors')||[]}catch{return []}}
  function floorStore(country,uid,alias){
   const store=disk(alias),known=new Set()
@@ -487,6 +496,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      await revoke(family,until)
     }else if(s)forget(s)
     if(alerts&&(s||t))await alerts.leave(s?.family||t.family||t.token,s)
+    else if(s)dropNotices(s)
     issue('',0);return send(200)
    }
    const unavailable=()=>send(503,{error:'Unable to confirm household access.'})
