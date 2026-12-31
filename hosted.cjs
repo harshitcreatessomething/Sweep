@@ -227,7 +227,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(archive){
      let row
      // Unknown is not permission. Keep the cookie so the browser can retry.
-     try{row=await archive.get(revocation(t.family||token))}catch{return send(503)}
+     try{row=await archive.get(revocation(t.family||token))}catch{attempts.get(hash('resume',token)).n--;return send(503)}
      if(row){issue('',0);return send(200,{login:true,expired:true})}
     }
     s=start(t.saved.country.toLowerCase(),t.saved)

@@ -245,3 +245,13 @@ test('signing out sends changes that were still waiting for the cloud',async t=>
   await proc.stop()
  }
 })
+
+test('retries during an archive outage do not lock out the remembered browser afterwards',async t=>{
+ const {net,proc,start}=await home(t),b=browser()
+ await b.open(proc,true);await proc.stop()
+ const next=await start()
+ net.mode='down'
+ for(let i=0;i<8;i++)assert.equal((await b.raw(next,{op:'session'})).status,503)
+ net.mode=null
+ assert.equal((await b.call(next,{op:'session'})).resumable,true)
+})
