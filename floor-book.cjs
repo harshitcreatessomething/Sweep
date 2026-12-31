@@ -58,6 +58,28 @@ function stitch(previous,current){
  }
  return b.length>=a.length?current:previous
 }
+// A label belongs to a place, not only to a room ID that the robot may reuse.
+function fits(edit,home,room){
+ if(!room?.closed)return false
+ for(const k of [0,1]){
+  const a=home.map(p=>p[k]),b=room.points.map(p=>p[k])
+  const lo=Math.max(Math.min(...a),Math.min(...b)),hi=Math.min(Math.max(...a),Math.max(...b))
+  if(hi-lo<.5*Math.max(Math.max(...a)-Math.min(...a),Math.max(...b)-Math.min(...b)))return false
+ }
+ return !edit.axis||!!splitRoom(room.points,edit.axis,edit.percent)
+}
+// Names and dividers that no longer fit their room are set aside with the outline they
+// belonged to, never dropped. They return when that outline does. A new edit or a reset
+// of the room discards them.
+function park(data,id,item){
+ if(item)(data.parked??={})[id]=item
+ else if(data.parked){delete data.parked[id];if(!Object.keys(data.parked).length)delete data.parked}
+}
+// At most 80 rooms. Drop unnamed ones first, then those not seen for longest.
+const trim=(rooms,data)=>{
+ const named=r=>!!(data.edits[r.room]||data.parked?.[r.room])
+ return rooms.length<=80?rooms:[...rooms].sort((a,b)=>named(b)-named(a)||b.at-a.at).slice(0,80)
+}
 function book(store){
  let floor,data,rev=0,warning=false,run=false
  function load(mid){
@@ -85,32 +107,38 @@ function book(store){
    merged.editTimes??={}
    for(const old of saved.rooms){
     const id=old.room,live=indexed.get(id)
-    if(!live||(!live.closed&&old.closed))indexed.set(id,old)
-    const edit=saved.edits[id]
-    const stamp=saved.editTimes?.[id]??(edit?1:0)
-    const current=merged.editTimes[id]??(merged.edits[id]?1:0)
-    if(!stamp||stamp<current)continue
-    if(stamp===current){
-     if(JSON.stringify(edit)!==JSON.stringify(merged.edits[id]))return false
-     continue
-    }
-    if(edit){
-     const room=indexed.get(id)
-     if(!room.closed)return false
-     // Never apply a label from a reused room ID in a different location.
-     for(const k of [0,1]){
-      const a=old.points.map(p=>p[k]),b=room.points.map(p=>p[k])
-      const lo=Math.max(Math.min(...a),Math.min(...b)),hi=Math.min(Math.max(...a),Math.max(...b))
-      if(hi-lo<.5*Math.max(Math.max(...a)-Math.min(...a),Math.max(...b)-Math.min(...b)))return false
+    if(!live||old.closed&&(!live.closed||old.at>live.at)){
+     const mine=merged.edits[id]
+     if(live&&mine&&!fits(mine,live.points,old)){
+      const stamp=merged.editTimes[id]??1
+      if(!(merged.parked?.[id]?.stamp>=stamp))park(merged,id,{edit:mine,points:live.points,stamp})
+      delete merged.edits[id]
      }
-     if(edit.axis&&!splitRoom(room.points,edit.axis,edit.percent))return false
-     merged.edits[id]=edit
-    }else delete merged.edits[id]
-    merged.editTimes[id]=stamp
+     indexed.set(id,old)
+    }
+    const edit=saved.edits[id],aside=saved.parked?.[id],room=indexed.get(id)
+    const stamp=saved.editTimes?.[id]??(edit?1:0)
+    for(const item of [{edit,points:old.points,stamp},...(aside?[aside]:[])]){
+     const mine=merged.edits[id],current=merged.editTimes[id]??(mine?1:0),kept=merged.parked?.[id]
+     if(!item.stamp||item.stamp<current)continue
+     if(!item.edit){
+      // A reset wins only when newer. With an equal stamp the name was merely set aside.
+      if(item.stamp===current)continue
+      delete merged.edits[id];merged.editTimes[id]=item.stamp
+      if(kept&&kept.stamp<item.stamp)park(merged,id)
+     }else if(item.stamp===current&&mine){
+      if(JSON.stringify(item.edit)!==JSON.stringify(mine))return false
+     }else if(fits(item.edit,item.points,room)){
+      merged.edits[id]=item.edit;merged.editTimes[id]=item.stamp
+      if(kept&&kept.stamp<=item.stamp)park(merged,id)
+     }else if(!kept||kept.stamp<item.stamp)park(merged,id,{edit:item.edit,points:item.points,stamp:item.stamp})
+    }
    }
-   if(indexed.size>80)return false
-   merged.rooms=[...indexed.values()]
-   if(!merged.walls.length)merged.walls=saved.walls
+   merged.rooms=trim([...indexed.values()],merged)
+   if(saved.walls.length&&(!merged.walls.length||(saved.wallsAt??saved.at)>(merged.wallsAt??merged.at))){
+    merged.walls=saved.walls
+    merged.wallsAt=saved.wallsAt??saved.at
+   }
    merged.at=Math.max(data.at,saved.at)
    merged.runs=Math.max(data.runs,saved.runs)
    if(JSON.stringify(merged)!==JSON.stringify(data)){data=merged;save()}
@@ -132,20 +160,18 @@ function book(store){
     const line=stitch(prev,next)
     if(line===prev)continue
     if(prev?.closed&&!line.closed)continue
-    // Keep names on small changes. Retire the edit if a room ID was reused elsewhere.
-    if(prev&&data.edits[line.room]){
-     const bounds=(pts,i)=>{const a=pts.map(p=>p[i]);return [Math.min(...a),Math.max(...a)]}
-     for(const i of [0,1]){
-      const [a,b]=bounds(prev.points,i),[c,d]=bounds(line.points,i)
-      if(Math.min(b,d)-Math.max(a,c)<.5*Math.max(b-a,d-c))delete data.edits[line.room]
-     }
-     const e=data.edits[line.room]
-     if(e?.axis&&!splitRoom(line.points,e.axis,e.percent))delete data.edits[line.room]
+    // Keep names on small changes. Set them aside if a room ID was reused elsewhere.
+    const id=line.room,edit=data.edits[id],stamp=data.editTimes?.[id]??1,aside=data.parked?.[id]
+    const lost=prev&&edit&&!fits(edit,prev.points,line)
+    if(lost)delete data.edits[id]
+    if(!data.edits[id]&&aside&&fits(aside.edit,aside.points,line)){
+     data.edits[id]=aside.edit;(data.editTimes??={})[id]=aside.stamp;park(data,id)
     }
+    if(lost)park(data,id,{edit,points:prev.points,stamp})
     rooms.set(line.room,{...line,at:drawing.at})
    }
-   data.rooms=[...rooms.values()].sort((a,b)=>b.at-a.at).slice(0,80)
-   if(walls.length)data.walls=walls
+   data.rooms=trim([...rooms.values()],data).sort((a,b)=>b.at-a.at)
+   if(walls.length){data.walls=walls;data.wallsAt=drawing.at}
    data.at=drawing.at
    save()
   },
@@ -159,6 +185,7 @@ function book(store){
     if(q.axis&&!splitRoom(target.points,q.axis,q.percent))throw Error('Move the divider to make two connected areas.')
     data.edits[target.room]={names:names.map(n=>n.trim()),...(q.axis?{axis:q.axis,percent:q.percent}:{})}
    }
+   park(data,q.room)
    data.editTimes??={}
    data.editTimes[q.room]=Math.max(Date.now(),(data.editTimes[q.room]||0)+1)
    save();return snapshot()

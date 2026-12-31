@@ -136,9 +136,14 @@ test('merge legacy names and split rooms, keep independent edits and reject inco
  assert.deepEqual(floor.snapshot(),combined)
  const moved=structuredClone(old)
  moved.rooms[0]=line('1',9000);moved.editTimes={'1':20}
- assert.equal(floor.reconcile(moved),false)
- assert.deepEqual(floor.snapshot(),combined)
- floor.edit({revision:combined.revision,room:'1',names:['Kitchen']})
+ // The label is kept with its own outline. It is not applied to the room now using the ID.
+ assert.equal(floor.reconcile(moved),true)
+ const {parked,revision,...rest}=floor.snapshot()
+ assert.deepEqual({...rest,revision:combined.revision},combined)
+ assert.equal(parked['1'].stamp,20)
+ assert.equal(floor.reconcile(moved),true)
+ assert.equal(floor.snapshot().revision,revision)
+ floor.edit({revision,room:'1',names:['Kitchen']})
  assert.equal(floor.reconcile(old),true)
  assert.deepEqual(floor.snapshot().edits['1'].names,['Kitchen'])
 })

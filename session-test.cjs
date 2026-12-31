@@ -16,14 +16,14 @@ EcovacsAPI.prototype.loginWithAccountSession=async function(){
  assert.equal(this.loginAccessToken,'synthetic-ticket')
  this.uid=this.accountUid;this.user_access_token='test'
 }
-async function browser(t){
+async function browser(t,options={}){
  let server,time=0,cookie='',binding
  restored=0;denied=false
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-ticket-'))
  const close=()=>new Promise(done=>server.close(done))
  async function restart(){
   if(server)await close()
-  server=create({origin,key,dir,now:()=>time,listen:()=>({snapshot:()=>({}),close(){}})})
+  server=create({origin,key,dir,now:()=>time,listen:()=>({snapshot:()=>({}),close(){}}),...options})
   await new Promise(done=>server.listen(0,'127.0.0.1',done))
  }
  await restart()
@@ -104,4 +104,40 @@ test('logout also clears prior renewals while the process is live, opt-out never
  assert.equal((await b.call({op:'session'})).header,undefined)
  b.day(10)
  assert.equal((await b.call({op:'session'})).body.login,true)
+})
+
+test('a delayed cloud read cannot replace the sign-out cookie with a renewed ticket',async t=>{
+ const entered=Promise.withResolvers(),release=Promise.withResolvers()
+ cloud.data.getMapInfo_V2={mid:'1',using:1}
+ const b=await browser(t,{
+  archive:{async get(){entered.resolve();await release.promise;return null},async put(){return true}},
+  listen(session,active,options){
+   options.onDrawing({mid:'1',at:100,lines:[{room:'1',closed:true,points:[[0,0],[2000,0],[2000,2000],[0,2000],[0,0]]}]})
+   return {snapshot:()=>({}),close(){}}
+  }
+ })
+ await b.call(login)
+ await b.call({op:'select',index:0})
+ b.day(2)
+ const read=b.call({op:'read'},401)
+ await entered.promise
+ try{await b.call({op:'logout'})}finally{release.resolve()}
+ const late=await read
+ assert.equal(!!late.header,false)
+ assert.equal(b.cookie(),'__Host-sweep=')
+ await b.restart()
+ assert.equal((await b.call({op:'session'})).body.login,true)
+})
+test('a lost renewal response can be recovered using the still valid browser ticket',async t=>{
+ const b=await browser(t)
+ await b.call(login)
+ const original=b.cookie()
+ b.day(3)
+ assert.ok((await b.call({op:'session'})).header)
+ b.use(original)
+ b.day(4)
+ assert.ok((await b.call({op:'session'})).header)
+ b.day(8)
+ await b.restart()
+ assert.ok((await b.call({op:'session'})).body.resumable)
 })

@@ -55,17 +55,23 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    await r.syncing
    if(!current()||r.syncing)return 'pending'
   }
-  const task=async()=>{
+  const task=async again=>{
    const alias=hash('map',r.country,client.identity(),client.device())
    const id=hash('archive-v1',alias,mid)
-   if(r.cloud?.id!==id)r.cloud={id}
+   if(r.cloud?.id!==id)r.cloud={id,mid}
    const c=r.cloud
    if(c.retry>now())return c.status
    if(c.expected===undefined){
     const row=await archive.get(id)
     if(!current())return 'waiting'
     if(row!==null){
-     const old=boxes.unpack(alias,row.value),empty=!r.archive()
+     const packet=r.archive()
+     if(packet?.version&&packet.version===row.version){
+      if(packet.value!==row.value)return 'conflict'
+      c.saved=c.expected=packet.version
+      return 'saved'
+     }
+     const old=boxes.unpack(alias,row.value),empty=!packet
      if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
       c.retry=now()+60000
       return c.status='conflict'
@@ -81,8 +87,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    // Coalesce position samples. A room edit bypasses this delay.
    if(!urgent&&c.next>now())return 'pending'
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
-    c.expected=undefined
-    return 'conflict'
+    // Another process saved first. Merge its row and try once more now, because
+    // this process may be the one that a deploy is about to end.
+    if(!current())return 'waiting'
+    c.expected=undefined;c.next=0
+    return again?'conflict':task(true)
    }
    c.saved=c.expected=packet.version
    c.next=now()+60000
@@ -92,11 +101,25 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   r.syncing=task().catch(()=>{
    // A timeout may have occurred after a successful commit. Re-read before
    // attempting another conditional write. Never replace unknown ciphertext.
-   r.cloud={id:r.cloud?.id,retry:now()+30000,status:'unavailable'}
+   r.cloud={id:r.cloud?.id,mid:r.cloud?.mid,retry:now()+30000,status:'unavailable'}
    return 'unavailable'
   }).finally(()=>{r.syncing=null})
   return r.syncing
  }
+ // Signing out must outlive this process. One sealed row per ticket family, under an
+ // opaque key, refuses every copy and renewal of that ticket. Rows never change.
+ const unsent=new Map(),revocation=family=>hash('revoked-v1',family)
+ async function revoke(family,until){
+  if(!archive)return
+  unsent.set(family,until)
+  const id=revocation(family)
+  try{
+   // False means that an earlier attempt was stored and only its reply was lost.
+   await archive.put(id,boxes.seal(id,{until}),null,crypto.randomUUID())
+   unsent.delete(family)
+  }catch{} // The minute timer and shutdown try again.
+ }
+ const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
@@ -119,6 +142,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  function tick(){
   for(const [k,v] of signedOut)if(v<=now())signedOut.delete(k)
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
+  void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
    if(r.busy)continue
@@ -183,14 +207,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
       forget(peer)
      }
      signedOut.set(family,until)
-    }
-    if(s)forget(s)
+     if(s)forget(s)
+     await revoke(family,until)
+    }else if(s)forget(s)
     issue('',0);return send(200)
    }
    if(q.op==='session'&&!s&&parts?.[2]){
     const t=ticket()
     if(!t||signedOut.has(t.family||token)){issue('',0);return send(200,{login:true,expired:true})}
     if(sessions.size>=100||!limit(hash('resume',token),6))return send(429)
+    if(archive){
+     let row
+     // Unknown is not permission. Keep the cookie so the browser can retry.
+     try{row=await archive.get(revocation(t.family||token))}catch{return send(503)}
+     if(row){issue('',0);return send(200,{login:true,expired:true})}
+    }
     s=start(t.saved.country.toLowerCase(),t.saved)
     try{
      const result=await s.client.handle({op:'restore'})
@@ -203,11 +234,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    // Reissue at most daily on active browser reads. Use this browser's own
    // account session, never the shared receiver belonging to another sign-in.
-   if(s?.resumable&&(q.op==='session'||(q.op==='read'&&q.binding===s.binding&&s.robot))&&
-      s.ticketUntil-now()<=6*86400000){
+   function renew(){
+    if(!s?.resumable||s.closed||res.destroyed||signedOut.has(s.family))return
     const t=ticket(),window=t&&ticketWindow(now(),t)
-    if(window&&t.until===s.ticketUntil&&window.until>t.until&&!signedOut.has(s.family))remember(t.saved,window)
+    if(!window||t.until>s.ticketUntil)return
+    // A response may never have reached the browser. Reissue the existing
+    // deadline, without extending it, until the next daily renewal.
+    if(s.ticketUntil-now()>6*86400000)window.until=Math.min(window.until,s.ticketUntil)
+    if(window.until>t.until)remember(t.saved,window)
    }
+   if(q.op==='session')renew()
    if(q.op==='session')return send(200,s?{binding:s.binding,devices:s.devices,selected:!!s.robot,cacheId:s.cacheId,verify:s.verify,resumable:s.resumable}:{login:true})
    if(q.op==='login'){
     if(s)return send(409)
@@ -288,7 +324,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     const ready=settle(s)
     const cloud=await syncCloud(r)
-    if(s.closed)return send(401)
+    // Never leave a renewal header on a read that raced with sign-out.
+    if(s.closed||s.until<=now())return send(401)
+    renew()
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
     const location=r.client.coverage()?.location(r.client.floor()?.active())??null
@@ -317,9 +355,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
-    if(!settle(s))return send(400,{error:'Saved map differs. This browser copy is protected.'})
+    // This browser's only copy may be of another floor. Leave it alone, and allow
+    // edits here once this floor has its own confirmed cloud row to hold them.
+    const mid=r.client.floor()?.active(),other=!!(s.pending&&mid&&s.pending.mid!==mid&&r.cloud?.saved&&r.cloud.mid===mid)
+    if(!settle(s)&&!other)return send(400,{error:'Saved map differs. This browser copy is protected.'})
     try{
-     const floor=r.client.floor().edit(q),backup=r.archive()
+     const floor=r.client.floor().edit(q),backup=other?{held:true}:r.archive()
      const cloud=await syncCloud(r,true)
      if(s.closed)return send(401)
      return send(200,{floor,backup,cloud})
@@ -329,6 +370,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   }catch(e){return send(400,{error:e.userMessage||'Could not complete the request. Check your Yeedi account and region.'})}
   finally{if(locked)s.lock=false}
  })
+ // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true))])
  server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }

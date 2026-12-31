@@ -1,0 +1,160 @@
+'use strict'
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const {cloud,host,custom,wait,square,d1,boot,browser,drive,unpack,id,backup}=require('./archive-fixture.cjs')
+const rooms=[square('1'),square('2',2000)]
+const row=(net,mid='1')=>{const r=net.rows().find(r=>r.id===id(mid));return r&&unpack(r.value)}
+// One process, one browser, two named rooms, one of them divided, saved in the cloud.
+async function home(t,options){
+ cloud.reset()
+ const net=await d1(t),shift={ms:0},now=()=>Date.now()+shift.ms
+ const start=o=>boot(t,net.archive(),{now,...o})
+ const proc=await start(options),b=browser()
+ await b.open(proc);proc.draw(rooms);await b.read(proc)
+ await b.name(proc,'1',['Den']);await b.name(proc,'2',['L','R'],{axis:'x',percent:50})
+ assert.deepEqual(b.names(),{1:'Den',2:'L/R'})
+ return {net,proc,b,start,later:()=>{shift.ms+=61000}}
+}
+test('a save that commits but loses its reply is recognised as saved, without another write',async t=>{
+ const {net,proc,b,later}=await home(t)
+ net.mode='lose'
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'unavailable')
+ net.mode=null
+ const writes=net.log.filter(x=>x.op==='save').length
+ for(let i=0;i<3;i++){later();assert.equal((await b.read(proc)).cloud,'saved')}
+ assert.equal(net.log.filter(x=>x.op==='save').length,writes)
+ assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+})
+test('one displaced outline sets names aside and they return with the room, also after a restart',async t=>{
+ const {net,proc,b,start,later}=await home(t)
+ proc.draw([square('1',5000),square('2',7000)]);later()
+ assert.equal((await b.read(proc)).cloud,'saved')
+ assert.deepEqual(b.names(),{})
+ proc.draw(rooms);await b.read(proc)
+ assert.deepEqual(b.names(),{1:'Den',2:'L/R'})
+ proc.draw([square('1',5000),square('2',7000)]);later();await b.read(proc)
+ await proc.stop()
+ const next=await start(),c=browser()
+ await c.open(next);next.draw(rooms)
+ assert.equal((await c.read(next)).cloud,'saved')
+ assert.deepEqual(c.names(),{1:'Den',2:'L/R'})
+ assert.deepEqual(row(net).floor.edits['2'],{names:['L','R'],axis:'x',percent:50})
+})
+test('a moved room after a restart cannot block cloud saves, tracking or edits',async t=>{
+ const {net,proc,b,start,later}=await home(t)
+ await proc.stop()
+ const next=await start()
+ await b.open(next);next.draw([square('1',5000),square('2',2000)])
+ await drive(next,Array.from({length:20},(_,i)=>[i*200,0]))
+ later();const r=await b.read(next)
+ assert.equal(r.cloud,'saved');assert.equal(r.backup?.held,undefined)
+ assert.ok(Object.keys(row(net).grid.cells).length>30)
+ assert.deepEqual(b.names(),{2:'L/R'})
+ assert.deepEqual(row(net).floor.parked['1'].edit.names,['Den'])
+ assert.equal((await b.name(next,'1',['New'])).cloud,'saved')
+ assert.equal(row(net).floor.parked,undefined)
+})
+test('an older copy still holding a set aside name does not lock its browser, resets stay reset',async t=>{
+ const {proc,b,later}=await home(t),old=b.backup
+ proc.draw([square('1',5000)]);later();await b.read(proc)
+ const other=browser(custom,old);await other.open(proc)
+ assert.equal((await other.read(proc)).backup.held,undefined)
+ assert.equal((await other.name(proc,'2',['Hall'])).status,200)
+ await b.read(proc);await b.call(proc,{op:'edit',revision:b.floor.revision,room:'1',reset:true})
+ proc.draw([square('1')]);await other.open(proc);await other.read(proc)
+ assert.deepEqual(other.names(),{2:'Hall'})
+})
+test('a browser copy of another floor stays protected but does not lock names on this floor',async t=>{
+ const {net,proc,b,start}=await home(t),old=b.backup
+ await proc.stop()
+ const next=await start({mid:'2'})
+ await b.open(next);next.draw([square('1')])
+ assert.deepEqual((await b.read(next)).backup,{held:true})
+ const r=await b.name(next,'1',['Loft'])
+ assert.equal(r.status,200);assert.equal(r.cloud,'saved');assert.deepEqual(r.backup,{held:true})
+ assert.equal(b.backup,old)
+ assert.deepEqual(row(net,'2').floor.edits['1'].names,['Loft'])
+ assert.deepEqual(row(net,'1').floor.edits['1'].names,['Den'])
+ await next.stop()
+ // Without a confirmed cloud row for this floor there is nowhere else to keep the edit.
+ net.mode='down'
+ const off=await start({mid:'3'})
+ await b.open(off);off.draw([square('1')]);await b.read(off)
+ assert.equal((await b.name(off,'1',['Attic'])).status,400)
+})
+test('an edit that meets a newer cloud row merges and saves in the same request',async t=>{
+ const {net,proc,b,start}=await home(t),old=await start(),a=browser(custom)
+ await a.open(old);old.draw(rooms);await a.read(old)
+ assert.equal((await b.name(proc,'1',['Study'])).cloud,'saved')
+ // The process that a deploy is about to end holds a stale version.
+ assert.equal((await a.name(old,'2',['Hall'])).cloud,'saved')
+ await old.stop()
+ assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+ assert.deepEqual(row(net).floor.edits['2'].names,['Hall'])
+})
+test('shutdown sends tracking that was still waiting for the next minute',async t=>{
+ const {net,proc,b}=await home(t)
+ await b.name(proc,'1',['Study'])
+ await drive(proc,Array.from({length:20},(_,i)=>[i*200,0]))
+ assert.equal((await b.read(proc)).cloud,'pending')
+ assert.equal(row(net).grid,null)
+ await proc.server.sync()
+ assert.ok(Object.keys(row(net).grid.cells).length>30)
+})
+test('a copied remembered cookie stays signed out after a restart, and an unreachable archive fails closed',async t=>{
+ const {net,proc,start}=await home(t)
+ const owner=browser(),copy=browser(custom),keep=browser()
+ await keep.open(proc,true);await owner.open(proc,true)
+ copy.cookie=owner.cookie
+ assert.match(owner.cookie,/[.]/)
+ assert.equal((await owner.call(proc,{op:'logout'})).status,200)
+ await proc.stop()
+ const next=await start(),ticket=keep.cookie
+ const denied=await copy.call(next,{op:'session'})
+ assert.equal(denied.expired,true);assert.equal(copy.cookie,'__Host-sweep=')
+ net.mode='down'
+ const blind=await keep.raw(next,{op:'session'})
+ assert.equal(blind.status,503)
+ assert.equal(blind.header,undefined) // The cookie stays, so a retry can still resume.
+ net.mode=null
+ assert.equal(keep.cookie,ticket)
+ assert.equal((await keep.call(next,{op:'session'})).resumable,true)
+ // Rows hold no ticket, account or readable date.
+ const rows=JSON.stringify(net.rows())
+ for(const word of ['fake','until','synthetic',ticket.slice(14,60)])assert.ok(!rows.includes(word))
+})
+test('a sign-out during an archive outage is recorded once the archive answers',async t=>{
+ const {net,proc,start,later}=await home(t),owner=browser(),copy=browser()
+ await owner.open(proc,true);copy.cookie=owner.cookie
+ net.mode='down'
+ assert.equal((await owner.call(proc,{op:'logout'})).status,200)
+ assert.equal(owner.cookie,'__Host-sweep=')
+ net.mode=null;later();proc.tick();await wait(30)
+ await proc.stop()
+ assert.equal((await copy.call(await start(),{op:'session'})).expired,true)
+})
+test('daily history outlives a bad row that reaches sweep_previous, and is bounded',async t=>{
+ const {db}=await d1(t)
+ db.exec("INSERT INTO sweep_floors VALUES('a','v0','good',72000)")
+ const save=(value,day,hour)=>db.prepare("UPDATE sweep_floors SET value=?,version=?,updated=? WHERE id='a'").run(value,value+day,day*86400+hour*3600)
+ save('bad',1,1);save('bad',1,23);save('bad',2,1);save('bad',3,1)
+ assert.equal(db.prepare('SELECT value FROM sweep_previous').get().value,'bad')
+ assert.equal(db.prepare('SELECT value FROM sweep_history WHERE day=0').get().value,'good')
+ // Count days with changes, not calendar days, so a long trip does not expire copies.
+ save('later',400,1);assert.equal(db.prepare('SELECT count(*) n FROM sweep_history').get().n,4)
+ for(let day=401;day<430;day++)save('later',day,1)
+ assert.equal(db.prepare('SELECT count(*) n FROM sweep_history').get().n,14)
+ // The schema can be applied again to a database that already has rows.
+ db.exec(require('node:fs').readFileSync('./cloud/schema.sql','utf8'))
+})
+test('more than 80 merged rooms keep the named ones and never block saving',async t=>{
+ const {net,proc,start,later}=await home(t),many=n=>Array.from({length:n},(_,i)=>square('n'+i,i*2000))
+ await proc.stop()
+ const next=await start(),b=browser()
+ await b.open(next);next.draw(many(79),Date.now()+1000)
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.deepEqual(b.names(),{1:'Den',2:'L/R'})
+ assert.equal(row(net).floor.rooms.length,80)
+ next.draw(many(81),Date.now()+2000);later()
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.ok(['1','2'].every(id=>row(net).floor.rooms.some(r=>r.room===id)))
+})
