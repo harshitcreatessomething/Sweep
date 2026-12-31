@@ -23,12 +23,31 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
+ // What this server itself keeps for an account: the list of its floor files, and the
+ // time of a deletion. A server without a cloud archive has no other place for either.
+ const ledger=(country,uid)=>{
+  const scope=hash('account-v1',country,uid)
+  return privateStore(scope,dir,Buffer.from(hash('storage',scope),'hex'),'.account')
+ }
+ const filed=(country,uid)=>{try{return ledger(country,uid).read('floors')||[]}catch{return []}}
+ function floorStore(country,uid,alias){
+  const store=disk(alias),known=new Set()
+  return {...store,write(id,value){
+   const mid=id.replace(/^track:/,'')
+   if(!known.has(mid)){
+    const list=filed(country,uid)
+    if(!list.some(f=>f.alias===alias&&f.mid===mid))ledger(country,uid).write('floors',[...list,{alias,mid}])
+    known.add(mid)
+   }
+   store.write(id,value)
+  }}
+ }
  function start(country,saved,guest=null){
   let mapStore
   const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
-   mapStore=boxes.cache(alias,disk(alias))
+   mapStore=boxes.cache(alias,floorStore(country,uid,alias))
    return book(mapStore,Date.now)
   }}
   return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
@@ -218,7 +237,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  async function erasedAt(country,uid){
   const id=markerId(country,uid),row=archive&&await archive.get(id)
-  return Math.max(erasures.get(id)||0,row&&boxes.open(id,row.value)?.at||0)
+  let local=0
+  try{local=ledger(country,uid).read('erased')?.at||0}catch{}
+  return Math.max(erasures.get(id)||0,local,row&&boxes.open(id,row.value)?.at||0)
  }
  // Has the owner deleted everything since this server opened the Cube?
  const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
@@ -235,19 +256,30 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  async function erase(s){
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
   const mine=x=>x.country===country&&x.client.identity()===uid
-  const robots=[...active.values()].filter(mine)
+  const robots=[...active.values()].filter(mine),busy='Your Cube is busy. Wait until it has finished. Nothing was deleted.'
+  const onItsWay=r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)
+  const release=error=>{for(const r of robots)r.erasing=false;return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
-  const cubes=s.devices.map(d=>hash('map',country,uid,s.client.deviceIdAt(d.index)))
-  const floors=new Map(cubes.map(alias=>[alias,new Set()]))
-  for(const r of robots){
-   const alias=hash('map',country,uid,r.client.device()),mid=r.client.floor()?.active()
+  if(robots.some(onItsWay))return {error:busy}
+  // From here on no other tab can start, save or read. Stop still works.
+  for(const r of robots)r.erasing=true
+  // The last reading can be a minute old, and the button on the Cube starts it too.
+  const fresh=await Promise.all(robots.map(r=>r.client.handle({op:'read'}).then(state=>{r.state=state;r.at=now();return true},()=>false)))
+  if(robots.some(onItsWay))return release(busy)
+  if(fresh.includes(false)&&!(s.unanswered>now()-300000)){
+   // Somebody whose Cube is gone or switched off must still be able to delete.
+   s.unanswered=now()
+   return release('Your Cube did not answer. Look at it. If it is not cleaning, delete again within five minutes. Nothing was deleted.')
+  }
+  const floors=new Map(s.devices.map(d=>[hash('map',country,uid,s.client.deviceIdAt(d.index)),new Set()]))
+  const add=(alias,mid)=>{
    if(!floors.has(alias))floors.set(alias,new Set())
    if(mid&&mid!=='0')floors.get(alias).add(mid)
   }
+  for(const r of robots)add(hash('map',country,uid,r.client.device()),r.client.floor()?.active())
+  for(const {alias,mid} of filed(country,uid))add(alias,mid)
   const at=now()
   try{
-   for(const r of robots)r.erasing=true
    await Promise.all(robots.map(r=>r.syncing))
    if(archive){
     await archive.erase([])
@@ -255,19 +287,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
     // Without a readable list, nobody can say that everything is gone.
     if(row&&!list)throw Error('Unreadable index')
-    for(const {alias,mid} of list?.floors||[]){
-     if(!floors.has(alias))floors.set(alias,new Set())
-     floors.get(alias).add(mid)
-    }
+    for(const {alias,mid} of list?.floors||[])add(alias,mid)
     await archive.erase([index,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
    }
-  }catch{
-   for(const r of robots)r.erasing=false
-   return {error:'Sweep could not confirm the deletion. Your data may still be stored. Try again later.'}
-  }
+   ledger(country,uid).write('erased',{at})
+  }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
   erasures.set(marker,at)
   for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
   for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
+  ledger(country,uid).remove('floors')
   return {erased:true,cacheIds:s.devices.map(d=>d.cacheId)}
  }
  const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
@@ -312,6 +340,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     r.receiver=result.status
     await sampleStatus(r,now,current)
     if(current()&&r.state)void syncCloud(r)
+    // Another server may have deleted this account's data. Notice within a minute.
+    if(archive&&current()&&await deleted(r,client).catch(()=>false)&&current())retire(r)
    }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
   }
  }
@@ -395,7 +425,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      let erased
      try{erased=await erasedAt(s.country,s.client.identity())}catch{s.client.disconnect();s=null;return send(503)}
      // This login was remembered before the owner deleted everything.
-     if((t.absolute??t.until)-30*86400000<erased){issue('',0);throw Error()}
+     if((t.absolute??t.until)-30*86400000<=erased){issue('',0);throw Error()}
      s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
      establish(t)
     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}

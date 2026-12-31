@@ -39,8 +39,9 @@ async function d1(t){
  return net
 }
 // One Render process with its own empty disk.
-async function boot(t,archive,{now=Date.now,mid='1',secret=key,app=create}={}){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-proc-')),feeds=new Set()
+async function boot(t,archive,{now=Date.now,mid='1',secret=key,app=create,disk}={}){
+ // A given disk outlives the process, as on a server of one's own.
+ const dir=disk||fs.mkdtempSync(path.join(os.tmpdir(),'sweep-proc-')),feeds=new Set()
  const proc={mid,dir}
  const every=global.setInterval
  global.setInterval=(fn,ms)=>{if(ms===60000)proc.tick=fn;return every(fn,ms)}
@@ -60,7 +61,7 @@ async function boot(t,archive,{now=Date.now,mid='1',secret=key,app=create}={}){
   if(closed)return
   closed=true
   for(const s of [edge,server])await new Promise(done=>{s.close(done);s.closeAllConnections()})
-  fs.rmSync(dir,{recursive:true,force:true})
+  if(!disk)fs.rmSync(dir,{recursive:true,force:true})
  }
  t.after(proc.stop)
  cloud.data.getMapInfo_V2={mid,using:1}

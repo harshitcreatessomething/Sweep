@@ -1,6 +1,6 @@
 'use strict'
 // Deleting everything Sweep stores for one account. Synthetic account, rooms and archive.
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {cloud,square,d1,boot,browser,id,hash,alias,boxes}=require('./archive-fixture.cjs')
 const rooms=[square('1'),square('2',2000)]
 const marker=hash('erased-v1','ca','fake'),index=hash('archive-index-v1','ca','fake')
@@ -264,4 +264,42 @@ test('history of a floor that was left behind is deleted too, also when another 
  assert.equal((await b.call(proc,erase)).erased,true)
  await second.server.sync();await second.stop()
  assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('a server of its own deletes floors it no longer shows, and remembers the deletion after a restart',async t=>{
+ cloud.reset()
+ const disk=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-own-'));t.after(()=>fs.rmSync(disk,{recursive:true,force:true}))
+ const proc=await boot(t,null,{disk}),b=browser(),phone=browser()
+ await b.open(proc);proc.draw(rooms);await b.read(proc);await b.name(proc,'1',['Den'])
+ await proc.floor('2');proc.draw([square('1')]);await b.read(proc);await b.name(proc,'1',['Loft'])
+ await phone.open(proc,true);const cookie=phone.cookie,copy=b.backup
+ assert.ok(files(proc).length>=2)
+ assert.equal((await b.call(proc,erase)).erased,true)
+ assert.deepEqual(files(proc),[])
+ await proc.stop()
+ const next=await boot(t,null,{disk});phone.cookie=cookie
+ assert.equal((await phone.call(next,{op:'session'})).login,true)
+ phone.backup=copy;await phone.open(next);await next.floor('2');next.draw([square('1')]);await phone.read(next)
+ assert.deepEqual(phone.names(),{})
+})
+test('a session on another server ends within a minute of the deletion',async t=>{
+ const {net,proc,b,start}=await home(t),second=await start(),other=browser(undefined,b.backup)
+ await other.open(second);second.draw(rooms);await other.read(second);assert.deepEqual(other.names(),{1:'Den'})
+ assert.equal((await b.call(proc,erase)).erased,true)
+ second.tick() // The minute timer.
+ let status;for(let i=0;i<100&&(status=(await other.read(second)).status)!==401;i++)await new Promise(done=>setTimeout(done,20))
+ assert.equal(status,401)
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('a fresh look at the Cube comes first, and a Cube that is gone does not block forever',async t=>{
+ const {net,proc,b}=await home(t),before=everything(net)
+ // Started with its own button: the last reading still says idle.
+ cloud.data.getCleanInfo_V2={state:'clean'}
+ assert.match((await b.call(proc,erase)).error,/busy/)
+ assert.equal((await b.read(proc)).state.clean,'clean')
+ cloud.data.getCleanInfo_V2={state:'idle'};proc.tick()
+ for(let i=0;i<60&&(await b.read(proc)).state?.clean!=='idle';i++)await new Promise(done=>setTimeout(done,20))
+ cloud.down.add('getBattery')
+ assert.match((await b.call(proc,erase)).error,/did not answer/)
+ assert.deepEqual(everything(net),before)
+ assert.equal((await b.call(proc,erase)).erased,true)
 })

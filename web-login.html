@@ -1571,7 +1571,7 @@ if(['#deleted','#deleted-except-browser'].includes(location.hash)){
  const kept=location.hash!=='#deleted'
  history.replaceState(null,'','/')
  $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'+
-  (kept?' This browser did not let Sweep remove its own encrypted copy. Clear this site’s data in your browser settings.':'')
+  (kept?' Sweep could not remove its encrypted copy from this browser. Clear this site’s data in your browser settings.':'')
  $('erasedNote').hidden=false
 }
 async function boot(q={op:'session'}){

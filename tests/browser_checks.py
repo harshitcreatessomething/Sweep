@@ -654,7 +654,7 @@ def check_erase(t):
     t.click('#eraseData summary')
     t.check('#eraseConfirm')
     t.click('#eraseNow')
-    t.get_by_text('did not let Sweep remove its own encrypted copy').wait_for()
+    t.get_by_text('could not remove its encrypted copy from this browser').wait_for()
     assert t.evaluate('location.hash') == '' and len(sent) == 3
     assert not errors, errors
 
