@@ -135,11 +135,10 @@ struct Plan: View {
                 let current = frame.room(at: date)
                 for (index, room) in frame.rooms.enumerated() {
                     let here = current == room
-                    let colour = inspected == room ? finish.accent.opacity(0.46) : palette[index % palette.count]
+                    let liveFill = Color(rgb: finish == .cloud ? 0x97BFFF : 0xF5BD9A)
+                    let base = here ? liveFill : palette[index % palette.count]
+                    let colour = inspected == room ? finish.accent.opacity(0.46) : base
                     context.fill(line(room.points), with: .color(colour))
-                    if here {
-                        context.fill(line(room.points), with: .color(finish.accent.opacity(0.12)))
-                    }
                 }
             }
             if showTrail {

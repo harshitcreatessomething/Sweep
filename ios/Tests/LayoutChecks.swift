@@ -44,7 +44,7 @@ final class LayoutChecks: UIResponder, UIApplicationDelegate {
                 var room = 0, action = 0
                 for i in stride(from:0,to:bytes.count,by:4) {
                     let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
-                    if (abs(r-165)<6 && abs(g-187)<6 && abs(b-248)<6) || abs(r-183)<6 && abs(g-210)<6 && abs(b-252)<6 { room += 1 }
+                    if abs(r-151)<6 && abs(g-191)<6 && abs(b-255)<6 { room += 1 }
                     if abs(r-36)<6 && abs(g-85)<6 && abs(b-219)<6 { action += 1 }
                 }
                 let result = "\(w)x\(h) room pixels \(room) action pixels \(action)\n"
