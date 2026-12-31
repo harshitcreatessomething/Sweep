@@ -129,3 +129,17 @@ test('cleaning a spot leaves every room as due as it was',()=>{
  // It is still a run in the week summary.
  assert.equal(rules.weeks([spot],now).at(-1).runs,1)
 })
+
+test('a whole-home start that was stopped at once does not count as a run of every room',()=>{
+ const now=at(6,20,12),old=run(at(6,10),['1','2'])
+ for(const seconds of [null,5,179])for(const observed of [true,false]){
+  const aborted=run(at(6,20),[],{seconds,observed})
+  assert.deepEqual(rules.today([aborted,old],['1','2'],now).due.map(r=>r.id),['1','2'],String(seconds))
+  assert.equal(rules.lastText(rules.roomRecord([aborted,old],'1',now)),'Last run 10 days ago')
+ }
+ // A long run counts, and so does one whose length is unknown because readings are missing.
+ for(const more of [{seconds:180},{seconds:20,observed:true,partial:true},{seconds:null,partial:true}])
+  assert.equal(rules.today([run(at(6,20),[],more),old],['1','2'],now).state,'none')
+ // A run that names its rooms is taken at its word.
+ assert.equal(rules.roomRecord([run(at(6,20),['1'],{seconds:60}),old],'1',now).days,0)
+})
