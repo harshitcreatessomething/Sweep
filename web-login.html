@@ -35,6 +35,9 @@ body{background:#f0f4fb}
 .options{display:flex;align-items:center;gap:4px;margin:9px 0;font-size:14px}
 .options b{width:58px}
 .options button{flex:1;background:#f0f4fb;border-radius:10px;font-size:13px}
+/* The page redraws icons at any time. Safari drops a click if the element that was
+ pressed is gone by release, so only the button itself can be pressed. */
+[data-cmd] *{pointer-events:none}
 #arm{display:flex;align-items:center;font-size:14px;gap:10px;margin:14px 0}
 #nearby{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
 #pad{margin:16px auto;display:grid;max-width:236px;grid-template-columns:repeat(3,1fr);gap:5px}
