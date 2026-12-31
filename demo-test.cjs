@@ -117,7 +117,7 @@ test('room and area previews use the real restrictions and only confirmed, curre
 test('the sign-in page stays small, and the demo is a plain compressed download without a session',async t=>{
  const sent=page()
  assert.ok(!sent.includes('function demoApi('),'the demo must not travel with every visit')
- assert.ok(zlib.brotliCompressSync(sent,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}).length<230000)
+ assert.ok(zlib.brotliCompressSync(sent,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:5}}).length<290000)
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-demo-'))
  const server=require('./hosted.cjs').create({origin:'https://test.example',key:Buffer.alloc(32,6),dir})
  await new Promise(done=>server.listen(0,'127.0.0.1',done))

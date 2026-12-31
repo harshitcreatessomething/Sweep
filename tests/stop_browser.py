@@ -39,7 +39,7 @@ def open_page(b, width, height, solid=False):
             t.writes.append(q['action'])
         return r.fulfill(json=dict(
             session=dict(selected=True, binding='test', cacheId='c'), read=t.frame, replay=dict(replay=path), control=dict(ack=True, at=110),
-            route=dict(ids=q.get('ids'), before=2, after=2, unconstrained=2, legs=[], plan='opaque'))[op])
+            route=dict(ids=q.get('ids'), before=2, after=2, unconstrained=2, legs=[], plan='opaque'), cubeLog=dict(rows=[]))[op])
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
     t.wait_for_selector('#go')
