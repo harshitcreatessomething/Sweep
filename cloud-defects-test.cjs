@@ -224,3 +224,24 @@ test('shutdown retries at once after a brief archive failure',async t=>{
  await proc.server.sync()
  assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
 })
+
+test('signing out sends changes that were still waiting for the cloud',async t=>{
+ for(const outage of [true,false]){
+  const {net,proc,b}=await home(t)
+  if(outage)net.mode='down'
+  await b.name(proc,'1',['Study'])
+  net.mode=null
+  if(!outage){
+   await drive(proc,Array.from({length:20},(_,i)=>[i*200,0]))
+   assert.equal((await b.read(proc)).cloud,'pending')
+  }
+  await b.call(proc,{op:'logout'})
+  assert.equal((await b.read(proc)).status,401)
+  await wait(50)
+  assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
+  if(!outage)assert.ok(Object.keys(row(net).grid.cells).length>30)
+  const saves=net.log.length;proc.tick();await wait(30)
+  assert.equal(net.log.length,saves) // The robot is released.
+  await proc.stop()
+ }
+})

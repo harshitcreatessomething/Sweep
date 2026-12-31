@@ -125,11 +125,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
+ let stopping=false
  function forget(s){
   sessions.delete(s.token)
   if(s.robot){
-   s.robot.users.delete(s)
-   if(!s.robot.users.size){active.delete(s.robot.id);s.robot.client.disconnect()}
+   const r=s.robot
+   r.users.delete(s)
+   const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
+   // Changes may still wait for the cloud. Send them before this robot is released.
+   // Every session is already closed, and the archive timeout bounds the wait.
+   if(!r.users.size&&archive&&!stopping)void syncCloud(r,true,true).finally(end)
+   else end()
   }else s.client.disconnect()
   s.closed=true
  }
@@ -374,7 +380,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
  server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true,true))])
- server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
+ server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
 module.exports={create}
