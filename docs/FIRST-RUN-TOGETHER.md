@@ -1,5 +1,7 @@
 # Ten minutes with the real Cube
 
+What each unexpected answer means, and what to do then, is in [VISIT-SCENARIOS.md](VISIT-SCENARIOS.md).
+
 Everything in this release was tested with simulated robots. This is the first check with the real one. Harshit stands next to the Cube the whole time. Nobody starts anything from another place.
 
 ## Before
@@ -7,6 +9,7 @@ Everything in this release was tested with simulated robots. This is the first c
 - The Cube is on its dock, above 50 percent, with nothing paused. The floor is clear.
 - You can reach its power button. The Yeedi app is closed on every phone.
 - One phone, one open Sweep page, freshly loaded.
+- In **Checks**, **Record a test**, press **Start recording**. Copy the record at the end. It shows how the Cube answered each command, without names, places or the sign-in.
 - Stop the test at once if Sweep shows something that the Cube is not doing.
 
 ## The test
@@ -33,7 +36,7 @@ Needs `SWEEP_CUBE_SETTINGS=1`. The first test passed. The Cube is on its dock an
 | 2 | **Voice volume** one step up, then back. | "Saved. Confirmed by your Cube", and the same number in the Yeedi app. |
 | 3 | **Find my Cube**. | A sound. |
 | 4 | **Do Not Disturb** on for one hour, then as before. | Both times arrive exactly. |
-| 5 | **Child lock**, **Continue cleaning after charging**, **More suction on carpet**, each once and back. | As in step 2. |
+| 5 | **Child lock**, **Continue cleaning after charging**, **More suction on carpet**, each once and back. While the child lock is on, the button on the Cube may not react: turn it off again before anything drives. | As in step 2. |
 | 6 | **Empty the dust bin**. It is loud. | The station empties once. |
 | 7 | **Wash the mop**, **Dry the mop**, **Stop drying**. | The station does each one once. |
 | 8 | **Clean**, schedules: add one small room five minutes from now, only on today’s weekday. Stay beside the Cube. | It is in the Yeedi app too, and the Cube starts by itself at that time. Press **Stop**, then delete the schedule and check in the Yeedi app that it is gone. |
@@ -48,7 +51,7 @@ Leave **Automatic firmware updates** as it is until everything else works. New f
 2. Check that the Cube is idle on its dock. Close Sweep on every device. **Nobody uses Sweep during the deploy and for two minutes after Render reports it live.** Old and new server run side by side for about a minute and do not know of each other’s commands. If the Cube has to stop in that time, use its power button.
 3. Note the D1 recovery bookmark. Deploy `cloud/worker.mjs` first. With the older Worker, **Delete my Sweep data** refuses and changes nothing. Everything else keeps working with both versions.
 4. Merge the release into `main`, move `codex/render-pilot` to the same commit, deploy once in Render. Change no setting.
-5. Leave these switches off: `SWEEP_CUBE_SETTINGS`, `SWEEP_ZONE_RUNS`, `SWEEP_NOTICES`, `SWEEP_NOTICE_READS`, and all schedule settings.
+5. If both visits happen on one day, set `SWEEP_CUBE_SETTINGS=1` with this same deploy. It saves a second restart next to the Cube, and it sends nothing until the owner presses a button. Leave these switches off: `SWEEP_ZONE_RUNS`, `SWEEP_NOTICES`, `SWEEP_NOTICE_READS`, and all schedule settings.
 6. Check without any command: `/health` on both addresses, the page equals the commit, the login is still there, the map and all room names are there, the position arrives.
 7. Reload every open Sweep page.
 
