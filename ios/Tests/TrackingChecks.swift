@@ -23,6 +23,8 @@ struct TrackingChecks {
         }
         let old = try read(sample)
         precondition(old.mapNotice == nil)
+        precondition(old.stateLabel == nil)
+        let custom = try read(#"{"state":"Charging · Cleaning","stateLabel":"Charging","walls":[],"rooms":[]}"#)
         let empty = #"{"state":"Idle","walls":[],"rooms":[]}"#
         let legacy = try read(empty)
         precondition(legacy.mapNotice?.title == "Waiting for a map")
@@ -42,6 +44,14 @@ struct TrackingChecks {
         }
         let stale = try read(#"{"statusAgeMs":76000,"# + String(sample.dropFirst()))
         precondition(stale.statusIsStale(at: stale.received))
+        precondition(stale.currentFix(at: stale.received) == nil)
+        precondition(stale.room(at: stale.received) == nil && stale.age(stale.received) == 1)
+        let edgeStatus = try read(#"{"statusAgeMs":74000,"# + String(sample.dropFirst()))
+        precondition(edgeStatus.room(at: edgeStatus.received)?.name == "Study")
+        precondition(edgeStatus.currentFix(at: edgeStatus.received.addingTimeInterval(1)) == nil)
+        precondition(edgeStatus.room(at: edgeStatus.received.addingTimeInterval(1)) == nil)
+        precondition(edgeStatus.currentFix(at: edgeStatus.received.addingTimeInterval(-1)) == nil)
+        precondition(edgeStatus.displayed(disconnected: true).currentFix(at: edgeStatus.received) == nil)
         precondition(!old.statusIsStale(at: old.received))
         precondition(old.statusIsStale(at: old.received.addingTimeInterval(15)))
         precondition(PortalState.ready.notice(offline: true, heartbeatLost: false) == "Offline")
@@ -53,7 +63,31 @@ struct TrackingChecks {
         precondition(restored.mapNotice == nil && restored.rooms == old.rooms)
         let wallsOnly = try read(#"{"state":"Idle","walls":[[[0,0],[0,2]]],"rooms":[]}"#)
         precondition(wallsOnly.mapNotice == nil)
-        precondition(old.mapSummary == "1 room · No wall data")
+        precondition(old.mapSummary(in: .en) == "1 room · No wall data")
+        precondition(old.mapSummary(in: .fr).hasPrefix("1 pièce"))
+        precondition(SweepLanguage.allCases.map(\.rawValue) == ["en", "fr", "es", "de", "hi", "gu"])
+        precondition(SweepLanguage(rawValue: "fr-CA") == nil)
+        precondition(SweepLanguage(rawValue: "es); window.close()") == nil)
+        precondition(SweepLanguage.preferred(["fr-CA"]) == .fr)
+        precondition(SweepLanguage.preferred(["it", "hi-IN"]) == .hi)
+        precondition(SweepLanguage.preferred(["ja"]) == .en)
+        for lang in SweepLanguage.allCases {
+            precondition(lang.singular(0) == [SweepLanguage.fr, .hi, .gu].contains(lang))
+            precondition(lang.singular(1) && !lang.singular(2))
+            precondition(lang("Selected room, {0}", "My {0} room").contains("My {0} room"))
+            precondition(lang("Unrecognized text") == "Unrecognized text")
+            precondition(lang.status("Cleaning · Idle") == lang("Cleaning") + " · Idle")
+            precondition(lang.status(custom.state, label: custom.stateLabel) == lang("Charging") + " · Cleaning")
+            precondition(lang.status(custom.state, label: "Charging · Cleaning") ==
+                         lang("Charging") + " · " + lang("Cleaning"))
+            precondition(lang.status("Charging · Washing mop · Study") ==
+                         lang("Charging") + " · " + lang("Washing mop") + " · Study")
+            if lang != .en {
+                for key in ["Welcome to Sweep", "Offline", "Cleaning history", "Rooms", "Try again", "Close room details"] {
+                    precondition(lang(key) != key, "Missing translation for \(key) in \(lang.rawValue)")
+                }
+            }
+        }
         precondition(old.isValid && old.trail == nil && old.rooms.first?.area == nil)
         precondition(old.room(at: old.received)?.name == "Study")
         precondition(old.room(at: old.received.addingTimeInterval(14)) == nil)
@@ -133,11 +167,25 @@ struct TrackingChecks {
             return try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
         }
         let first = #"{"at":1700000000000,"seconds":120,"area":4.5,"rooms":["3","12"],"partial":false,"observed":false}"#
-        let next = #"{"at":1700000040000,"seconds":null,"area":null,"rooms":[],"partial":true,"observed":false}"#
+        let next = #"{"at":1700000040000,"spot":true,"seconds":null,"area":null,"rooms":[],"partial":true,"observed":false}"#
         let timed = #"{"at":1700000080000,"seconds":30,"area":0,"rooms":["0"],"partial":true,"observed":true}"#
+        func catalog(_ raw: String) throws -> FloorFrame {
+            let payload = """
+            {"state":"Idle","walls":[],"rooms":[],"floorVersion":2,"history":[\(first)],"replays":\(raw)}
+            """
+            return try JSONDecoder().decode(FloorFrame.self, from: Data(payload.utf8))
+        }
+        let listed = try catalog("[1700000000000,1700000040000]")
+        precondition(listed.replayIDs == [1_700_000_000_000])
+        precondition(listed.displayed(disconnected: true).replayIDs.isEmpty)
+        for raw in ["null","{}", "[true]", "[-1]", "[1700000000000,1700000000000]", "[1700000000000,2,3,4,5,6,7]"] {
+            let bad = try catalog(raw)
+            precondition(bad.replayIDs.isEmpty && bad.isValid && bad.history?.runs?.count == 1)
+        }
         let data = try frame("[\(first),\(next),\(timed)]")
         guard let runs = data.history?.runs, runs.count == 3 else { preconditionFailure() }
         precondition(data.isValid && data.mapNotice != nil)
+        precondition(runs[1].spot == true && runs[2].spot == nil)
         precondition(runs[0].date.timeIntervalSince1970 == 1700000080)
         precondition(runs[0].observed && runs[0].minutes == 0.5 && runs[0].area == 0)
         precondition(runs[1].partial && runs[1].area == nil && runs[1].minutes == nil && runs[1].rooms.isEmpty)

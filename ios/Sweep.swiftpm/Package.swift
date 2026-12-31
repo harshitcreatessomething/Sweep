@@ -24,7 +24,7 @@ let package = Package(
             name: "SweepApp",
             path: ".",
             exclude: ["Launch.plist"],
-            resources: [.process("Assets.xcassets"), .copy("PrivacyInfo.xcprivacy")]
+            resources: [.process("Assets.xcassets"), .copy("PrivacyInfo.xcprivacy"), .copy("SweepText.json")]
         )
     ]
 )

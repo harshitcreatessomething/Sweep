@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import plistlib
+import re
 import struct
 import sys
 import unittest
@@ -23,6 +24,43 @@ def plist(path):
 
 
 class StoreResources(unittest.TestCase):
+    def test_shared_languages(self):
+        self.assertIn('.copy("SweepText.json")', PACKAGE)
+        strings = json.loads((APP / "SweepText.json").read_text())
+        keys = {"Offline", "Connecting to Sweep…", "Can’t reach Sweep", "Reconnecting…",
+                "Cleaning", "Idle", "Paused", "Charging", "Status unknown", "Status unavailable",
+                "Robot reported a fault", "Washing mop", "Returning to dock", "Cube unavailable",
+                "Paused job on dock", "Cloud blue", "Warm clay", "Pause replay", "Play replay", "Show flat map",
+                "Show 3D home", "Rooms", "Rotate left", "Rotate right", "Fit floor", "Zoom out",
+                "Zoom in", "Opening replay…", "Replay", "1 gap in this recording."}
+        for filename in ["Sweep.swift", "RoomDirectory.swift", "SweepLanguage.swift", "FloorFrame.swift",
+                         "Home3D.swift", "RunReplay.swift"]:
+            source = (APP / filename).read_text()
+            keys.update(re.findall(r'(?:language\(|self\(|title: |detail: |action: )"([^"]+)"', source))
+            for forms in re.findall(r'language\.counted\(\w+, "([^"]+)", "([^"]+)"', source):
+                keys.update(forms)
+        self.assertIn("Welcome to Sweep", keys)
+        self.assertIn("No runs recorded yet.", keys)
+        self.assertIn("Close room details", keys)
+        self.assertIn("Room edit in progress", keys)
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertIn(key, strings)
+                self.assertEqual(len(strings[key]), 5)
+                for text in strings[key]:
+                    self.assertTrue(text.strip())
+                    self.assertEqual(sorted(re.findall(r'\{\d+\}', text)), sorted(re.findall(r'\{\d+\}', key)))
+
+    def test_language_bridge(self):
+        source = (APP / "Sweep.swift").read_text()
+        self.assertIn('@AppStorage("sweep.language")', source)
+        self.assertIn('add(context.coordinator, name: "sweepLanguage")', source)
+        self.assertIn('removeScriptMessageHandler(forName: "sweepLanguage")', source)
+        self.assertIn('SweepLanguage(rawValue: code)', source)
+        self.assertIn('arguments: ["code":', source)
+        self.assertNotIn('evaluateJavaScript(', source)
+        self.assertIn('language.status(frame.state, label: frame.stateLabel)', source)
+
     def test_icon(self):
         self.assertIn('appIcon: .asset("AppIcon")', PACKAGE)
         self.assertIn('.process("Assets.xcassets")', PACKAGE)

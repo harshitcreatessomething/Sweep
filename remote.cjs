@@ -2,6 +2,12 @@
 // The hosted remote has its own narrow vocabulary. Never accept a cloud payload.
 const moves={Forward:'forward',Back:'backward',Left:'SpinLeft',Right:'SpinRight',Brake:'stop'}
 const settings=['Vacuum','Vac + mop','Quiet','Normal','Max','Low','Mid','High','Once','Twice']
+// The Stop exception is deliberately narrower than the interrupt set.
+// A ticket never promotes a household member to mapping or manual driving.
+function familyAction(role,q){
+ if(q.action==='Stop')return true
+ return role==='controller'&&q.survey!==true&&['Start','Resume','Pause','Dock',...settings].includes(q.action)
+}
 const commands=['Start','Resume','Pause','Stop','Dock',...settings,...Object.keys(moves)]
 // Every action sends the one command it names, once. StopAll is the exception by
 // design: Stop on the steering screen ends a manual move and a cleaning, because
@@ -18,7 +24,7 @@ function wire(action,actions){
 // All tabs share one status sample. A brief alert can clear between page
 // polls, so retain the evidence for this start only, separately from live codes.
 async function sampleStatus(r,now,current){
- const watch=r.startWatch?.until>now()?r.startWatch:null
+ const watch=r.startWatch?.until>now()&&(!r.gate||r.startWatch.epoch===r.gate.epoch)?r.startWatch:null
  const state=await r.client.handle({op:'read',startCheck:!!watch}).catch(()=>null)
  if(!current())return
  if(watch&&state&&watch.until>now()){
@@ -30,7 +36,8 @@ async function sampleStatus(r,now,current){
  r.state=state;r.at=now()
  r.observed?.(state)
 }
-async function control(r,q,current,now,plan){
+async function control(r,q,current,now,plan,authorize){
+ const gate=r.gate||r
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
  const zoneRun=a==='ZoneRun',planned=a==='RoomRun'||zoneRun,starting=planned||a==='Start'||a==='Resume'
  if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>12||
@@ -38,25 +45,25 @@ async function control(r,q,current,now,plan){
  if(zoneRun&&(plan.action!==a||plan.ids.length!==1||require('./zone.cjs').hostedBox(plan.box).some((v,i)=>v!==plan.box[i])))reject('Review the rectangle again.')
  if(!planned&&!allowed.includes(a))reject('Unknown control.')
  if(!halt){
-  if(r.pending||r.cool>now())reject('Wait for the last command to finish.')
-  if(starting&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
+  if(gate.pending||gate.cool>now())reject('Wait for the last command to finish.')
+  if(starting&&gate.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
   // Older pages confirmed proximity only. Never start a move without the
   // operator also authorizing its conditional second brake.
   if(manual&&q.allowLateBrake!==true)reject('Confirm the extra brake for late moves. Reload Drive if needed.')
   if(manual&&q.nearby!==true)reject('Confirm you can see the robot.')
  }
- const id=r.epoch=(r.epoch||0)+1
+ const id=gate.epoch=(gate.epoch||0)+1
  r.startWatch=null
  const client=r.client
- const valid=()=>id===r.epoch&&current()&&r.client===client
+ const valid=()=>id===gate.epoch&&current()&&r.client===client
  const send=async action=>{
   try{await client.remote(action,planned?plan:undefined)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
- if(halt)r.halted=id
+ if(halt)gate.halted=id
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
- r.pending=(r.pending||0)+1
+ gate.pending=(gate.pending||0)+1
  try{
   if(!halt){
    let floor
@@ -71,6 +78,7 @@ async function control(r,q,current,now,plan){
    }
    const state=await client.handle({op:'read'}).catch(()=>null)
    const elapsed=now()-start
+   if(authorize&&(!await authorize()||now()-start>4000))reject('Household access or status changed. Nothing was sent.')
    if(!valid()||elapsed<0||elapsed>4000||!state)reject('Command cancelled. Check robot status.')
    r.state=state;r.at=now()
    if(a==='Resume'?state.clean!=='paused':a!=='Dock'&&state.clean!=='idle')reject('Robot status changed. Check the current job.')
@@ -103,34 +111,40 @@ async function control(r,q,current,now,plan){
   const began=now()
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
-  if(starting)r.startUntil=began+25000
+  if(starting)gate.startUntil=began+25000
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
-  const late=(starting||a==='Dock')&&r.halted>id
-  if(late)r.late={action:a,at:now()}
+  const late=(starting||a==='Dock')&&gate.halted>id
+  if(late)gate.late={action:a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
-  if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0
+  if(['Pause','Stop','StopAll'].includes(a)&&valid())gate.startUntil=0
   // Only a confirmed newer stop, pause or start settles that question.
-  if(!late&&(starting||['Pause','Stop','StopAll'].includes(a))&&r.late?.at<began)r.late=null
+  if(!late&&(starting||['Pause','Stop','StopAll'].includes(a))&&gate.late?.at<began)gate.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
-  if(starting)r.startWatch={until:now()+25000,codes:new Set()}
+  if(starting)r.startWatch={epoch:id,until:now()+25000,codes:new Set()}
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
  }finally{
-  r.pending--
-  if(!r.pending){
-   r.cool=now()+700
-   const epoch=r.epoch
-   const refresh=async()=>{
-    if(r.epoch!==epoch||!r.users.size||r.client!==client)return
-    const request=r.sample=(r.sample||0)+1
-    await sampleStatus(r,now,()=>request===r.sample&&r.epoch===epoch&&client===r.client&&r.users.size)
+  gate.pending--
+  if(!gate.pending){
+   gate.cool=now()+700
+   const epoch=gate.epoch
+   // A Stop can finish before another account's pending Start. Each account
+   // samples through its own client, whichever request settled last.
+   for(const peer of gate.peers||[r]){
+    const source=peer.client
+    const current=()=>gate.epoch===epoch&&peer.users.size&&peer.client===source&&!peer.erasing
+    const refresh=async()=>{
+     if(!current())return
+     const request=peer.sample=(peer.sample||0)+1
+     await sampleStatus(peer,now,()=>request===peer.sample&&current())
+    }
+    const watching=peer.startWatch?.epoch===epoch
+    for(const ms of watching?[850,4000,8000,13000,17000,21500]:[850,6500,17000])setTimeout(refresh,ms).unref()
    }
-   const delays=r.startWatch?[850,4000,8000,13000,17000,21500]:[850,6500,17000]
-   for(const ms of delays)setTimeout(refresh,ms).unref()
   }
  }
 }
-module.exports={wire,control,interrupt,sampleStatus}
+module.exports={wire,control,interrupt,sampleStatus,familyAction}

@@ -38,3 +38,4 @@ local-lab/lab-files/
 
 # Python caches from the browser checks
 __pycache__/
+!ios/Sweep.swiftpm/SweepText.json

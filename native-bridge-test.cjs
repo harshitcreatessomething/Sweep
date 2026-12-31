@@ -7,7 +7,7 @@ function capture(overrides={}){
  const floor={rooms:[room,{...room,closed:false}],walls:[{points:[[0,0],[4000,0]]}],edits:{1:{axis:'y',percent:50,names:['Top','Bottom']}}}
  let posted
  const window={webkit:{messageHandlers:{sweepFrame:{postMessage(value){posted=value}}}}}
- const env={window,Date:{now:()=>500000},splitRoom,labelPoint,main:{hidden:false},floor,cover:{floorVersion:2},selected:null,fix:null,statusLine:()=>'Active',...overrides}
+ const env={window,tabBinding:'synthetic',fileEpoch:0,Date:{now:()=>500000},splitRoom,labelPoint,main:{hidden:false},floor,cover:{floorVersion:2},selected:null,fix:null,statusLine:()=>'Active',...overrides}
  const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
  const send=new Function(...Object.keys(env),`
   const roomLabel=()=>'Original',redraw=()=>{},button={setAttribute(){}},note={}
@@ -126,4 +126,18 @@ test('lock screen state is a fixed activity value even with private or contradic
  assert.equal(code('goCharging'),'returning')
  assert.equal(code('Private Room'),'unknown')
  assert.equal(send({}).activity,'unknown')
+})
+
+test('native replay catalog exposes only up to six unique current-floor history IDs',()=>{
+ const ids=Array.from({length:9},(_,i)=>490000+i*100)
+ const history=ids.map(at=>({at,partial:false,observed:false,rooms:[]}))
+ const read={...frame,history,replays:ids}
+ const send=capture()
+ assert.deepEqual(send(read).replays,ids.slice(0,6))
+ assert.deepEqual(send({...read,replays:[ids[1],ids[1],String(ids[0]),ids[0],1000,{at:ids[2]}]}).replays,[ids[1],ids[0]])
+ for(const options of [{tabBinding:null},{floor:{previous:true}},{cover:{waiting:true}},{selected:{}},{cover:{floorVersion:0}}]){
+  assert.deepEqual(capture(options)(read).replays,[])
+ }
+ assert.deepEqual(send({...read,history:null}).replays,[])
+ assert.deepEqual(send({...read,replays:null}).replays,[])
 })

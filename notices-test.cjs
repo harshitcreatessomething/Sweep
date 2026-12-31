@@ -133,6 +133,19 @@ test('one run gives one notice per device, whatever the number of tabs',async t=
  await h.run();assert.equal(h.net.log.length,4);assert.equal(new Set(h.net.log.map(n=>n.tag)).size,2)
  assert.equal((await b.state()).on,true)
 })
+test('each sealed subscription retains its own language across restarts and test notices',async t=>{
+ const h=await home(t),a=await h.device('phone',{remember:true}),b=await h.device('tablet'),c=await h.device('other')
+ const words=require('./ios/Sweep.swiftpm/SweepText.json')
+ for(const [sub,language] of [[a,'gu'],[b,'fr'],[c,'constructor']])assert.equal((await sub.on(h.proc,{language})).status,200)
+ await h.proc.server.sync();await h.proc.stop();h.proc=await h.start()
+ await a.call(h.proc,{op:'session'});await a.call(h.proc,{op:'select',index:0});await wait(40)
+ assert.equal((await a.call(h.proc,{op:'notices',do:'test',endpoint:a.push.endpoint})).status,200)
+ assert.equal(h.net.log.at(-1).title,words['Test notice from Sweep'][4])
+ await h.run()
+ const titles=Object.fromEntries(h.net.log.slice(1).map(n=>[n.to,n.title]))
+ assert.deepEqual(titles,{phone:words['Cleaning ended'][4],tablet:words['Cleaning ended'][0],other:'Cleaning ended'})
+ assert.deepEqual(cloud.writes(),[])
+})
 test('a restart in the middle of a run or after a notice repeats nothing',async t=>{
  const h=await home(t),a=await h.device('phone',{remember:true})
  await h.see('idle','charging');await h.see('clean')
@@ -321,7 +334,7 @@ test('on: the content policy gains two exact addresses and nothing else',async t
  assert.match((await get('/privacy')).body,/<strong>Notices/)
  assert.throws(()=>require('./notice-files.cjs').policy("default-src 'self'",['https://a.b']),/policy/)
  // The page is otherwise what it was.
- const body=Buffer.from(r.body,'latin1').toString(),plain=require('./web-page.cjs').page(),end=plain.lastIndexOf('</html>'),start=plain.indexOf('<title>')
+ const body=Buffer.from(r.body,'latin1').toString(),plain=require('./web-page.cjs').page({notices:true}),end=plain.lastIndexOf('</html>'),start=plain.indexOf('<title>')
  assert.ok(body.startsWith(plain.slice(0,start)));assert.ok(body.includes(plain.slice(start,end)));assert.equal(body.split('</html>').length,2)
  assert.doesNotMatch(body,/\/\*(SLEEPS|READS)\*\//)
 })
