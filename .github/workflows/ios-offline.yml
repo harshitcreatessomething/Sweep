@@ -1,7 +1,7 @@
 name: Offline iOS checks
 on:
   push:
-    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch, codex/store-readiness]
+    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch, codex/store-readiness, codex/ios-live]
     paths: ['ios/**', '.github/workflows/ios-offline.yml']
 permissions:
   contents: read
@@ -14,4 +14,6 @@ jobs:
         with:
           persist-credentials: false
       - run: bash ios/check.sh
+      - run: bash ios/widget-check.sh
+        if: github.ref == 'refs/heads/codex/ios-live'
       - run: bash ios/layout-check.sh

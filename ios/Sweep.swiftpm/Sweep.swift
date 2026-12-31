@@ -10,6 +10,7 @@ struct Portal: UIViewRepresentable {
     @Binding var offline: Bool
     static let host = SweepLinks.host
 
+    @MainActor
     final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let owner: Portal
         let monitor = NWPathMonitor()
@@ -26,6 +27,9 @@ struct Portal: UIViewRepresentable {
                         self.owner.connection = .interrupted
                     }
                     self.owner.offline = lost
+                    #if SWEEP_WIDGETS
+                    if lost { LiveUpdates.shared.disconnected() }
+                    #endif
                 }
             }
             monitor.start(queue: DispatchQueue(label: "Sweep.Path"))
@@ -60,6 +64,9 @@ struct Portal: UIViewRepresentable {
             guard active else { return }
             if let error, (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
             owner.connection = .failed
+            #if SWEEP_WIDGETS
+            LiveUpdates.shared.disconnected()
+            #endif
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             fail(error)
@@ -82,12 +89,18 @@ struct Portal: UIViewRepresentable {
             guard active, message.frameInfo.isMainFrame, origin.protocol == "https",
                   origin.host == Portal.host, [0,443].contains(origin.port) else { return }
             if message.body is NSNull {
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.signedOut()
+                #endif
                 owner.frame = nil
                 owner.showing = true
                 owner.connection = .ready
                 return
             }
             if message.body as? String == "reconnecting" {
+                #if SWEEP_WIDGETS
+                LiveUpdates.shared.disconnected()
+                #endif
                 owner.connection = .interrupted
                 return
             }
@@ -99,6 +112,9 @@ struct Portal: UIViewRepresentable {
             owner.connection = .ready
             if owner.frame == nil && next.mapState != "editing" { owner.showing = false }
             owner.frame = next
+            #if SWEEP_WIDGETS
+            if !owner.offline { LiveUpdates.shared.receive(next) }
+            #endif
         }
     }
     func makeCoordinator() -> Bridge { Bridge(self) }
@@ -452,6 +468,9 @@ struct Dashboard: View {
     @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @State private var showingHistory = false
+    #if SWEEP_WIDGETS
+    @AppStorage("sweep.widgets") private var widgets = false
+    #endif
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     private func noticeView(_ notice: FloorFrame.MapNotice) -> some View {
         let message = VStack(spacing: 10) {
@@ -484,6 +503,10 @@ struct Dashboard: View {
             Spacer(minLength: 0)
             Menu {
                 Button("Cleaning history", systemImage: "calendar") { showingHistory = true }
+                #if SWEEP_WIDGETS
+                Toggle("Widgets and Live Activity", isOn: $widgets)
+                    .accessibilityHint("Shares status, battery and the last run with this phone’s Lock Screen.")
+                #endif
                 Toggle("Room colours",isOn:$showRooms)
                 Toggle("Recent positions · 5 min", isOn: $showTrail)
                 Picker("Appearance",selection:$finish) {
@@ -548,6 +571,12 @@ struct Dashboard: View {
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink).tint(palette.accent)
         .sheet(isPresented: $showingHistory) { CleaningHistoryView(runs: frame.history?.runs) }
+        #if SWEEP_WIDGETS
+        .onChange(of: widgets) { _, enabled in
+            if enabled { LiveUpdates.shared.receive(frame) }
+            else { LiveUpdates.shared.clear() }
+        }
+        #endif
     }
 
     private func statusPanel(age: Int, place: String, stale: Bool) -> some View {

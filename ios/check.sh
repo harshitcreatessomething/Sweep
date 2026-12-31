@@ -15,6 +15,10 @@ test -s "$work/catalog/Assets.car"
 echo 'Compiled the icon, launch color and mark for iOS Simulator.'
 xcrun swiftc Sweep.swiftpm/SweepLinks.swift Sweep.swiftpm/FloorFrame.swift Tests/TrackingChecks.swift -o "$work/checks"
 "$work/checks"
+xcrun swiftc -parse-as-library -swift-version 5 Sweep.swiftpm/FloorFrame.swift \
+  Sweep.swiftpm/CubeSnapshot.swift Sweep.swiftpm/LiveUpdates.swift Tests/SnapshotChecks.swift -o "$work/snapshot"
+"$work/snapshot"
+python3 Tests/widget_views.py
 arch="$(uname -m)"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 \
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \

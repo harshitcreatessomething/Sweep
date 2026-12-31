@@ -1530,6 +1530,18 @@ function historyRows(rows){
   rooms:Array.isArray(r.rooms)?r.rooms.slice(0,80).filter(id=>typeof id==='string'&&/^\d{1,8}$/.test(id)):[]
  }))
 }
+// The display status can include private room names. Never send that text to a widget.
+function publicActivity(state){
+ switch(state?.clean){
+  case 'idle':return state.dock==='charging'?'charging':'idle'
+  case 'clean':case 'working':case 'cleaning':return state.dock==='charging'?'unknown':'cleaning'
+  case 'paused':return 'paused'
+  case 'goCharge':case 'goCharging':return 'returning'
+  case 'washing':return 'washing'
+  case 'error':return 'fault'
+  default:return 'unknown'
+ }
+}
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
  showHistory(history)
@@ -1544,6 +1556,7 @@ function publishFrame(result,sent=Date.now()){
    (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
    (cover.survey||cover.learning)?'coverage':'waiting',
   floorVersion,trail:floorVersion?trail:[],history,
+  activity:publicActivity(result.state),
   state:result.state?statusLine(result.state,true):'Status unavailable',
   statusAgeMs:Number.isFinite(result.statusAgeMs)&&result.statusAgeMs>=0?result.statusAgeMs+Math.max(0,Date.now()-sent):null,
   battery:result.state?.battery??null,
