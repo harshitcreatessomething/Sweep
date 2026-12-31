@@ -282,3 +282,21 @@ test('Stop overtakes a '+name+' that is still being checked, and the change is d
  assert.match((await pending).error,/Cancelled. Nothing was sent/)
  assert.deepEqual(cloud.writes(),['clean_V2'])
 })
+
+test('an owner can add a weekly clean alongside a read-only one-time Yeedi job',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com');rests()
+ const one={sid:'18111111111112',hour:7,minute:15,mid:'1',enable:1,repeat:'0000000',state:0,trigger:'app',
+  content:{name:'clean',jsonStr:JSON.stringify({router:'plan',content:{type:'auto'}})}}
+ const {rows,writes}=keepsSchedules([structuredClone(one)])
+ const read=()=>ask({op:'cubeSchedule',do:'list'})
+ let view=await read()
+ assert.equal(view.canAdd,true);assert.equal(view.items[0].once,true);assert.equal(view.items[0].editable,false)
+ for(const change of [{do:'toggle',enabled:false},{do:'delete'},{...plan,do:'edit'}]){
+  view=await ask({op:'cubeSchedule',...change,sid:one.sid,confirm:true,version:view.version})
+  assert.equal(view.outcome,'stale')
+ }
+ assert.deepEqual(writes,[])
+ view=await ask({op:'cubeSchedule',...plan,version:view.version})
+ assert.equal(view.outcome,'confirmed');assert.equal(view.items.length,2)
+ assert.deepEqual(writes.map(x=>x.act),['add']);assert.deepEqual(rows[0],one)
+})
