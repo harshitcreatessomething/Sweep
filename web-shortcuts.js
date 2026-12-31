@@ -36,6 +36,7 @@ window.sweepShortcut=async(action,room)=>{
   if(panel.hidden)return t('Stop is unavailable. Use the button on the Cube.')
   const button=panel.querySelector('[data-cmd="Stop"]')
   const ack=await operate({target:button})
+  if(stopCaution)return t(ack?'Stop sent.':'Stop not confirmed.')+' '+t(stopRisk)
   return t(ack?'Stop acknowledged. Check that the Cube has stopped.':'Check the Cube now. Stop was not confirmed.')
  }
  if(action==='plan')clearPlan()
@@ -48,7 +49,8 @@ window.sweepShortcut=async(action,room)=>{
   const label=statusLine({...remoteState,jobIds:[]},true)
   const namesOnly=statusLine(remoteState,true).slice(label.length)
   return label.split(' · ').map(key=>t(key)).join(' · ')+namesOnly+
-   (Number.isInteger(level)&&level>=0&&level<=100?' · '+t('{0}% battery',level):'')
+   (Number.isInteger(level)&&level>=0&&level<=100?' · '+t('{0}% battery',level):'')+
+   (stopCaution?' · '+t(stopRisk):'')
  }
  if(selected||saving||importing||!floor||floor.previous||cover.waiting||!cover.rooms?.length)
   return t('Open the current floor in Sweep and finish any edits first.')
