@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 python3 Tests/store_resources.py
+python3 Tests/shortcut_policy.py
 plutil -lint Sweep.swiftpm/Launch.plist Sweep.swiftpm/PrivacyInfo.xcprivacy
 mkdir "$work/catalog"
 xcrun --sdk iphonesimulator actool --compile "$work/catalog" \
@@ -15,10 +16,18 @@ test -s "$work/catalog/Assets.car"
 echo 'Compiled the icon, launch color and mark for iOS Simulator.'
 xcrun swiftc Sweep.swiftpm/SweepLinks.swift Sweep.swiftpm/FloorFrame.swift Tests/TrackingChecks.swift -o "$work/checks"
 "$work/checks"
+xcrun swiftc -parse-as-library -swift-version 5 Sweep.swiftpm/FloorFrame.swift \
+  Sweep.swiftpm/CubeSnapshot.swift Sweep.swiftpm/LiveUpdates.swift Tests/SnapshotChecks.swift -o "$work/snapshot"
+"$work/snapshot"
+python3 Tests/widget_views.py
 arch="$(uname -m)"
+xcrun swiftc -parse-as-library -swift-version 5 -target "$arch-apple-macosx13.0" \
+  Sweep.swiftpm/Shortcuts.swift Tests/ShortcutChecks.swift -o "$work/shortcuts"
+"$work/shortcuts"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 \
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
   -target "$arch-apple-ios17.0-simulator" \
-  Sweep.swiftpm/SweepLinks.swift Sweep.swiftpm/FloorFrame.swift Sweep.swiftpm/RoomDirectory.swift Sweep.swiftpm/Sweep.swift -o "$work/Sweep"
+  Sweep.swiftpm/SweepLinks.swift Sweep.swiftpm/FloorFrame.swift Sweep.swiftpm/RoomDirectory.swift \
+  Sweep.swiftpm/Shortcuts.swift Sweep.swiftpm/Sweep.swift -o "$work/Sweep"
 test -x "$work/Sweep"
 echo 'Linked Sweep for iOS Simulator. App launch skipped.'

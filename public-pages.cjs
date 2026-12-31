@@ -66,6 +66,7 @@ ${nav('/privacy','Privacy')}${nav('/support','Support')}</nav></header>
 
 <section><h2>Where copies live</h2>
 <p><strong>On this device.</strong> The browser or iOS app can keep an encrypted backup of the latest floor for each Cube until you replace it, delete it or clear site data. The iOS app also saves your display and welcome preferences until you change them or remove the app.</p>
+<p><strong>Optional iPhone widgets.</strong> If enabled, the app shares a protected status, battery reading, timestamps and last-run summary with its widgets on this device. These can appear on the Lock Screen. Turn off Widgets and Live Activity in the map menu, sign out or delete your Sweep data to remove the saved summary. The screen can show the previous view until iOS refreshes it.</p>
 <p><strong>On the server.</strong> ${render?'Render hosts this pilot. Its temporary disk can be cleared when the service stops.':'This Sweep server can retain floor files until deletion.'} Floor files are encrypted. The operator can decrypt them with the server key.</p>
 ${archive?`<p><strong>Cloud backup is on.</strong> Cloudflare D1 stores encrypted floors and their history until deletion. Sweep can keep recovery copies from up to 14 previous days with activity. Those copies can be older than two weeks. Cloudflare’s own database recovery window is 7 days on its free plan or 30 days on its paid plan.</p>`:
  '<p><strong>Cloud backup is off.</strong> This server does not send new backups to Cloudflare D1. A previous host or another browser may still hold copies.</p>'}

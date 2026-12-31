@@ -656,7 +656,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(current&&roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
       s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
-      return send(200,{...route,plan:token})
+      s.plan.roomProfiles=r.client.coverage().profiles(s.plan.ids)
+      return send(200,{...route,plan:token,roomProfiles:s.plan.roomProfiles})
      }
      return send(200,route)
     }catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}

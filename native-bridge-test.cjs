@@ -115,3 +115,15 @@ test('a failed read signals reconnection without signing out or repeating a comm
  assert.deepEqual(events,['reconnecting'])
  assert.deepEqual(requests,['read'])
 })
+
+test('lock screen state is a fixed activity value even with private or contradictory status text',()=>{
+ const send=capture({statusLine:()=> 'Cleaning · Private Room'})
+ const code=(clean,dock)=>send({...frame,state:{clean,dock}}).activity
+ assert.equal(code('clean','not charging'),'cleaning')
+ assert.equal(code('working','charging'),'unknown')
+ assert.equal(code('paused','charging'),'paused')
+ assert.equal(code('idle','charging'),'charging')
+ assert.equal(code('goCharging'),'returning')
+ assert.equal(code('Private Room'),'unknown')
+ assert.equal(send({}).activity,'unknown')
+})

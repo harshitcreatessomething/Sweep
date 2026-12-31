@@ -106,3 +106,16 @@ test('the privacy page names the kept position replays, with the limit the code 
  assert.match(text,new RegExp('up to '+LIMIT+' of the latest runs[^.]*positions[^.]*replay'))
  assert.match(text,/removal of your Sweep maps, edits, cleaning history and replays/)
 })
+test('the container gets every file the hosted server and its page load, and the build context allows them',()=>{
+ const text=file=>fs.readFileSync(path.join(__dirname,file),'utf8')
+ const copied=text('Dockerfile').match(/^COPY (.*hosted\.cjs.*) \.\/$/m)[1].split(' ')
+ const allowed=text('.dockerignore').split('\n').filter(l=>l.startsWith('!')).map(l=>l.slice(1))
+ const needed=new Set(['hosted.cjs'])
+ for(const file of needed){
+  const code=text(file)
+  for(const m of code.matchAll(/require\('\.\/([\w-]+\.cjs)'\)|(?:__dirname,|read\()'([\w-]+\.(?:cjs|js|html))'/g))needed.add(m[1]||m[2])
+ }
+ assert.ok(['web-insights.js','coverage.cjs','connection-doctor.js','view3d.cjs'].every(f=>needed.has(f)),'the scan follows the page')
+ assert.deepEqual([...needed].filter(f=>!copied.includes(f)),[])
+ assert.deepEqual(copied.filter(f=>!allowed.includes(f)),[])
+})

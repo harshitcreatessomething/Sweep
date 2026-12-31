@@ -274,3 +274,26 @@ test('encrypted history does not expose a drawing, invalidate edits or accept de
  floor.load('7')
  assert.equal(floor.history().length,2)
 })
+
+test('a delayed first backup cannot return after erase, even before the storage event or after signing in again',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('let tabBinding,cacheKey'),html.indexOf("const account=$('account')"))
+ const store=new Map(),key='sweep.map.v1.one'
+ const tab=()=>new Function('localStorage','$',source+';return {readBackup,saveBackup}')({
+  getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)
+ },()=>({}))
+ const old=tab(),fresh=tab(),other=tab()
+ old.readBackup('one')
+ other.readBackup('two')
+ store.delete(key+'.writer')
+ old.saveBackup({value:'erased'})
+ assert.equal(store.has(key),false)
+ old.readBackup('one')
+ store.delete(key+'.writer')
+ fresh.readBackup('one')
+ fresh.saveBackup({value:'new'})
+ old.saveBackup({value:'erased'})
+ other.saveBackup({value:'unrelated'})
+ assert.equal(store.get(key),'new')
+ assert.equal(store.get('sweep.map.v1.two'),'unrelated')
+})

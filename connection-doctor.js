@@ -126,7 +126,7 @@ function doctorReport(facts,result,now){
   ...(rate?['Request limit reached: '+op(rate.op)+', '+seconds(rate.at)]:[])].join('\n')
 }
 // The page side: one card where something is wrong, and one that stays in Checks.
-function connectionDoctor({summary,checks,account,main,drive,view,waiting}){
+function connectionDoctor({panel,checks,account,main,drive,view,waiting}){
  const facts={}
  let since=0,announced='ok'
  // Only these two are quick by nature. Others may rightly take long.
@@ -169,7 +169,7 @@ function connectionDoctor({summary,checks,account,main,drive,view,waiting}){
   // Never move the steering screen's Brake, or any Stop, to make room.
   if(main.hidden){if(home.el.parentNode!==account)account.querySelector('#erasedNote').after(home.el)}
   else if(view()===4){if(home.el.previousSibling!==drive)drive.after(home.el)}
-  else if(home.el.parentNode!==summary)summary.append(home.el)
+  else if(home.el.previousSibling!==panel)panel.after(home.el)
   home.el.hidden=!shown||!main.hidden&&view()===2
   if(shown)home.show(result)
   always.show(result)
