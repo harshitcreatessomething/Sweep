@@ -127,3 +127,7 @@ Before testing movement in person, confirm the physical stop button works, the r
 The browser works on a 5 cm grid, with a modelled 34 cm body and 20 cm brush. It starts in the largest connected area that fits that body. Unknown spaces, narrow gaps, unobserved obstacles and inaccessible sections can affect the result. Only the original room shape is used, even after a split in Sweep. The preview has a six-second limit and clears on remapping, a changed selection or sign-out.
 
 A room preview uses an isolated browser worker bundled in the page. The service allows blob workers while retaining the same script and connection restrictions. If the browser blocks the worker, the rest of Route stays available. The preview never represents a finished cleaning.
+
+### Check a cleaning start
+
+After an acknowledged Start, Resume or room request, Sweep checks for up to 25 seconds. It reports active cleaning, a Cube still idle on its dock, or an earlier paused job. Missing or contradictory readings leave the start unconfirmed. Keep the page open. If a fault clears between page refreshes, Sweep keeps any code it sampled during this check. The code descriptions come from the adapter’s cross-model list and may differ by model. A fault between samples can be missed. Sweep never repeats a start automatically.

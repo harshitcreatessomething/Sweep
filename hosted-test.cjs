@@ -159,3 +159,17 @@ test('position is scoped to the selected floor and does not require a changed ma
  assert.ok(next.location.age>=0)
  assert.deepEqual(cloud.writes(),[])
 })
+
+test('start checks distinguish missing evidence, contradictory charging and active faults',()=>{
+ const start=new Function(require('node:fs').readFileSync('start-result.js','utf8')+';return startResult')()
+ assert.match(start({},null,true).text,/unconfirmed/)
+ const watch={}
+ assert.equal(start(watch,{clean:'clean',dock:'charging'}).done,false)
+ assert.match(start(watch,null,true).text,/unconfirmed.*dock/)
+ const fault=start({},{clean:'error',faults:[101]},true)
+ assert.match(fault.text,/did not start.*low battery.*charge/)
+ assert.doesNotMatch(start({},{clean:'idle',faults:[0,100]},true).text,/fault/)
+ const rooms={roomIds:['1']}
+ assert.equal(start(rooms,{clean:'cleaning'}).done,false)
+ assert.match(start(rooms,null,true).text,/Cleaning started.*not confirmed the rooms/)
+})

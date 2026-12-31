@@ -11,7 +11,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
- const {control,interrupt}=require('./remote.cjs')
+ const {control,interrupt,sampleStatus}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
  // Older releases recognize only the owner scope. A rollback must never turn
@@ -167,8 +167,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    client.handle({op:'mapFeed',since:-1}).then(async result=>{
     if(!current())return
     r.receiver=result.status
-    const state=await client.handle({op:'read'})
-    if(current()){r.state=state;r.at=now();void syncCloud(r)}
+    await sampleStatus(r,now,current)
+    if(current()&&r.state)void syncCloud(r)
    }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
   }
  }
@@ -324,7 +324,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
      if(!robot.state&&!robot.busy&&!robot.pending){
-      robot.client.disconnect();robot.cloud=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
+      robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }

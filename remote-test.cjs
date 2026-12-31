@@ -173,6 +173,72 @@ test('delayed status cannot overwrite a newer post-control refresh',async t=>{
  assert.equal(r.state.clean,'idle')
 })
 
+test('a shared start watch retains brief faults until the next command without sending again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ cloud.reset()
+ const {controller}=require('./server.cjs')
+ const client=controller({read:()=>null},undefined,true,()=>({snapshot:()=>({}),close(){}}),{remote:true,deviceId:'test',open:()=>null})
+ await client.handle({op:'login',country:'ca',email:'one@example.com',password:'fake'})
+ await client.handle({op:'select',index:0})
+ const r={users:new Set([{},{}]),client}
+ let clock=1000
+ const act=action=>control(r,{action},()=>true,()=>clock)
+ const advance=async ms=>{clock+=ms;t.mock.timers.tick(ms);await new Promise(resolve=>setImmediate(resolve))}
+ await act('Start')
+ assert.ok(!cloud.sent.includes('getError'))
+ cloud.data.getCleanInfo_V2={state:'idle',trigger:'alert'}
+ cloud.data.getError={code:['101','101','private',0]}
+ await advance(850)
+ assert.deepEqual(r.state.faults,[101])
+ assert.equal(r.state.clean,'error')
+ cloud.data.getCleanInfo_V2={state:'idle'}
+ cloud.data.getError={code:[]}
+ await advance(3150)
+ assert.deepEqual(r.state.faults,[])
+ assert.deepEqual(r.state.startFaults,[101])
+ assert.equal(r.state.startAlert,true)
+ cloud.silent.add('getError')
+ await advance(4000)
+ assert.equal(r.state.faults,undefined)
+ assert.deepEqual(r.state.startFaults,[101])
+ assert.equal(cloud.sent.filter(q=>q==='getError').length,3)
+ assert.deepEqual(cloud.writes(),['clean_V2'])
+ await act('Stop')
+ await advance(850)
+ assert.equal(r.state.startFaults,undefined)
+ assert.equal(r.state.startAlert,undefined)
+ await advance(25000)
+ assert.equal(cloud.sent.filter(q=>q==='getError').length,3)
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2'])
+})
+
+test('room and resume watches discard superseded samples and stop by 25 seconds',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ for(const action of ['RoomRun','Resume']){
+  let clock=500,reads=0
+  const sent=[],late=Promise.withResolvers()
+  const r={users:new Set([{}]),client:{
+   async handle(q){
+    if(!q.startCheck)return {clean:action==='Resume'?'paused':'idle',battery:60,dock:'charging'}
+    return ++reads===1?late.promise:{clean:'idle',faults:[]}
+   },
+   async checkRooms(){return '1'},async checkActiveFloor(){},
+   async remote(a){sent.push(a)}
+  }}
+  const advance=async ms=>{clock+=ms;t.mock.timers.tick(ms);await new Promise(resolve=>setImmediate(resolve))}
+  await control(r,{action},()=>true,()=>clock,{ids:['1'],until:90000})
+  for(const ms of [850,3150,4000,5000,4000,4500])await advance(ms)
+  late.resolve({clean:'error',faults:[101]})
+  await advance(10000)
+  assert.deepEqual(sent,[action])
+  assert.equal(reads,6)
+  assert.equal(r.state.clean,'idle')
+  assert.equal(r.state.startFaults,undefined)
+  assert.equal(r.state.startAlert,undefined)
+  assert.equal(r.at,22000)
+ }
+})
+
 test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async()=>{
  for(const lost of [true,false]){
   const sent=[]
