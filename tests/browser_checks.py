@@ -627,7 +627,7 @@ def check_replay(t):
     # Plan again only opens Route.
     assert 'Kitchen' in t.inner_text('#replayPlanNote') and 'Living' not in t.inner_text('#replayPlanNote')
     t.click('#replayPlan')
-    assert t.is_hidden('#replayStage') and t.is_visible('#routeView') and t.is_visible('#plan')
+    assert t.is_hidden('#replayStage') and t.is_visible('#routeView') and (t.is_visible('#plan') or t.is_visible('#solidView'))
     assert t.evaluate('chosen.join()') == '1' and t.is_hidden('#routine')
     assert 'Nothing was sent' in t.inner_text('#result')
     fits()

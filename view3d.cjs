@@ -175,22 +175,27 @@ function inside(points,[x,y]){
 }
 function roomAt(shapes,point){return point?shapes.findLast(s=>inside(s.points,point))||null:null}
 // The dividers of a saved split are Sweep's own lines, never walls in the home. An edge
-// of an area is a divider when its middle is off the outline of the room. A later cut
-// can end on an earlier one, so shorter pieces of a line already found are left out.
+// of an area is a divider when its middle is off the outline of the room. Areas on both
+// sides report the same line in different pieces, so pieces that touch become one.
 function dividerLines(parts,outline){
  if(!parts||parts.length<2)return []
- const on=(p,a,b)=>{
+ // How far along the line a-b a point lies, from 0 to 1, and how far beside it.
+ const place=(p,a,b)=>{
   const dx=b[0]-a[0],dy=b[1]-a[1],size=dx*dx+dy*dy
-  const t=size?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/size)):0
-  return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)<1e-3
+  return {t:((p[0]-a[0])*dx+(p[1]-a[1])*dy)/size,off:Math.abs((p[0]-a[0])*dy-(p[1]-a[1])*dx)/Math.sqrt(size)}
  }
- const edges=parts.flatMap(part=>part.slice(1).map((b,i)=>[part[i],b]))
- const long=([a,b])=>Math.hypot(b[0]-a[0],b[1]-a[1])
- const found=[]
- for(const [a,b] of edges.filter(e=>long(e)>1e-3).sort((p,q)=>long(q)-long(p))){
+ const edges=line=>line.slice(1).flatMap((b,i)=>Math.hypot(b[0]-line[i][0],b[1]-line[i][1])>1e-3?[[line[i],b]]:[])
+ const rim=edges(outline),found=[]
+ for(let [a,b] of parts.flatMap(edges)){
   const middle=[(a[0]+b[0])/2,(a[1]+b[1])/2]
-  if(outline.slice(1).some((q,i)=>on(middle,outline[i],q)))continue
-  if(!found.some(([c,d])=>on(a,c,d)&&on(b,c,d)))found.push([a,b])
+  if(rim.some(([c,d])=>{const {t,off}=place(middle,c,d);return off<1e-3&&t>=0&&t<=1}))continue
+  for(let k=found.length;k--;){
+   const [c,d]=found[k],one=place(c,a,b),two=place(d,a,b)
+   if(one.off>1e-3||two.off>1e-3||Math.max(one.t,two.t)<-1e-6||Math.min(one.t,two.t)>1+1e-6)continue
+   const ends=[[0,a],[1,b],[one.t,c],[two.t,d]].sort((p,q)=>p[0]-q[0])
+   a=ends[0][1];b=ends[3][1];found.splice(k,1)
+  }
+  found.push([a,b])
  }
  return found
 }
