@@ -349,7 +349,7 @@ function draw(){
    shape.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();shape.onclick()}}
    if(shown.length>1)shape.setAttribute('class','area')
    const pos=labelPoint(pts,shown.length>1)
-   texts.push({...pos,heights:pts.map(p=>p[1]),label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shown.length>1?'abcdef'[n]:''})
+   texts.push({...pos,heights:pts.map(p=>p[1]),pts,label,metric:units(area(points)),id:roomNo(r.room),target:r,part:shown.length>1?'abcdef'[n]:''})
   })
  })
  for(const wall of floor.walls)svg('polyline',{points:wall.points.map(xy).map(p=>p.join(',')).join(' '),fill:'none',stroke:'var(--wall)','stroke-width':3,'stroke-linecap':'butt','vector-effect':'non-scaling-stroke',class:'reportedWall'})
@@ -366,17 +366,32 @@ function draw(){
  // A zone edge through the size makes both unreadable. The room list has the size too.
  const zoneEdges=zoneMarks.list(floor).flatMap(z=>z.points.map(xy).flatMap((p,i,all)=>i||!z.line?[[all.at(i-1),p]]:[]))
  const crossed=(x,y,w,h)=>zoneEdges.some(([a,b])=>Array.from({length:41},(_,i)=>i/40).some(t=>Math.abs(a[0]+(b[0]-a[0])*t-x)*scale<w/2&&Math.abs(a[1]+(b[1]-a[1])*t-y)*scale<h/2))
- for(const {x,y,width,label,metric,id,target,part,heights} of texts){
-  measure.textContent=label
-  const w=measure.getComputedTextLength()*scale
-  const clearance=Math.min(y-Math.min(...heights),Math.max(...heights)-y)*scale
-  if(w+14<=width*scale&&clearance>11&&fits(x,y,w,font+4)){
+ // A number that would lie on a neighbour's moves to another spot in its own room.
+ function spare(pts){
+  const ys=pts.map(p=>p[1]),low=Math.min(...ys),high=Math.max(...ys),spots=[]
+  for(let i=1;i<24;i++){
+   const y=low+(high-low)*i/24,cuts=pts.flatMap((a,k)=>{const b=pts[(k+1)%pts.length];return a[1]>y!==b[1]>y?[a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1])]:[]}).sort((m,n)=>m-n)
+   for(let k=0;k+1<cuts.length;k+=2)spots.push({x:(cuts[k]+cuts[k+1])/2,y,room:Math.min((cuts[k+1]-cuts[k])/2,y-low,high-y)*scale})
+  }
+  return spots.filter(p=>p.room>=7).sort((m,n)=>n.room-m.room).find(p=>fits(p.x,p.y,23,23))
+ }
+ for(const t of texts){
+  measure.textContent=t.label
+  t.w=measure.getComputedTextLength()*scale
+  t.clearance=Math.min(t.y-Math.min(...t.heights),Math.max(...t.heights)-t.y)*scale
+  t.roomy=t.w+14<=t.width*scale&&t.clearance>11
+ }
+ // The smallest rooms choose first, because a larger one has more places for its number.
+ texts.sort((a,b)=>a.roomy-b.roomy||a.clearance*a.width-b.clearance*b.width)
+ for(let {x,y,width,label,metric,id,target,part,pts,w,clearance,roomy} of texts){
+  if(roomy&&fits(x,y,w,font+4)){
    const detail=width*scale>94&&clearance>24&&fits(x,y,Math.max(w,64),36)
    const attrs={'text-anchor':'middle',x}
    svg('text',{...attrs,y:y+(detail?-3:font*.34)/scale,style:'font-size:'+font/scale+'px'}).textContent=label
    if(detail&&!crossed(x,y+9/scale,54,18))svg('text',{...attrs,y:y+13/scale,class:'size',style:'font-size:'+(font-1)/scale+'px'}).textContent=metric
    placed.push({x,y,w:detail?Math.max(w,64):w,h:detail?36:font+4})
-  }else if(fits(x,y,23,23)){
+  }else{
+   if(!fits(x,y,23,23)){const other=spare(pts);if(!other)continue;({x,y}=other)}
    placed.push({x,y,w:23,h:23})
    const pin=svg('circle',{cx:x,cy:y,r:11/scale,fill:target===selected?'var(--brand)':'var(--raised)',stroke:'var(--muted)','stroke-width':1/scale})
    pin.onclick=()=>{if(!selected)pickRoom(target)}

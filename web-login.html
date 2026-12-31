@@ -1272,7 +1272,12 @@ function paint(){
   const p=document.createElementNS(travel.namespaceURI,'path')
   p.setAttribute('d',path);p.setAttribute('fill',group.id==null?'var(--data)':roomColor(Math.max(0,(floor?.rooms||cover.rooms||[]).findIndex(r=>(r.room??r.id)===group.id))));travel.append(p)
  }
- if(b>a)travel.setAttribute('viewBox',[a-2,c-2,b-a+4,d-c+4].join(' '))
+ if(b>a){
+  // The Cube can stand beyond the floor that it reached, and its dot needs room inside the frame.
+  if(fix&&Math.abs(fix.x)<1e5&&Math.abs(fix.y)<1e5){a=Math.min(a,fix.x/100);b=Math.max(b,fix.x/100);c=Math.min(c,-fix.y/100);d=Math.max(d,-fix.y/100)}
+  const edge=Math.max(2,Math.max(b-a,d-c)*.08)
+  travel.setAttribute('viewBox',[a-edge,c-edge,b-a+2*edge,d-c+2*edge].join(' '))
+ }
  travel.style.width=travel.style.height=100*zoom+'%'
  $('meta').textContent='Estimated · '+g.area+' m² reached'
 }
