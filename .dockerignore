@@ -33,4 +33,6 @@
 !lane-preview.cjs
 !web-lanes.js
 !web-zone.js
+!insights.cjs
+!web-insights.js
 !start-result.js
