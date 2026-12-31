@@ -74,6 +74,32 @@ def picture(frame, selector):
     image = frame.evaluate('window.picture')
     assert image['type'] == 'image/png' and image['size'] > 1000, image
     assert 'Demo' in image['text'] and 'demo' in image['file'].lower(), image
+    return image['text']
+
+
+def replay_report(frame, column):
+    frame.locator('#tabs button').nth(3).click()
+    frame.click('#cleaningHistory summary')
+    # The second demo run covers all four rooms.
+    frame.locator('.replayRun').nth(1).click()
+    frame.wait_for_selector('#replayCanvas')
+    report = picture(frame, '#replaySave')
+    run = frame.evaluate('runLog[1]')
+    date = frame.evaluate("""() => new Date(runLog[1].at).toLocaleString(
+        document.documentElement.lang, {dateStyle:'full',timeStyle:'short'})""")
+    assert date in report, report
+    assert frame.locator('#runHistory time').nth(1).inner_text() in frame.inner_text('#replayAbout')
+    for key, value in [
+        ('Sweep / Cleaning report', None),
+        ('{0} min reported', run['seconds'] // 60),
+        ('{0} m² reported', run['area']),
+        ('Reported position', None),
+        ('Not seen in this run (estimate)', None),
+        ('% not seen', None),
+        ('Positions are samples and do not prove cleaning. Floor not seen can be furniture or missing readings.', None),
+    ]:
+        assert TEXT[key][column].format(value) in report, report
+    assert 'Kitchen' not in report and TEXT['Kitchen'][column] not in report, report
 
 
 def exercise(frame):
@@ -192,8 +218,10 @@ def check(page, width):
             }""")
             exercise(frame)
         else:
+            replay_report(frame, i-1)
             # The picker in the simulation must neither persist the change nor notify iOS.
             frame.select_option('#language', 'en')
+            assert frame.locator('#runHistory time').nth(1).inner_text() in frame.inner_text('#replayAbout')
             assert frame.inner_text('#exitDemo').strip() == 'Exit demo'
             assert page.input_value('#language') == code
         frame.click('#exitDemo')

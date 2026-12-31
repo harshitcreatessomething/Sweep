@@ -25,7 +25,7 @@ def check_page(t):
     t.on('pageerror',lambda e: errors.append(str(e)))
     signed = False
     sample = dict(statusAgeMs=0,state=dict(clean='idle',dock='charging',battery=74),ticket='fake',
-        zoneEnabled=True,at=100,history=[dict(at=1720000000000,partial=True,observed=False,
+        zoneEnabled=True,at=100,replays=[1720000000000],history=[dict(at=1720000000000,partial=True,observed=False,
         seconds=300,area=10,rooms=['0'])],
         floor=dict(revision=1,at=100,edits={},walls=[],rooms=[dict(room='0',closed=True,name='Stop',
         points=[[0,0],[4000,0],[4000,4000],[0,4000],[0,0]])]),
@@ -91,7 +91,19 @@ def check_page(t):
         assert t.evaluate("document.querySelector('#signout').getBoundingClientRect().top<document.querySelector('.logo').getBoundingClientRect().bottom"),code
         assert t.get_attribute('#go','data-cmd')=='Start'
         assert t.inner_text('#status')==label('Charging')
-        for msg in ['The Cube did not start.', 'A brief fault cleared', 'Stop all', 'Brake', 'Sending…']:
+        for selector,key in [('#plan','Editable room outlines'),('#travel','Estimated area reached by the robot'),
+                             ('#laneDrawing','Simulated path in blue on the reported room outline'),
+                             ('.doctor textarea','Connection report')]:
+            assert t.locator(selector).first.get_attribute('aria-label')==label(key),(code,selector)
+        date=t.eval_on_selector('#runHistory time',"""el=>new Date(el.dateTime).toLocaleString(
+            document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})""")
+        assert t.text_content('#runHistory time')==date,code
+        assert t.get_attribute('#runHistory .replayRun','aria-label')==label('Replay the cleaning of')+' '+date,code
+        assert t.text_content('#runHistory small')=='Stop'
+        for observed,kind in [(True,'observed'),(False,'reported')]:
+            facts=t.evaluate('observed=>sweepText(runFacts({seconds:32,area:2,observed}))',observed)
+            assert facts==label('Under 1 min '+kind)+' · '+label('{0} m² reported').format(2),(code,facts)
+        for msg in ['The Cube did not start.', 'A brief fault cleared', 'Stop all', 'Brake', 'Sending…','Not charging']:
             assert t.evaluate('m=>sweepText(m)',msg)==label(msg)
         assert t.evaluate('sweepText("Cleaning started. Check the Cube now.")')==label('Cleaning started.')+' '+label('Check the Cube now.')
         for count in (0,1,2):
@@ -111,7 +123,7 @@ def check_page(t):
         for key,numbers in [
             ('About {0} to {1} minutes, based on {2} runs.',(5,12,3)),
             ('No time estimate yet. It needs 3 runs with time and area ({0} so far).',(2,)),
-            ('{0} of {1}',('1:50','3:05'))
+            ('{0} of {1}',('1:50','3:05')), ('{0} selected',(0,))
         ]:
             assert t.evaluate('m=>sweepText(m)',key.format(*numbers))==label(key).format(*numbers)
         for i,key in enumerate(['Clean','Rooms','Route','Checks','Drive']):
@@ -141,8 +153,13 @@ def check_page(t):
             fit(key)
         t.locator('#tabs button').nth(1).click()
         t.click('#list .room')
-        t.click('#x')
-        fit('editor')
+        for axis,edge,directions in [('x','left',['left','right']),('y','top',['up','down'])]:
+            t.click('#'+axis)
+            expected=label('{0}% from '+edge).format(t.input_value('#ratio'))
+            assert t.text_content('#ratioValue')==t.get_attribute('#ratio','aria-valuetext')==expected,code
+            for selector,direction in zip(('#backStep','#nextStep'),directions):
+                assert t.get_attribute(selector,'aria-label')==label('Move divider '+direction+' by 1%'),code
+            fit('editor')
         t.click('#cancel')
     assert not errors and set(ops)=={'session','read','route'},(errors,ops)
 

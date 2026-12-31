@@ -218,33 +218,37 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
  }
  function reportImage({scene:plan,run,path},withNames){
   const rooms=plan.rooms,rows=Math.ceil(rooms.length/2),image=document.createElement('canvas')
+  // The language observer cannot see painted text. Translate labels before adding private names.
+  const tr=window.sweepText
   const [a,b,w,h]=plan.box,tall=Math.round(Math.max(620,Math.min(1312,1312*(h-b)/(w-a))))
   const list=250+tall+60
   image.width=1440;image.height=list+rows*54+120
   const c=image.getContext('2d'),font=(size,bold)=>{c.font=(bold?'bold ':'')+size+'px sans-serif'}
   const line=(text,x,y,size,color,bold)=>{font(size,bold);c.fillStyle=color;c.fillText(text,x,y,1440-64-x)}
   c.fillStyle='#fff';c.fillRect(0,0,image.width,image.height)
-  line(document.documentElement.dataset.demo?'Demo · '+window.sweepText('Sweep / Cleaning report'):'Sweep  /  Cleaning report',64,80,46,'#141f36',true)
-  line(new Date(run.at).toLocaleString(undefined,{dateStyle:'full',timeStyle:'short'}),64,130,30,'#141f36')
-  line(runFacts(run)+(run.partial?'  ·  Partial':''),64,174,30,'#52627a')
+  line(document.documentElement.dataset.demo?'Demo · '+tr('Sweep / Cleaning report'):tr('Sweep  /  Cleaning report'),64,80,46,'#141f36',true)
+  line(new Date(run.at).toLocaleString(document.documentElement.lang,{dateStyle:'full',timeStyle:'short'}),64,130,30,'#141f36')
+  line(tr(runFacts(run))+(run.partial?'  ·  '+tr('Partial'):''),64,174,30,'#52627a')
   const map=project(plan,[64,210,1312,tall],2)
   paintFloor(c,plan,map,true,print)
   paintPath(c,plan,map,path.points.length-1,print)
   paintNames(c,plan,map,(part,room)=>withNames?part.name:room.number,print)
   const key=250+tall
   c.fillStyle='#1740ac';c.beginPath();c.arc(76,key-8,8,0,Math.PI*2);c.fill()
-  line('Reported position',98,key,26,'#141f36')
+  const position=tr('Reported position')
+  line(position,98,key,26,'#141f36')
   if(plan.rooms.some(r=>r.missed)){
-   c.fillStyle=hatch(c,2,print);c.fillRect(380,key-24,40,30)
-   line('Not seen in this run (estimate)',434,key,26,'#141f36')
+   const mark=Math.max(380,Math.ceil(138+c.measureText(position).width))
+   c.fillStyle=hatch(c,2,print);c.fillRect(mark,key-24,40,30)
+   line(tr('Not seen in this run (estimate)'),mark+54,key,26,'#141f36')
   }
   rooms.forEach((room,i)=>{
    const x=64+i%2*680,y=list+Math.floor(i/2)*54,name=room.parts.map(p=>p.name).join(' / ')
    font(26)
    c.fillStyle='#141f36'
-   c.fillText(room.number+(withNames?'  '+name:'')+'  ·  '+units(area(room.points))+(room.missed?'  ·  '+room.missed.percent+'% not seen':''),x,y+10,630)
+   c.fillText(room.number+(withNames?'  '+name:'')+'  ·  '+units(area(room.points))+(room.missed?'  ·  '+room.missed.percent+tr('% not seen'):''),x,y+10,630)
   })
-  line('Positions are samples and do not prove cleaning. Floor not seen can be furniture or missing readings.',64,image.height-42,24,'#52627a')
+  line(tr('Positions are samples and do not prove cleaning. Floor not seen can be furniture or missing readings.'),64,image.height-42,24,'#52627a')
   return image
  }
  const stage=document.createElement('section'),panel=document.createElement('section')
@@ -364,6 +368,11 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   note.textContent=message
   if(!main.hidden)$('runHistory').querySelector('[data-run="'+at+'"]')?.focus()
  }
+ function language(){
+  if(!open)return
+  const row=open.run
+  $('replayAbout').textContent=new Date(row.at).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'})+' · '+runFacts(row)+(row.partial?' · Partial':'')
+ }
  async function start(row,from){
   const id=++attempt,version=cover.floorVersion
   note.textContent='Opening replay…';from.disabled=true
@@ -375,7 +384,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
    note.textContent=''
    open={run:row,path,near:nearby(path.seen),floor,version}
    measure()
-   $('replayAbout').textContent=new Date(row.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+' · '+runFacts(row)+(row.partial?' · Partial':'')
+   language()
    canvas.setAttribute('aria-label','Map with '+path.points.length+' reported positions from this cleaning')
    seek.max=path.end;time=path.end
    $('replayStrip').replaceChildren(...pieceTimes(path).map(([a,b])=>{
@@ -434,7 +443,7 @@ main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary)
   }catch{message.textContent='Could not prepare the picture.'}
  }
  window.sweepReplay={
-  open:start,
+  open:start,language,
   // After every status read. The replay belongs to one floor of one session.
   sync(valid){
    if(!valid||main.hidden)return close()
