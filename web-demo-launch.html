@@ -1,0 +1,53 @@
+<style id="demoLaunchStyle">
+#tryDemo{display:none;background:#e2eaff;color:#153eac;font-weight:650;font-size:15px;border-radius:14px;padding:8px 14px;min-height:44px}
+body:has(#account:not([hidden]) :is(#signin,#retrySession):not([hidden])) header #tryDemo{display:block}
+body:has(#account:not([hidden]) :is(#signin,#retrySession):not([hidden])) header #badge{display:none}
+#demoDialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0;background:#f0f4fb;overflow:hidden}
+html:has(#demoDialog[open]){overflow:hidden}
+#demoFrame{display:block;width:100%;height:100%;border:0}
+#demoDialog>button{position:absolute;top:10px;right:10px}
+@media(max-width:480px){#tryDemo{margin-left:auto;max-width:100%;font-size:14px;padding-inline:10px}}
+</style>
+<dialog id="demoDialog" aria-label="Demo · Sample home"><button class="secondary" type="button">Exit demo</button></dialog>
+<script>
+;(()=>{
+ const modal=$('demoDialog'),exit=modal.querySelector('button'),launch=document.createElement('button')
+ launch.type='button';launch.id='tryDemo';launch.textContent='Try demo'
+ $('badge').before(launch)
+ let frame
+ function close(){
+  if(!modal.open)return
+  frame?.remove();frame=null
+  modal.close();launch.focus()
+ }
+ exit.onclick=close
+ modal.oncancel=e=>{e.preventDefault();close()}
+ addEventListener('message',event=>{
+  if(frame&&event.source===frame.contentWindow&&event.origin==='null'&&event.data==='exit-demo')close()
+ })
+ const available=()=>main.hidden&&!account.hidden&&(!login.hidden||!$('retrySession').hidden)&&
+  !recovering&&!leaving&&!login.querySelector('button').disabled
+ launch.onclick=async()=>{
+  if(modal.open||!available())return
+  const child=document.createElement('iframe')
+  frame=child
+  exit.hidden=false;modal.showModal()
+  try{
+   const compressed=Uint8Array.from(atob('/*DEMO_PAGE*/'),c=>c.charCodeAt(0))
+   const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
+   const html=await new Response(stream).text()
+   if(frame!==child)return
+   if(!available())return close()
+   child.id='demoFrame';child.title='Demo'
+   child.setAttribute('sandbox','allow-scripts allow-downloads')
+   child.referrerPolicy='no-referrer'
+   const code=$('language').value
+   child.srcdoc=html.replace('data-demo="LANG"','data-demo="'+(['en','fr','es','de','hi','gu'].includes(code)?code:'en')+'"')
+   child.onload=()=>{if(frame===child){exit.hidden=true;child.focus()}}
+   modal.append(child)
+  }catch{
+   if(frame===child){close();$('error').textContent=window.sweepText('Could not open the demo.')}
+  }
+ }
+})()
+</script>
