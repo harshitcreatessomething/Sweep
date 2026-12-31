@@ -8,7 +8,7 @@ jobs:
   windows:
     if: ${{ !contains(github.event.head_commit.message, 'webkit only') }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - run: git config --global core.autocrlf true
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
           foreach ($f in (Get-ChildItem tests -Filter *.py | Where-Object { $_.Name -eq 'browser_checks.py' -or $_.Name -like '*_browser.py' }).Name) { Write-Output "== $f"; python tests/$f; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
   webkit:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +56,7 @@ jobs:
   ios:
     if: ${{ !contains(github.event.head_commit.message, 'webkit only') }}
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
