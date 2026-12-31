@@ -10,6 +10,7 @@ test('a shape keeps the form and small states, never names, places or IDs',()=>{
  assert.equal(shape({'someone@example.com':1,'12345678':{state:'idle'}}),'{key: {state: "idle"}, key: number}')
  assert.equal(shape({state:'someone@example.com',type:'E00012',mode:123456}),'{state: text, type: text, mode: number}')
  assert.equal(shape({command:'{"content":{"type":"spotArea","value":"3,4"}}'}),'{command: text of {content: {type: "spotArea", value: text}}}')
+ assert.equal(shape({state:'Harshit',type:'Kitchen',Kitchen:1,E000123:{on:1},goCharging:0}),'{state: text, type: text, key: number, key: {on: 1}, goCharging: number}')
  assert.equal(shape(null),'null');assert.equal(shape([]),'[]');assert.equal(shape({}),'{}')
  let deep={};for(let i=0;i<40;i++)deep={deep}
  assert.ok(shape(deep).length<100)
