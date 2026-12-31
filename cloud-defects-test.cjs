@@ -200,3 +200,18 @@ test('two processes with a moved room keep the name of the current outline in th
  assert.deepEqual(row(net).floor.edits['1'].names,['Hall'])
  assert.deepEqual(row(net).floor.parked['1'].edit.names,['Den'])
 })
+
+test('an outline and walls stamped in the future cannot replace the live ones after restarts',async t=>{
+ const {net,proc,b,start,later}=await home(t),wall=x=>({room:null,closed:false,points:[[x,0],[x,900]]})
+ proc.draw([square('1',300),wall(300)],Date.now()+5*86400000);later()
+ assert.equal((await b.read(proc)).cloud,'saved')
+ await proc.stop()
+ const next=await start(),c=browser()
+ await c.open(next);next.draw([square('1'),wall(0)]);later()
+ const shown=(await c.read(next)).floor
+ for(const f of [shown,row(net).floor]){
+  assert.equal(f.rooms.find(r=>r.room==='1').points[0][0],0)
+  assert.equal(f.walls[0].points[0][0],0)
+ }
+ assert.deepEqual(c.names(),{1:'Den',2:'L/R'})
+})
