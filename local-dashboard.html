@@ -3,29 +3,29 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sweep Local</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#1e3029;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-header,section,.row,.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:64px;background:white;padding:0 4vw;border-bottom:1px solid #dce1dd}
-strong{font-size:23px;letter-spacing:-1px;display:flex;align-items:center;gap:7px}strong span{font-weight:400;color:#68746f}
-small,p,time,footer{color:#64716c;font-size:13px}p,h1,h2{margin:0}h1{font-size:26px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.5px}
+*{box-sizing:border-box}body{margin:0;background:#f0f4fb;color:#141f36;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header,section,.row,.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:64px;background:white;padding:0 4vw;border-bottom:1px solid #dbe3f0}
+strong{font-size:23px;letter-spacing:-1px;display:flex;align-items:center;gap:7px}strong span{font-weight:400;color:#52627a}
+small,p,time,footer{color:#52627a;font-size:13px}p,h1,h2{margin:0}h1{font-size:26px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.5px}
 main{max-width:1440px;margin:auto;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(355px,1fr)}
 article,aside{min-width:0;padding:28px 4vw}article{position:sticky;top:0;align-self:start}
 aside{background:white;min-height:calc(100vh - 64px);padding:28px 30px}
-#source{font-size:14px;color:#15523d;font-weight:600;margin:5px 0}
-#field{position:relative;margin:18px 0 12px;height:clamp(320px,57vh,780px);background:radial-gradient(#24382c1c .85px,transparent 1px) 0 0/18px 18px;border-block:1px solid #dce1dd;overflow:hidden}
+#source{font-size:14px;color:#2455db;font-weight:600;margin:5px 0}
+#field{position:relative;margin:18px 0 12px;height:clamp(320px,57vh,780px);background:radial-gradient(#141f361c .85px,transparent 1px) 0 0/18px 18px;border-block:1px solid #dbe3f0;overflow:hidden}
 #plan{width:100%;height:100%}#empty{position:absolute;top:44%;text-align:center;width:100%;padding:0 18px}
 #mapNote{max-width:64%}button,input{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;min-height:44px;padding:0 12px}
 button:disabled{opacity:.35}nav{gap:0;border-radius:12px;background:white;font-weight:600}nav button{min-width:40px;padding:0 9px}
-footer{margin-top:21px}#filters{display:flex;gap:20px;margin-top:15px;border-bottom:1px solid #dae2dd}
-#filters button{padding:0;font-size:14px;border-bottom:2px solid transparent;color:#607069}#filters [aria-pressed=true]{color:#154936;border-color:currentColor;font-weight:650}
+footer{margin-top:21px}#filters{display:flex;gap:20px;margin-top:15px;border-bottom:1px solid #dbe3f0}
+#filters button{padding:0;font-size:14px;border-bottom:2px solid transparent;color:#52627a}#filters [aria-pressed=true]{color:#2455db;border-color:currentColor;font-weight:650}
 .row{padding:13px 0;border-bottom:1px solid #e9ece9;gap:10px}.row>div{flex:1;min-width:0}.row b{font-weight:550}
 .row span{display:block;text-align:right;max-width:57%;overflow-wrap:anywhere;white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px}time{display:block;font-size:12px}
-.fresh time{color:#127447}.missing span,.old span{color:#75817b}.missing{font-size:14px}.missing span{font-size:13px}
+.fresh time{color:#2455db}.missing span,.old span{color:#75817b}.missing{font-size:14px}.missing span{font-size:13px}
 #session{font-size:13px;font-weight:550}#session.demo{color:#a24312}#value{font-size:18px;font-weight:620;margin-top:14px;letter-spacing:-.45px}
-#rows:empty:after{content:'No readings in this view.';display:block;padding:22px 0;color:#607069}
+#rows:empty:after{content:'No readings in this view.';display:block;padding:22px 0;color:#52627a}
 @media(max-width:760px){header{height:54px;padding:0 16px}strong{font-size:20px}main{display:block}article,aside{position:static;padding:18px}aside{min-height:0}#field{height:37dvh;min-height:235px;margin:12px 0 6px}
 h1{font-size:23px}footer{margin:10px 0 0}#filters{gap:16px}#session{font-size:12px}nav button{min-width:38px}#mapNote{font-size:12px}}
 </style>
-<header><strong><svg width="25" height="25" viewBox="0 0 36 36" fill="none" stroke="#dc541c" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep <span>Local</span></strong><span id="session">Read only</span></header>
+<header><strong><svg width="25" height="25" viewBox="0 0 36 36" fill="none" stroke="#2455db" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep <span>Local</span></strong><span id="session">Read only</span></header>
 <main><article>
 <h1>Yeedi Cube</h1><p id="source" role="status">Opening local session…</p><p id="value"></p>
 <div id="field"><svg id="plan" role="img" aria-label="Observed floor, robot and dock"></svg><p id="empty">Waiting for a floor outline or position.</p></div>
@@ -49,7 +49,7 @@ function ageLabel(r){
  if(!r.ts)return ''
  if(state.demo)return 'Sample'
  const n=age(r)
- return (fresh(r)?'':'Last seen · ')+(n<60?n+'s':n<3600?Math.floor(n/60)+'m':new Date(r.ts).toLocaleTimeString())+(n<3600?' ago':'')
+ return (state.simulated?'Simulated · ':'')+(fresh(r)?'':'Last seen · ')+(n<60?n+'s':n<3600?Math.floor(n/60)+'m':new Date(r.ts).toLocaleTimeString())+(n<3600?' ago':'')
 }
 function describe({key,values:v}){
  if(!v)return 'No report'
@@ -94,8 +94,8 @@ function draw(){
   for(const [k,value] of Object.entries(attrs))el.setAttribute(k,value)
   svg.append(el);return el
  }
- const colors=['#c9ded3','#f1d5ac','#c4deec','#e2d6e7','#f2e3a7']
- for(const l of lines)add('polyline',{points:l.points.map(([a,b])=>a+','+-b).join(' '),fill:l.closed?colors[Number(l.room)%colors.length]:'none',stroke:l.room===null?'#24433a':'#5b776d','stroke-width':unit*(l.room===null?2:1)})
+ const colors=['#b7d2fc','#f1d5ac','#c4deec','#e2d6e7','#f2e3a7']
+ for(const l of lines)add('polyline',{points:l.points.map(([a,b])=>a+','+-b).join(' '),fill:l.closed?colors[Number(l.room)%colors.length]:'none',stroke:l.room===null?'#141f36':'#52627a','stroke-width':unit*(l.room===null?2:1)})
  // Place room numbers on the widest interior span at mid-height.
  for(const l of lines.filter(l=>l.closed)){
   const ys=l.points.map(p=>p[1]),mid=(Math.min(...ys)+Math.max(...ys))/2,cuts=[]
@@ -107,25 +107,25 @@ function draw(){
   let span=35*unit,x
   for(let i=1;i<cuts.length;i+=2)if(cuts[i]-cuts[i-1]>span){span=cuts[i]-cuts[i-1];x=cuts[i]-span/2}
   if(x!==undefined&&Math.max(...ys)-Math.min(...ys)>22*unit)
-   add('text',{x,y:-mid+4*unit,'text-anchor':'middle','font-size':13*unit,'font-weight':600,fill:'#283e34'}).textContent=l.room
+   add('text',{x,y:-mid+4*unit,'text-anchor':'middle','font-size':13*unit,'font-weight':600,fill:'#141f36'}).textContent=l.room
  }
  let path='',last
  if(showBot)for(const [a,b,t] of trail){
   const join=last&&t-last[2]<15000&&Math.hypot(a-last[0],b-last[1])<1500
   path+=(join?'L':'M')+a+' '+(-b);last=[a,b,t]
  }
- if(path)add('path',{d:path,fill:'none',stroke:'#127253','stroke-width':2*unit})
- if(showDock)add('rect',{x:dock[0]-15*unit,y:-dock[1]-15*unit,width:30*unit,height:30*unit,rx:6*unit,fill:'#24433a'})
- if(showBot)add('circle',{cx:bot[0],cy:-bot[1],r:10*unit,fill:fresh(p)||state.demo?'#de511b':'#858d89',stroke:'white','stroke-width':3*unit})
+ if(path)add('path',{d:path,fill:'none',stroke:'#2455db','stroke-width':2*unit})
+ if(showDock)add('rect',{x:dock[0]-15*unit,y:-dock[1]-15*unit,width:30*unit,height:30*unit,rx:6*unit,fill:'#141f36'})
+ if(showBot)add('circle',{cx:bot[0],cy:-bot[1],r:10*unit,fill:fresh(p)||state.demo?'#2455db':'#858d89',stroke:'white','stroke-width':3*unit})
 }
 function render(){
  const rows=state.rows,received=rows.filter(r=>r.ts),live=rows.filter(fresh)
- $('session').textContent=state.demo?'Sample · Read only':'Read only'
- $('session').className=state.demo?'demo':''
- $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?'Bumper connected · '+(live.length?live.length+' fresh reports':'Waiting for fresh data'):state.status
+ $('session').textContent=state.demo?'Sample · Read only':state.simulated?'Simulated robot · Read only':'Read only'
+ $('session').className=state.demo||state.simulated?'demo':''
+ $('source').textContent=offline?'Dashboard disconnected · Last readings':state.demo?'Simulation · No robot connected':state.status==='Subscribed'?(state.simulated?'Simulated robot, not your Cube · ':'Bumper connected · ')+(live.length?live.length+' fresh reports':state.rejected.clock?'Messages arrive with a wrong clock':'Waiting for fresh data'):state.status
  $('value').textContent=['Battery','Charging','Cleaning'].map(row).filter(r=>r.values&&(state.demo||fresh(r))).map(describe).join(' · ')
  $('count').textContent=received.length+' of '+rows.length+' received'
- $('details').textContent=state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Configure the local read-only account and trusted broker CA, then restart.':'Only local pushes are shown. Verify cloud isolation separately in Bumper.'
+ $('details').textContent=state.demo?'Sample data only. No broker or robot connection.':state.status==='Configuration required'?'Configure the local read-only account and trusted broker CA, then restart.':(state.simulated?'Made-up data through a test broker. It says nothing about the Cube.':'Only local pushes are shown. Bumper does not prove who sent them. Verify the robot and cloud isolation separately.')+(state.rejected.clock?' '+state.rejected.clock+' messages ignored, their time is over a minute off.':'')
  const pos=row('Position'),outline=row('Outlines')
  $('mapNote').textContent=[state.floor?state.floor.rooms.length+' rooms · '+ageLabel(outline):'No outlines',pos.ts?(pos.located?'Position · '+ageLabel(pos):'Position missing floor ID'):''].filter(Boolean).join(' / ')
  const next=[state.version,zoom,!!fresh(pos),offline].join('/')

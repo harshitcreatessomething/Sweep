@@ -1,0 +1,64 @@
+# SIMULATED lab only. Never point a real robot at this, and never read its output as hardware evidence.
+# windows-check.ps1 runs this when Docker Desktop is open. docs/LOCAL-VALIDATION.md says what has been tested.
+#
+# BUMPER_DIR = checkout of MVladislav/bumper. On Windows clone it with -c core.autocrlf=false, because
+# its Dockerfile holds a start script that needs Linux line endings. First check:
+#   git -C "$BUMPER_DIR" rev-parse HEAD   ->  2d5c174d6c0d2179212896370de3afaf8dcb6f8d
+# Run:
+#   docker compose up --build -d
+#   docker compose cp bumper:/bumper/certs/ca.crt ./ca.crt      (public CA only, never ca.key or ca.pem)
+#   SIM_CA=./ca.crt node fake-robot.cjs
+#   docker compose down -v                                      (also deletes the generated keys)
+# Bumper makes its own CA, server key and account key on first start. Nothing secret is stored here.
+#
+# There is no access control: Bumper accepts any password when the client id contains "@", and any
+# such client can send commands. Loopback publishing is the only protection, so keep it.
+name: sweep-sim-lab
+services:
+  bumper:
+    build:
+      context: ${BUMPER_DIR:?Set BUMPER_DIR to the pinned Bumper checkout}
+    image: sweep-sim-bumper:2d5c174d
+    pull_policy: build
+    restart: "no"
+    environment:
+      BUMPER_LISTEN: 0.0.0.0 # inside the container only. Needed for port publishing
+      BUMPER_ANNOUNCE_IP: 127.0.0.1
+      BUMPER_PROXY_MQTT: "false"
+      BUMPER_PROXY_WEB: "false"
+      SYNC_TIMEZONE: "false"
+      WEB_SERVER_HTTPS_PORT: "8443" # not published
+      TZ: UTC
+      # Docker copies proxy settings from the client config. Clear them.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+    ports:
+      # Use Docker Engine 28+: older releases let same-LAN hosts reach loopback ports (moby/moby#45610).
+      # Only MQTT over TLS. 1883, 5223, 8443 and 8007 stay unpublished on purpose:
+      # the web API can also send robot commands.
+      - "127.0.0.1:8883:8883"
+    volumes:
+      - data:/bumper/data
+      - certs:/bumper/certs
+    networks: [lab]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH, SETGID, SETUID] # same as upstream
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8007 || exit 1"]
+      start_period: 10s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+networks:
+  lab:
+    driver: bridge
+    driver_opts:
+      # Meant to cut outbound internet while keeping the loopback port. Check it from inside the
+      # container before relying on it.
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+volumes:
+  data: {}
+  certs: {}

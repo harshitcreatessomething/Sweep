@@ -4,11 +4,13 @@ const {isolated}=require('./geometry.cjs')
 const {checks,project}=require('./sensors.cjs')
 const events=new Map(Object.entries(checks).map(([key,[get]])=>['on'+get.slice(3),key]))
 events.set('onMapInfo_V2','Outlines')
+// Other push names with evidence in Bumper or the pinned client library. Same fields, still one device.
+for(const [name,key] of [['onPos','Position'],['onCleanInfo','Cleaning'],['reportStats','Coverage'],['onLastTimeStats','Coverage'],['onMapTrace','Trace']])events.set(name,key)
 const segment=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(s)
-function observer({did,resource},now=Date.now,onReading=()=>{}){
+function observer({did,resource},now=Date.now,onReading=()=>{},onRejected=()=>{}){
  if(!segment(did)||!segment(resource))throw Error('Invalid device selection')
  const topics=new Map([...events].map(([name,key])=>['iot/atr/'+name+'/'+did+'/delg6a/'+resource+'/j',key]))
- const seen=new Map()
+ const seen=new Map(),rejected={clock:0}
  let decoding=false
  async function receive(topic,bytes,packet){
   if(!topics.has(topic)||!Buffer.isBuffer(bytes)||bytes.length>240000||packet?.retain!==false||packet.dup)return false
@@ -20,7 +22,9 @@ function observer({did,resource},now=Date.now,onReading=()=>{}){
    let ts=Number(header?.ts)
    if(!Number.isFinite(ts)||ts<=0)return false
    ts=Math.floor(ts>=1e17?ts/1e6:ts>=1e14?ts/1000:ts<1e11?ts*1000:ts)
-   if(ts<now()-60000||ts>now()+5000||ts<=seen.get(key))return false
+   // A robot without internet time can have a wrong clock. Never accept it as fresh, but do not hide it as silence.
+   if(ts<now()-60000||ts>now()+5000){rejected.clock++;onRejected({...rejected});return false}
+   if(ts<=seen.get(key))return false
    const mid=['string','number'].includes(typeof d.mid)&&segment(String(d.mid))&&String(d.mid)!=='0'?String(d.mid):null
    let values,drawing
    if(key==='Outlines'){
@@ -45,7 +49,7 @@ function observer({did,resource},now=Date.now,onReading=()=>{}){
   }catch{return false}
  }
  return {topics:[...topics.keys()],receive,report:()=>({
-  observed:[...seen.keys()].sort(),cloudIndependence:'unverified',motionCommands:0
+  observed:[...seen.keys()].sort(),rejected:{...rejected},origin:'unverified',cloudIndependence:'unverified',motionCommands:0
  })}
 }
-module.exports={observer,categories:[...events.values()]}
+module.exports={observer,categories:[...new Set(events.values())]}
