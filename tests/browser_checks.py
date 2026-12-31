@@ -448,6 +448,13 @@ def check_press(t):
     t.click('#go')
     t.wait_for_timeout(150)
     assert actions == ['Start'], actions
+    # Safari loses a click when a redraw removes the pressed icon. Press the button itself.
+    for selector in ('#go', '#deck [data-cmd=Stop]', '#deck [data-cmd=Dock]'):
+        assert t.evaluate("""s => [...document.querySelectorAll(s + ' svg')].every(icon => {
+          icon.scrollIntoView({block: 'center'})
+          const r = icon.getBoundingClientRect()
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).matches('[data-cmd]')
+        })""", selector), selector
     # On the steering screen Stop and Brake are separate, named actions.
     settle('idle')
     t.locator('#tabs button', has_text='Drive').click()
