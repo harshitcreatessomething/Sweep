@@ -28,7 +28,7 @@ swap("    # A held Enter key clicks again and again. Only the first click counts
 swap("playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))", "playwright.webkit.launch()")
 swap("(check_controls, check_press, check_editor, check_route)", "(check_controls, check_press, check_route)")
 import sys
-RULE = '[data-cmd] *{pointer-events:none}'
+RULE = ' if(changed){\n  go.dataset.cmd=next'
 swap("                try:\n                    check(page)\n                    print(check.__name__, width, 'passed', flush=True)\n", """                try:
                     check(page)
                     print(check.__name__, width, 'passed', flush=True)
@@ -48,7 +48,7 @@ def run(title, change=lambda html: html, only=None, widths=None):
     return failed
 def without_rule(html):
     assert html.count(RULE) == 1
-    return html.replace(RULE, '')
+    return html.replace(RULE, RULE.replace('changed', 'true'))
 before = run('without the fix, a press is expected to be lost', without_rule, '(check_press,)', '(390,)')
 after = run('with the fix')
 print('without:', before, '| with:', after)
