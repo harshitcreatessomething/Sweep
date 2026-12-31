@@ -27,4 +27,29 @@ swap("    # A held Enter key clicks again and again. Only the first click counts
 """)
 swap("playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))", "playwright.webkit.launch()")
 swap("(check_controls, check_press, check_editor, check_route)", "(check_controls, check_press, check_route)")
-exec(compile(head + source, 'browser_checks.py', 'exec'), {'__name__': '__main__'})
+import sys
+RULE = '[data-cmd] *{pointer-events:none}'
+swap("                try:\n                    check(page)\n                    print(check.__name__, width, 'passed', flush=True)\n", """                try:
+                    check(page)
+                    print(check.__name__, width, 'passed', flush=True)
+                except AssertionError as failure:
+                    FAILED.append((check.__name__, width))
+                    print(check.__name__, width, 'FAILED', failure, flush=True)
+""")
+def run(title, change=lambda html: html, only=None, widths=None):
+    print('==', title, flush=True)
+    code = head.replace(".decode()\n", ".decode()\nHTML = CHANGE(HTML)\n", 1) + source
+    if only:
+        code = code.replace("(check_controls, check_press, check_route)", only)
+    if widths:
+        code = code.replace("(320, 390, 820, 1366)", widths)
+    failed = []
+    exec(compile(code, 'browser_checks.py', 'exec'), {'__name__': '__main__', 'CHANGE': change, 'FAILED': failed})
+    return failed
+def without_rule(html):
+    assert html.count(RULE) == 1
+    return html.replace(RULE, '')
+before = run('without the fix, a press is expected to be lost', without_rule, '(check_press,)', '(390,)')
+after = run('with the fix')
+print('without:', before, '| with:', after)
+sys.exit(0 if before and not after else 1)
