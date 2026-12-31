@@ -2327,6 +2327,8 @@ async function api(q){
  const binding=tabBinding,epoch=fileEpoch
  const result=await doctor.watch(q.op,requestFloor(q,binding))
  if(result.status===401&&(q.op==='control'||['read','visit'].includes(q.op)&&!recovering&&binding===tabBinding)){
+  // The server refused this Stop. Say so in place of the button until it is back.
+  if(q.op==='control'&&stopping(q.action))noStop.textContent='Stop was not sent. Use the button on the Cube.'
   // A status read may have noticed first. Then wait for its reconnection.
   if(recovering)await recovering
   else if(binding===tabBinding){
@@ -2340,7 +2342,7 @@ async function api(q){
   // controls back and ask for a new press. Never repeat a command by itself.
   if(!main.hidden){
    feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
-   if(stopping(q.action))fallbackBar('Stop was not sent. Use the button on the Cube.')
+   fallbackBar()
   }
   // No session came back, so the sign-in form covers the controls. Say it there.
   else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
@@ -2388,8 +2390,8 @@ noStop.id='noStop';noStop.hidden=true
 noStop.setAttribute('role','status')
 document.body.append(noStop)
 let couldStop=false,awaitingStop=false
-function fallbackBar(text){
- if(text||!panel.hidden)noStop.textContent=text||''
+function fallbackBar(){
+ if(!panel.hidden)noStop.textContent=''
  noStop.textContent||='Reconnecting. To stop the Cube now, use the button on it.'
  noStop.hidden=main.hidden||!panel.hidden||!couldStop&&!awaitingStop
 }
