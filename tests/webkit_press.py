@@ -26,7 +26,7 @@ swap("    # A held Enter key clicks again and again. Only the first click counts
     # A held Enter key clicks again and again. Only the first click counts.
 """)
 swap("playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))", "playwright.webkit.launch()")
-swap("checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview)", "checks = (check_press,)")
+swap("checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_erase)", "checks = (check_press,)")
 import sys
 RULE = ' if(changed){\n  go.dataset.cmd=next'
 swap("                try:\n                    check(page)\n                    print(check.__name__, width, 'passed', flush=True)\n", """                try:
