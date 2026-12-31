@@ -528,8 +528,10 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   setFloor(String(floor.mid))
  }
  async function remote(action){
-  if(!hosted?.remote||!verified||!bot)fail('Select your Cube first.')
-  const [name,data]=require('./remote.cjs').wire(action,actions)
+  const {wire,interrupt}=require('./remote.cjs')
+  // One missed battery reading must never hold back Stop, Pause or a brake.
+  if(!hosted?.remote||!bot||!verified&&!interrupt(action))fail('Select your Cube first.')
+  const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
  return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}

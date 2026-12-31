@@ -315,11 +315,173 @@ def check_controls(t):
     assert not errors and actions == ['Start'], (errors,actions)
 
 
+def check_press(t):
+    """A held press must keep its first meaning. Only synthetic responses receive an action."""
+    errors, actions = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    room = dict(room='1', closed=True, points=[[0,0],[4000,0],[4000,3000],[0,3000],[0,0]])
+    floor = dict(revision=1, rooms=[room], walls=[], edits={}, at=120)
+    frame = dict(remoteEnabled=True, ticket='mock', at=100, floor=floor, coverage=dict(revision=1, rooms=[]))
+
+    def robot(clean, dock='not charging', **extra):
+        frame.pop('late', None)
+        frame.update(at=frame['at'] + 1, state=dict(clean=clean, dock=dock, battery=80), **extra)
+        t.evaluate('async()=>{while(reading)await new Promise(r=>setTimeout(r,20));await sync()}')
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True, at=frame['at']))
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+
+    frame['state'] = dict(clean='cleaning', dock='not charging', battery=80)
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#go')
+    touch = t.context.new_cdp_session(t)
+
+    def point(selector):
+        t.locator(selector).scroll_into_view_if_needed()
+        box = t.locator(selector).bounding_box()
+        return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+
+    def finger(event, selector=None):
+        points = [dict(zip('xy', point(selector)))] if selector else []
+        touch.send('Input.dispatchTouchEvent', dict(type=event, touchPoints=points))
+
+    def hold(kind, selector, change):
+        """Press, let the robot change, wait past the short lock, release."""
+        actions.clear()
+        if kind == 'mouse':
+            t.mouse.move(*point(selector))
+            t.mouse.down()
+        elif kind == 'touch':
+            finger('touchStart', selector)
+        else:
+            t.focus(selector)
+            t.keyboard.down(kind)
+        change()
+        t.wait_for_timeout(1700)
+        if kind == 'mouse':
+            t.mouse.up()
+        elif kind == 'touch':
+            finger('touchEnd')
+        else:
+            t.keyboard.up(kind)
+        t.wait_for_timeout(150)
+        return list(actions)
+
+    def settle(clean, dock='not charging'):
+        """A fresh, confirmed status with the short lock expired."""
+        t.evaluate('expect=null')
+        robot(clean, dock)
+        t.wait_for_timeout(1600)
+        t.evaluate('expect=null;busy=false;buttons()')
+
+    for kind in ('mouse', 'touch', 'Space'):
+        settle('cleaning')
+        assert t.inner_text('#go').strip() == 'Pause'
+        got = hold(kind, '#go', lambda: robot('idle', 'charging'))
+        assert t.inner_text('#go').strip() == 'Clean all' and t.is_enabled('#go')
+        assert got == [], (kind, 'Pause became', got)
+        settle('paused')
+        assert t.inner_text('#go').strip() == 'Resume'
+        got = hold(kind, '#go', lambda: robot('idle', 'charging'))
+        assert got == [], (kind, 'Resume became', got)
+        # The same press still pauses when nothing changed.
+        settle('cleaning')
+        got = hold(kind, '#go', lambda: robot('clean'))
+        assert got == ['Pause'], (kind, got)
+        # Leaving the dock is not a new job. Another job in between is.
+        settle('cleaning', 'charging')
+        got = hold(kind, '#go', lambda: robot('cleaning'))
+        assert got == ['Pause'], (kind, 'left the dock', got)
+        settle('cleaning')
+        got = hold(kind, '#go', lambda: (robot('idle', 'charging'), robot('cleaning')))
+        assert got == [], (kind, 'another job', got)
+        # Stop is never cancelled.
+        settle('cleaning')
+        got = hold(kind, '#deck [data-cmd=Stop]', lambda: robot('idle', 'charging'))
+        assert got == ['Stop'], (kind, got)
+    # A held Enter key clicks again and again. Only the first click counts.
+    settle('cleaning')
+    actions.clear()
+    t.focus('#go')
+    t.keyboard.down('Enter')
+    robot('idle', 'charging')
+    t.evaluate('expect=null')
+    t.wait_for_timeout(1700)
+    for _ in range(8):
+        t.keyboard.down('Enter')
+        t.wait_for_timeout(40)
+    # Also if the button gets its focus back while the key is still down.
+    t.focus('#go')
+    for _ in range(4):
+        t.keyboard.down('Enter')
+        t.wait_for_timeout(40)
+    t.keyboard.up('Enter')
+    t.wait_for_timeout(150)
+    assert actions == ['Pause'], ('Enter', actions)
+    assert 'Nothing was sent' not in t.inner_text('#feedback')
+    settle('cleaning')
+    actions.clear()
+    t.focus('#deck [data-cmd=Stop]')
+    for _ in range(30):
+        t.keyboard.down('Enter')
+        t.wait_for_timeout(35)
+    t.keyboard.up('Enter')
+    t.wait_for_timeout(150)
+    assert actions == ['Stop'], ('held Enter on Stop', actions)
+    # Losing the window during a press does not lose a Pause.
+    settle('cleaning')
+    got = hold('mouse', '#go', lambda: t.evaluate("window.dispatchEvent(new Event('blur'))"))
+    assert got == ['Pause'], ('blur', got)
+    # A new, short press is a new decision.
+    settle('idle', 'charging')
+    actions.clear()
+    t.click('#go')
+    t.wait_for_timeout(150)
+    assert actions == ['Start'], actions
+    # On the steering screen Stop and Brake are separate, named actions.
+    settle('idle')
+    t.locator('#tabs button', has_text='Drive').click()
+    for selector, label, action in (('#deck [data-cmd=Stop]', 'Stop all', 'StopAll'), ('#pad [data-cmd=Brake]', 'Brake', 'Brake')):
+        actions.clear()
+        assert t.inner_text(selector).strip() == label
+        t.click(selector)
+        t.wait_for_timeout(150)
+        assert actions == [action], (selector, actions)
+    robot('idle')
+    t.evaluate('expect=null;buttons()')
+    assert 'allow one extra brake' in t.inner_text('#arm')
+    assert t.is_disabled('[data-cmd=Forward]')
+    t.check('#nearby')
+    with t.expect_request(lambda r: r.url.endswith('/floor') and r.post_data_json.get('action') == 'Forward') as req:
+        t.click('[data-cmd=Forward]')
+    assert req.value.post_data_json['allowLateBrake'] is True
+    t.wait_for_function('!busy')
+    # A start that may have arrived after a stop is reported, never handled silently.
+    note = 'A Start may have reached the Cube after the last stop or pause'
+    robot('idle', late='Start')
+    assert note in t.inner_text('#feedback')
+    robot('idle')
+    assert note not in t.inner_text('#feedback')
+    robot('error', late='Start')
+    assert note not in t.inner_text('#feedback')
+    assert not errors, errors
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
         for width in (320, 390, 820, 1366):
-            for check in (check_controls, check_editor, check_route):
+            for check in (check_controls, check_press, check_editor, check_route):
                 page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
                 try:
                     check(page)

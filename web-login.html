@@ -889,9 +889,9 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
 <div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
 <details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
-drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a stop. A delayed connection can leave the Cube moving.</p>
-<p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor.</label>
-<div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Stop':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
+drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake stops steering only. Stop all also ends cleaning.</p>
+<p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor. I allow one extra brake if a move is still unconfirmed when braking starts.</label>
+<div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
 toolsPanel.append(cleanPane,drivePane)
@@ -903,10 +903,60 @@ for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+// A press belongs to the action and robot state it started with. The label can
+// change under a finger or a held key, so check both again on release.
+let press=null,lateNote=false
+const stopping=a=>['Stop','Brake','StopAll'].includes(a)
+const commandOf=button=>button.dataset.cmd==='Stop'&&activeView===4?'StopAll':button.dataset.cmd
+function job(){
+ const clean=remoteState?.clean
+ return ['clean','cleaning','working'].includes(clean)?'running':clean
+}
+const robotState=()=>job()+' '+remoteState?.dock
+function notePress(){
+ if(!press)return
+ if(press.state!==robotState())press.changed=true
+ // Leaving the dock or one missed reading does not end a job.
+ if(job()&&job()!==press.job)press.ended=true
+}
+// Stop on the steering screen stays StopAll if the screen changes during the press.
+const pressedAction=button=>press?.button===button&&!press.used&&press.action==='StopAll'?'StopAll':commandOf(button)
+function beginPress(e){
+ const button=e.target.closest?.('[data-cmd]')
+ if(e.type==='keydown'){
+  // A held Enter key clicks repeatedly. One press is one command, for Stop too.
+  if(e.repeat&&e.key==='Enter'&&button)e.preventDefault()
+  if(e.repeat||e.key!=='Enter'&&e.key!==' ')return
+ }
+ press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled}:null
+}
+function endPress(){if(press)press.released=performance.now()}
+function intended(e,button,action){
+ // Nothing may hold back a stop.
+ if(stopping(action))return true
+ const now=performance.now(),p=press?.button===button&&!(now-press.released>1000)?press:null
+ if(p?.used){
+  // Still the same press. Only a new one is a new decision.
+  if(!p.released)return false
+ }else if(p){
+  p.used=now
+  // A press on Pause must not be lost while its own job goes on.
+  return p.ready&&p.action===action&&!(action==='Pause'?p.ended:p.changed)
+ }
+ // Assistive technology clicks without a press. A finger or mouse always has one.
+ return e.detail===0
+}
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
+for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
+document.addEventListener('pointercancel',()=>{press=null},true)
+let holdUntil=0
 function buttons(){
+ notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
- const go=$('go')
- go.dataset.cmd=running?'Pause':paused?'Resume':'Start'
+ const go=$('go'),next=running?'Pause':paused?'Resume':'Start'
+ // A tap meant for Pause must not start a cleaning because the job just ended.
+ if(go.dataset.cmd&&go.dataset.cmd!==next&&next!=='Pause'){holdUntil=performance.now()+1500;setTimeout(buttons,1510)}
+ go.dataset.cmd=next
  go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
  const offDock=remoteState?.dock==='not charging',dockKnown=offDock||remoteState?.dock==='charging'
  const current=controlTicket&&!document.hidden&&Date.now()<ticketUntil
@@ -919,8 +969,8 @@ function buttons(){
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  $('controlNote').textContent=note
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=!running&&(activeView===1||locked||!dockKnown||!idle&&!paused)
- panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4&&idle?'Brake':'Stop'
+ go.disabled=!running&&(performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
+ panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4?'Stop all':'Stop'
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
@@ -984,6 +1034,11 @@ function updateRemote(result,sent){
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){feedback(statusLine(result.state));expect=null}
   else expireControls()
  }
+ // Never cover a fault or a command that is being sent.
+ if(result.late&&!busy&&result.state?.clean!=='error'){
+  feedback('A '+result.late+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
+  lateNote=true
+ }else if(lateNote&&!result.late){lateNote=false;feedback('')}
  buttons()
 }
 async function operate(e){
@@ -993,14 +1048,17 @@ async function operate(e){
  expireControls();buttons()
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
- const action=button.dataset.cmd==='Stop'&&activeView===4&&remoteState?.clean==='idle'?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
- const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
- busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
+ const action=pressedAction(button)
+ if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
+ const survey=button.id==='begin',id=++serial
+ const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
+  allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
+ busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
  try{
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],Dock:['goCharging','goCharge']}[action]
+  const states={Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(states)expect={action,states,at:response.at,time:Date.now()}
   feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
