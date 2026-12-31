@@ -60,7 +60,8 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  cloud.silent.add('move');time+=1000
  const before=cloud.writes().length
  await a(await cmd('Forward',{nearby:true}),400)
- assert.equal(cloud.writes().length,before+2)
+ // The move once. The brake again, because its first request got no answer.
+ assert.equal(cloud.writes().length,before+3)
  // Finish the previous start hold. Pause this exact request at its status
  // check, independent of how quickly the test runner schedules the second tab.
  time+=25000
@@ -203,4 +204,32 @@ test('a failed battery reading cannot block Stop, Pause or the automatic brake',
  assert.deepEqual(cloud.writes(),[])
  for(const action of ['Stop','Pause','Brake'])await client.remote(action)
  assert.deepEqual(cloud.writes(),['clean_V2','clean_V2','move'])
+})
+
+test('a late move or a failed brake gets one more brake and never another move',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const turn=()=>new Promise(resolve=>setImmediate(resolve))
+ for(const fault of ['late','timeout','brake']){
+  const sent=[],arrived=[],move=Promise.withResolvers()
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',dock:'not charging'}},
+   async remote(action){
+    sent.push(action)
+    if(action==='Forward'&&fault!=='brake')await move.promise
+    if(action==='Brake'&&fault==='brake'&&sent.length===2)throw Error()
+    arrived.push(action)
+   }
+  }}
+  const done=control(r,{action:'Forward',nearby:true},()=>true,()=>100).then(()=>'ack',e=>e.userMessage)
+  await turn();t.mock.timers.tick(349);await turn()
+  assert.deepEqual(sent,['Forward'])
+  t.mock.timers.tick(1);await turn()
+  if(fault==='timeout')move.reject(Error());else move.resolve()
+  const result=await done
+  assert.deepEqual(sent,['Forward','Brake','Brake'])
+  assert.equal(arrived.at(-1),'Brake')
+  if(fault==='late')assert.equal(result,'ack')
+  else assert.match(result,/unconfirmed/)
+  assert.equal(r.pending,0)
+ }
 })

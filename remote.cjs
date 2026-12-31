@@ -45,8 +45,12 @@ async function control(r,q,current,now){
    if(manual&&state.dock!=='not charging')reject('Place the idle Cube on a clear floor off the dock.')
    if(manual){
     // Stop independently of the browser and of the move acknowledgement.
-    const stop=new Promise(resolve=>setTimeout(resolve,350)).then(()=>send('Brake'))
-    const results=await Promise.allSettled([send(a),stop])
+    let braked=false,late=false
+    const stop=new Promise(resolve=>setTimeout(resolve,350)).then(()=>{braked=true;return send('Brake')})
+    const results=await Promise.allSettled([send(a).finally(()=>{late=braked}),stop])
+    // A move that settled after the brake left may also have reached the Cube
+    // after it. Brake once more. Never repeat the move.
+    if(late||results[1].status==='rejected')results.push(...await Promise.allSettled([send('Brake')]))
     if(results.some(x=>x.status==='rejected'))reject('Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.')
     if(!valid())reject('Control interrupted. Check the Cube before trying again.')
     return {ack:true}
