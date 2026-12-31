@@ -9,7 +9,7 @@ const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
 const notifier=require('./notices.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,requireShared=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  if(testEmail!=null)testEmail=testEmail.trim().toLowerCase()
  const invited=new Map()
@@ -35,7 +35,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const gates=new Map()
  function interlock(did){
   const id=hash('controls',did)
-  if(!gates.has(id))gates.set(id,{id,peers:new Set()})
+  if(!gates.has(id)){
+   const motion=remote&&(archive||requireShared)?require('./motion.cjs').motionGuard(archive,boxes,hash('motion-v1',did),now):null
+   gates.set(id,{id,peers:new Set(),motion})
+  }
   return gates.get(id)
  }
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map(),starts=new Map()
@@ -341,6 +344,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     await Promise.all([alerts?.hold(country,uid),...robots.map(r=>r.syncing)])
     if(archive){
      await archive.erase([])
+     for(const gate of new Set(robots.map(r=>r.gate))){
+      if(gate.motion&&!await gate.motion.reserveErase())return release(busy)
+     }
      await update(marker,()=>({at}))
      const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
      // Without a readable list, nobody can say that everything is gone.
@@ -359,6 +365,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
    erasures.set(marker,at)
    for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
+   for(const r of robots)if(!r.gate.peers.size)r.gate.motion?.forget()
    for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
    for(const name of ['floors',...notifier.ledgerNames])ledger(country,uid).remove(name)
    alerts?.release(country,uid)
@@ -406,7 +413,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   for(const [k,v] of starts)if(v<=now())starts.delete(k)
   void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
-  for(const [id,g] of gates)if(!g.peers.size&&!g.pending&&!(g.cool>now()||g.startUntil>now()))gates.delete(id)
+  for(const [id,g] of gates){
+   if(g.motion?.blocked()&&archive)void g.motion.flush()
+   else if(!g.peers.size&&!g.pending&&!(g.cool>now()||g.startUntil>now()))gates.delete(id)
+  }
   for(const r of active.values()){
    if(r.busy||r.gate.pending)continue
    r.busy=true
@@ -639,7 +649,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      ticket.until>now()&&plan.mid===r.client.floor()?.active()&&plan.revision===r.client.floor()?.snapshot()?.revision)
     if(planned){
      if(!(zoneRun?zones:roomRuns)||!plan||plan.action!==q.action||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
-        plan.epoch!==r.gate.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
+        plan.epoch!==r.gate.epoch||plan.version!==ticket.motion?.version||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
         zoneRun&&(ticket.revision!==plan.revision||ticket.graph!==plan.graph||
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
@@ -653,8 +663,27 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       alerts?.ordered(peer,q.action)
      }
     }else alerts?.ordered(r,q.action)
-    const result=await control(r,q,()=>(!retired||interrupt(q.action))&&sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
-     s.guest?()=>entitled(s).catch(()=>false):null)
+    // Use the existing account deletion marker as well as the Cube's
+    // version. A still-open session may outlive a deletion on another host.
+    const authorize=async reserved=>{
+     if(s.guest&&!await entitled(s).catch(()=>false))return false
+     return !reserved||!await deleted(r,r.client).catch(()=>true)
+    }
+    const operation=control(r,q,()=>(interrupt(q.action)||!retired&&ticket.until>now())&&sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
+     s.guest||archive?authorize:null,ticket?.motion)
+    // control dispatches interrupts synchronously, before this storage work.
+    const notice=interrupt(q.action)&&r.gate.motion?.cancel(q.action)
+    let result
+    try{result=await operation}
+    catch(e){
+     if(!notice)throw e
+     r.gate.late={action:'Stop',at:now()}
+     return send(400,{error:e.userMessage||'Check the Cube now.',stopUncertain:true})
+    }
+    if(notice&&(!notice.saved||notice.late)){
+     result.stopUncertain=true
+     r.gate.late={action:'Stop',at:now()}
+    }
     return send(200,{...result,at:now()})
    }
    if(q.op!=='read'){
@@ -743,6 +772,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     return send(200,{accepted:!!s.pending})
    }
    if(q.op==='read'){
+    const motion=remote&&s.role!=='viewer'?await r.gate.motion?.observe():undefined
     const feed=await r.client.handle({op:'mapFeed',since:-1})
     await askErased(s)
     const ready=settle(s)
@@ -770,7 +800,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.gate.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
      info.ticket=crypto.randomUUID()
-     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.gate.epoch,view:roomRuns||zones?roomView(r.client):undefined,
+     s.tickets.set(info.ticket,{motion,until:now()+15000,epoch:r.gate.epoch,view:roomRuns||zones?roomView(r.client):undefined,
       ...(zones&&{revision:floor?.revision,graph:r.client.coverage()?.snapshot().graph})})
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
@@ -791,6 +821,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!zones||s.guest||!r.users.has(s))return send(403)
     s.plan=null
     if(!limit(hash('plans',r.id),45))return send(429)
+    const version=(await r.gate.motion?.observe())?.version
     const book=r.client.floor(),mid=book?.active(),floor=book?.snapshot(),map=r.client.coverage()?.snapshot()
     if(r.gate.pending||s.pending||s.hold||!mid||mid==='0'||!floor||!map||map.waiting||
        !Number.isSafeInteger(q.floorRevision)||q.floorRevision!==floor.revision||!Number.isSafeInteger(q.graph)||q.graph!==map.graph||
@@ -798,7 +829,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const {box,room}=require('./zone.cjs').hostedPlan(q.corners,floor)
     if(!map.rooms.some(item=>item.id===room.room)||!r.client.hasLiveOutline(room))return send(400,{error:'Wait for the Cube to confirm this room.'})
     const token=crypto.randomUUID()
-    s.plan={action:'ZoneRun',token,box,mid,revision:floor.revision,ids:[room.room],outline:JSON.stringify(room.points),
+    s.plan={version,action:'ZoneRun',token,box,mid,revision:floor.revision,ids:[room.room],outline:JSON.stringify(room.points),
      graph:q.graph,view:roomView(r.client),epoch:r.gate.epoch,robot:r,client:r.client,until:now()+60000}
     return send(200,{plan:token,box})
    }
@@ -806,6 +837,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash('plans',r.id),45))return send(429)
     s.plan=null
     try{
+     const version=roomRuns&&!s.guest?(await r.gate.motion?.observe())?.version:undefined
      const route=r.client.coverage().route(q)
      // The room editor can retain old labels while a status check refreshes the
      // control ticket. Only a comparison of the displayed live floor can arm a run.
@@ -813,7 +845,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const current=mid&&mid!=='0'&&Number.isInteger(q.floorRevision)&&q.floorRevision===book.snapshot()?.revision
      if(current&&roomRuns&&remote&&!s.guest&&!r.gate.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
-      s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.gate.epoch,robot:r,client:r.client,until:now()+60000}
+      s.plan={version,action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.gate.epoch,robot:r,client:r.client,until:now()+60000}
       s.plan.roomProfiles=r.client.coverage().profiles(s.plan.ids)
       return send(200,{...route,plan:token,roomProfiles:s.plan.roomProfiles})
      }
@@ -851,7 +883,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  // sees, so a start, a dock or a move that is still being checked here must not go out.
  server.retire=()=>{retired=true}
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),alerts?.sync([...active.values()]),...[...active.values()].map(r=>{
+ server.sync=()=>Promise.all([resend(),...[...gates.values()].map(g=>g.motion?.flush()),alerts?.sync([...active.values()]),...[...active.values()].map(r=>{
   r.client.floor()?.finishHistory()
   return syncCloud(r,true,true)
  })])

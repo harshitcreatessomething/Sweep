@@ -113,6 +113,8 @@ html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden
 #deck #go{background:var(--brand);border-radius:18px}
 #deck #go svg{width:18px}
 #deck button[data-cmd=Stop]{color:var(--stop-ink);background:var(--stop-face)}
+#stopWarning{grid-column:1/-1;font-size:14px;line-height:1.4;color:var(--bad);overflow-wrap:anywhere}
+#stopWarning:empty{position:absolute}
 #tabs{margin:2px 0 18px;gap:0;position:static}
 #tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;min-height:64px;gap:4px;color:var(--muted);padding-bottom:7px}
 #tabs svg{width:21px;height:21px}
@@ -289,11 +291,12 @@ html:has(main:not([hidden]) #remote:not([hidden])),aside:has(#remote:not([hidden
 #areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:0 10px}
 #areaPick:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #spot #areaUse{flex:none}
-#nearStop{position:fixed;z-index:30;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));max-width:calc(100vw - 28px);display:flex;align-items:center;gap:8px;pointer-events:none}
+#nearStop{position:fixed;z-index:30;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));max-width:calc(100vw - 28px);display:flex;align-items:flex-end;gap:8px;pointer-events:none}
+#nearStop:has(button[hidden]){bottom:auto;top:max(14px,env(safe-area-inset-top))}
 #remote{scroll-margin-top:10px}
-#nearStop span{background:var(--paper);color:var(--info);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--high)}
-#nearStop span[data-alert=true]{color:var(--bad)}
-#nearStop span:empty{display:none}
+#nearStop span,#nearWarning{background:var(--paper);color:var(--info);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--high);overflow-wrap:anywhere}
+#nearStop span[data-alert=true],#nearWarning{color:var(--bad)}
+#nearStop span:empty,#nearWarning:empty,#nearStop:has(#nearWarning:not(:empty)) span{display:none}
 #nearStop button{pointer-events:auto;flex:none;display:flex;align-items:center;gap:6px;min-height:54px;padding:0 20px;border-radius:18px;background:var(--stop);color:var(--on-brand);box-shadow:var(--high)}
 body:has(#nearStop:not([hidden])) aside{padding-bottom:110px}
 /* Shared pieces, so that every part looks like one product: three sizes of heading, one
@@ -1237,22 +1240,45 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Dock">${glyph('M3 11L12 3 21 11V20H3ZM13 10L10 14H14L12 17')}Dock</button>
 <button id="go"></button>
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
+<div id="stopWarning" role="alert" aria-atomic="true"></div>
 </div><p id="controlNote"></p><p id="feedback" role="status"></p><p id="settingsNote" role="status"></p>`
 // Stop must stay in reach. While the Cube may move, keep one on the screen whenever the
 // main one is scrolled away or hidden, for example while a room is being edited.
 const nearStop=document.createElement('div')
 nearStop.id='nearStop';nearStop.hidden=true
-nearStop.innerHTML='<span></span><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
+nearStop.innerHTML='<span></span><div id="nearWarning" aria-hidden="true"></div><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
 document.body.append(nearStop)
-let stopSeen=true
+const stopRisk='Another server may still move the Cube. Check it in person now.'
+let stopSeen=true,warningSeen=true,stopCaution=''
+// An idle sample cannot settle an outstanding Stop. Keep the alert separate from
+// command feedback and faults. Announce it only once, even on repeated reads.
+function warnStop(text){
+ if(stopCaution===text)return
+ stopCaution=text
+ $('stopWarning').textContent=$('nearWarning').textContent=text
+}
 function placeStop(){
  const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
  // Viewers have no Drive tab or ticket. Keep their only action in reach.
  const stopOnly=$('go').hidden
- nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&(!!quiet||activeView===4&&!selected)
+ // A clipped warning needs a mirror, but a second button over a pressed
+ // Stop would take the pointer release and cancel the user's click.
+ nearStop.querySelector('button').hidden=stopSeen
+ const needed=stopCaution?(!stopSeen||!warningSeen):!stopSeen&&(stopOnly||!quiet&&(activeView!==4||selected))
+ nearStop.hidden=main.hidden||panel.hidden||!needed
 }
-if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
+if(typeof IntersectionObserver==='function'){
+ const visibility=new IntersectionObserver(entries=>{
+  for(const e of entries){
+   if(e.target.id==='stopWarning')warningSeen=e.intersectionRatio>=.99
+   else stopSeen=e.intersectionRatio>=.99
+  }
+  placeStop()
+ },{threshold:[0,.99]})
+ visibility.observe(panel.querySelector('[data-cmd="Stop"]'))
+ visibility.observe(panel.querySelector('#stopWarning'))
+}
 const backups=document.createElement('section')
 backups.id='mapBackups'
 backups.innerHTML=`<h2>Map backups</h2>
@@ -1838,7 +1864,7 @@ $('saveDrawing').onclick=()=>{
 function feedback(text,alert=false,label=''){
  for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert);el.dataset.label=label}
 }
-function updateRemote(result,sent){
+function updateRemote(result,sent,currentStop){
  rememberShortcutSample(result,sent)
  const manage=result.manageHousehold===true&&accessRole==='owner'
  if(familyFloor!==cover.floorVersion||(!manage&&!family.hidden))clearFamily(true)
@@ -1885,7 +1911,9 @@ function updateRemote(result,sent){
   }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
- if(result.late&&!busy&&result.state?.clean!=='error'){
+ if(result.late==='Stop'){
+  if(currentStop&&!stopCaution)warnStop(stopRisk)
+ }else if(result.late&&!busy&&result.state?.clean!=='error'){
   feedback('A '+(result.late==='RoomRun'?'room cleaning':result.late==='ZoneRun'?'spot cleaning':result.late)+' may have reached the Cube after the last stop or pause. Watch the Cube and press Stop if it moves.',true)
   lateNote=true
  }else if(lateNote&&!result.late){lateNote=false;feedback('')}
@@ -1899,6 +1927,7 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=pressedAction(button)
+ const stop=action==='Stop'||action==='StopAll'
  if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
@@ -1913,13 +1942,16 @@ async function operate(e){
  if(zoneReview)clearZone()
  const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
  if(roomIds){request.plan=shownRoute.plan;request.confirm=true;clearPlan()}
+ if(stop&&stopCaution)warnStop(stopRisk)
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
  // These starts sit far below Stop. Bring Stop and the result back into view.
  if(box||roomIds||survey)panel.scrollIntoView({block:'nearest'})
  try{
   const response=await api(request)
   if(id!==serial)return
-  if(!response.ack)throw Error('No confirmation. Check the Cube.')
+  if(!response.ack)throw Object.assign(Error('No confirmation. Check the Cube.'),{stopUncertain:response.stopUncertain===true})
+  if(response.stopUncertain===true)warnStop(stop?'Stop sent. '+stopRisk:stopRisk)
+  else if(stop){sync.confirmedStop=id;warnStop('')}
   const start=['Start','Resume','RoomRun','ZoneRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(start||states)expect={action,start,states,roomIds,box,at:response.at,time:Date.now()}
@@ -1929,7 +1961,13 @@ async function operate(e){
   }else feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
   return true
- }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
+ }catch(err){
+  if(id===serial){
+   if(stop&&(err.stopUncertain===true||stopCaution))warnStop('Stop not confirmed. '+stopRisk)
+   else if(err.stopUncertain===true)warnStop(stopRisk)
+   feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)
+  }
+ }
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
 $('runNow').addEventListener('click',operate)
@@ -2151,6 +2189,7 @@ function promptUser(){
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
+ warnStop('')
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
  account.hidden=login.hidden=false
@@ -2210,7 +2249,7 @@ async function api(q){
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
  if(binding!==tabBinding)throw Error('Session changed')
- if(!result.ok)throw Error(data.error||'Check the account details and try again.')
+ if(!result.ok)throw Object.assign(Error(data.error||'Check the account details and try again.'),{stopUncertain:data.stopUncertain===true})
  if(epoch===fileEpoch&&data.backup&&(q.op==='edit'||(q.op==='read'&&!saving&&q.revision===floor?.revision))){
   if(q.op==='edit')showCloud(data.cloud)
   if(data.backup.value)setFileSource(fileScope,data.backup.value)
@@ -2225,6 +2264,9 @@ async function sync(){
  reading=true
  try{
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
+  // A response already in flight cannot reopen an alert that a later
+  // confirmed Stop settled. The next read can still report a new risk.
+  const stopAtRead=sync.confirmedStop
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   doctor.read(result)
@@ -2245,7 +2287,7 @@ async function sync(){
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
-  updateRemote(result,sent)
+  updateRemote(result,sent,stopAtRead===sync.confirmedStop)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)

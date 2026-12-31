@@ -60,7 +60,7 @@ if(require.main===module){
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
  const archive=require('./cloud-store.cjs').storage(process.env)
  const notices=switched(process.env),alias=customHost(process.env.SWEEP_CUSTOM_HOST)
- const app=create({archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
+ const app=create({requireShared:true,archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   controllers:(process.env.SWEEP_CONTROLLER_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',

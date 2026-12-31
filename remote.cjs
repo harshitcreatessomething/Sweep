@@ -36,7 +36,7 @@ async function sampleStatus(r,now,current){
  r.state=state;r.at=now()
  r.observed?.(state)
 }
-async function control(r,q,current,now,plan,authorize){
+async function control(r,q,current,now,plan,authorize,motionTicket){
  const gate=r.gate||r
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
  const zoneRun=a==='ZoneRun',planned=a==='RoomRun'||zoneRun,starting=planned||a==='Start'||a==='Resume'
@@ -63,6 +63,7 @@ async function control(r,q,current,now,plan,authorize){
  if(halt)gate.halted=id
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
+ let reservation
  gate.pending=(gate.pending||0)+1
  try{
   if(!halt){
@@ -91,6 +92,14 @@ async function control(r,q,current,now,plan,authorize){
     if(!valid()||plan.until<=checked||checked<start||checked-start>4000)reject('Plan or status expired. Compare again.')
    }
    if(manual&&state.dock!=='not charging')reject('Place the idle Cube on a clear floor off the dock.')
+   if(gate.motion&&(starting||manual||a==='Dock')){
+    reservation=await gate.motion.reserve(motionTicket,a)
+    if(authorize&&!await authorize(true))reject('Household access or status changed. Nothing was sent.')
+    await reservation.verify()
+    const checked=now()
+    if(!valid()||checked<start||checked-start>4000||planned&&plan.until<=checked)
+     reject('Command cancelled. Check robot status.')
+   }
    if(manual){
     // Stop independently of the browser and of the move acknowledgement.
     let braked=false,followUp
@@ -104,6 +113,7 @@ async function control(r,q,current,now,plan,authorize){
     const results=await Promise.allSettled([move,stop])
     if(followUp)results.push(...await followUp)
     if(results.some(x=>x.status==='rejected'))reject('Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.')
+    reservation?.sent(now(),true)
     if(!valid())reject('Control interrupted. Check the Cube before trying again.')
     return {ack:true}
    }
@@ -112,13 +122,16 @@ async function control(r,q,current,now,plan,authorize){
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
   if(starting)gate.startUntil=began+25000
-  const results=await Promise.allSettled((parts[a]||[a]).map(send))
+  const sends=(parts[a]||[a]).map(send)
+  reservation?.sent(began)
+  const results=await Promise.allSettled(sends)
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
   const late=(starting||a==='Dock')&&gate.halted>id
   if(late)gate.late={action:a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
+  if(a==='Dock')reservation?.sent(now(),true)
   if(['Pause','Stop','StopAll'].includes(a)&&valid())gate.startUntil=0
   // Only a confirmed newer stop, pause or start settles that question.
   if(!late&&(starting||['Pause','Stop','StopAll'].includes(a))&&gate.late?.at<began)gate.late=null
