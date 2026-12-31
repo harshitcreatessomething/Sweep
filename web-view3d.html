@@ -218,7 +218,7 @@
  function paintDecals(c,ink){
   for(const dot of live.dots){
    disc(c,dot,Math.max(3.1,55*cam.scale))
-   c.globalAlpha=dot.fade;c.fillStyle=ink.dark?'#9dbbff':'#1740ac';c.fill()
+   c.globalAlpha=dot.fade;c.fillStyle=ink.dark?'#e3ecff':'#1740ac';c.fill()
    c.lineWidth=1.25;c.strokeStyle=ink.dark?'#142042':'#fff';c.stroke()
   }
   c.globalAlpha=1
@@ -324,7 +324,7 @@
   c.textAlign='center';c.textBaseline='middle';c.lineJoin='round'
   // Largest rooms choose first.
   for(const shape of [...scene.shapes].sort((p,q)=>area(q.points)-area(p.points))){
-   const outline=shape.points.map(p=>cam.project(p)),faded=live.route&&live.chosen.length&&!live.chosen.includes(shape.room)||selected&&!shape.active
+   const outline=shape.points.map(p=>cam.project(p))
    const order=live.chosen.indexOf(shape.room),name=(order>=0?order+1+'  ':'')+shape.label
    c.font='650 '+font+'px '+face
    const width=c.measureText(name).width,middle=cam.project([shape.anchor.x,shape.anchor.y])
@@ -343,11 +343,9 @@
     c.lineWidth=3.5;c.strokeStyle=css(ink.halo,ink.dark?.6:.72);c.strokeText(text,spot.x,y)
     c.fillStyle=css(tint);c.fillText(text,spot.x,y)
    }
-   c.globalAlpha=faded?.6:1
    if(lines.length>1)lines.forEach((line,i)=>write(line,spot.y+(i-.5)*font*1.1,ink.ink))
    else write(name,full?spot.y-font*.52:spot.y,ink.ink)
-   if(full){c.font='500 '+(font-1.5)+'px '+face;write(shape.metric,spot.y+font*.66,mix(ink.ink,ink.back,.3))}
-   c.globalAlpha=1
+   if(full){c.font='500 '+(font-1.5)+'px '+face;write(shape.metric,spot.y+font*.66,mix(ink.ink,ink.back,ink.dark?0:.2))}
   }
  }
 

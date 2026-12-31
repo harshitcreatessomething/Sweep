@@ -6,13 +6,13 @@
 /* Every colour of the page, once. Dark follows the phone. */
 :root{color-scheme:light dark;--ink:#141f36;--soft:#354666;--muted:#52627a;--info:#19366b;--link:#1d4bc4;--brand:#2455db;--on-brand:#fff;--focus:#2455db;--data:#2455db;
 --good:#146c43;--warn:#9b390c;--bad:#b4232c;--stop:#b4232c;--stop-face:#fff0f1;--stop-ink:#b4232c;
---page:#f0f4fb;--paper:#fff;--raised:#fff;--field:#fff;--fill:#f0f4fb;--tint:#e9f0ff;--track:#dbe5f5;--line:#dbe3f0;--edge:#7d8ba3;--grid:#29413415;
+--page:#f0f4fb;--paper:#fff;--raised:#fff;--lift:#fff;--field:#fff;--fill:#f0f4fb;--tint:#e9f0ff;--track:#dbe5f5;--line:#dbe3f0;--edge:#7d8ba3;--grid:#29413415;
 --low:0 2px 9px #263c3010,0 0 0 1px #23463612;--high:0 2px 10px #10292050;
 --room-0:#b3cffd;--room-1:#bdebee;--room-2:#dccbf7;--room-3:#fbd9a6;--room-4:#bfe0b0;--room-5:#f9c3c8;--room-6:#e6e58f;--room-note:#46556d;--avoided:#a9b4c6;
 --casing:#fff;--wall:#141f36;--trail:#1740ac;--zone-no:#b4232c;--zone-mop:#0a5f80;--unseen:#cf5f22}
 @media(prefers-color-scheme:dark){:root{--ink:#f2f6ff;--soft:#d3ddf0;--muted:#b4c2da;--info:#c9daff;--link:#a5c4ff;--brand:#3b6cf0;--focus:#a5c4ff;--data:#7fa6ff;
 --good:#7fd8a6;--warn:#ffbb8c;--bad:#ffa3a3;--stop:#d1363f;--stop-face:#d1363f;--stop-ink:#fff;
---page:#101929;--paper:#172338;--raised:#2c3d5e;--field:#101929;--fill:#22304a;--tint:#22345a;--track:#33456a;--line:#344561;--edge:#7f90ae;--grid:#c9daff12;
+--page:#101929;--paper:#172338;--raised:#2c3d5e;--lift:#33487a;--field:#101929;--fill:#22304a;--tint:#22345a;--track:#33456a;--line:#344561;--edge:#7f90ae;--grid:#c9daff12;
 --low:0 2px 9px #0006,0 0 0 1px #c9daff1c;--high:0 2px 12px #000a;
 --room-0:#3767bc;--room-1:#1f747d;--room-2:#7f55af;--room-3:#8f5f29;--room-4:#39754d;--room-5:#ae475b;--room-6:#676f20;--room-note:#f2f6ff;--avoided:#4a566e;
 --casing:#0b1220;--wall:#f2f6ff;--trail:#e3ecff;--zone-no:#ffb3b3;--zone-mop:#a6e2ff;--unseen:#ff9d63}}
@@ -21,7 +21,7 @@
 h1,h2,p{margin:0}h1{font-size:clamp(24px,2.2vw,34px);letter-spacing:-1.3px}h2{font-size:22px;letter-spacing:-.8px}small,p,.muted{font-size:15px;color:var(--muted)}aside{background:var(--paper);padding:32px 28px max(26px,env(safe-area-inset-bottom));overflow:auto}#canvas{position:relative;flex:1;min-height:0;overflow:auto}#plan{width:100%;height:100%;display:block}#plan text{font-size:15px;font-weight:620;letter-spacing:-.3px;paint-order:stroke;stroke:var(--casing);stroke-width:3;fill:var(--ink);pointer-events:none}#plan polygon{cursor:pointer}
 .tools{border-radius:15px;background:var(--paper);box-shadow:var(--low)}.tools button{width:45px;font-size:22px}.tools button+button{border-left:1px solid var(--line)}#fit{font-size:14px}#list{margin-top:16px}.room{width:100%;padding:15px 0;display:flex;align-items:center;text-align:left;gap:13px;border-bottom:1px solid var(--line)}.room b{flex:1;overflow-wrap:anywhere;font-weight:580}.swatch{width:17px;height:17px;border-radius:5px;border:1px solid var(--line)}.room span:last-child{font-size:23px;color:var(--muted)}.room small{display:block;font-weight:400;font-size:12px;margin-top:2px}
 #info{margin-top:6px}#storage{margin-top:20px;font-size:13px}.primary,.secondary{background:var(--brand);color:var(--on-brand);border-radius:16px;padding:13px 17px;min-height:50px;flex:1}.secondary{background:var(--fill);color:var(--ink)}.actions{gap:10px;margin-top:20px}.segments{background:var(--fill);padding:4px;border-radius:15px;margin:18px 0 12px}.segments button{flex:1;border-radius:12px;font-size:14px;min-height:40px}.segments [aria-pressed=true]{background:var(--raised);box-shadow:var(--low)}
-label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:100%;font-size:16px;margin-top:6px;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:13px;font-weight:450}input[type=range]{padding:0;accent-color:var(--brand);min-height:36px;cursor:pointer}#reset{margin-top:10px;color:var(--bad)}#notice{color:var(--bad);padding-top:10px}#pair{margin:11vh auto;padding:30px;max-width:420px}#pair input{letter-spacing:5px;font-size:24px}#pair p,#edit p{margin-top:10px}.link{color:var(--link);padding:0;font-size:14px}#waiting{position:absolute;left:12%;right:12%;top:45%;text-align:center}#meta{font-variant-numeric:tabular-nums}#overview>.between{gap:10px}#title{font-size:14px}#undo{font-size:14px;color:var(--link)}#hint{margin-top:8px}
+label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:100%;font-size:16px;margin-top:6px;background:var(--field);border:1px solid var(--edge);border-radius:13px;padding:13px;font-weight:450}input::placeholder{color:var(--muted);opacity:1}input[type=range]{padding:0;accent-color:var(--brand);min-height:36px;cursor:pointer}#reset{margin-top:10px;color:var(--bad)}#notice{color:var(--bad);padding-top:10px}#pair{margin:11vh auto;padding:30px;max-width:420px}#pair input{letter-spacing:5px;font-size:24px}#pair p,#edit p{margin-top:10px}.link{color:var(--link);padding:0;font-size:14px}#waiting{position:absolute;left:12%;right:12%;top:45%;text-align:center}#meta{font-variant-numeric:tabular-nums}#overview>.between{gap:10px}#title{font-size:14px}#undo{font-size:14px;color:var(--link)}#hint{margin-top:8px}
 @media(max-width:760px){header{height:55px;padding:0 18px}.logo{font-size:23px}.logo svg{width:25px}main{display:flex;flex-direction:column;height:auto;min-height:calc(100dvh - 55px)}.stage{height:48dvh;min-height:300px;padding:12px 18px 9px}aside{padding:20px 20px max(32px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;flex:1;overflow:visible}.tools button{width:40px;min-height:40px}#meta{font-size:12px}.room{padding:11px 0}.segments{margin:12px 0 5px}label{margin-top:8px}.actions{margin-top:13px}#list{margin-top:8px}h2{font-size:20px}.stage:has(+aside #edit:not([hidden])){height:40dvh;min-height:240px}}
 .room small{display:block;font-size:13px;font-variant-numeric:tabular-nums}.room b{font-size:16px}#plan polygon{cursor:pointer;transition:fill .14s}#plan polygon:hover{filter:brightness(.96)}#plan text{stroke:none;font-weight:650}#plan .size{font-size:12px;font-weight:500;fill:var(--room-note)}#plan .knob{cursor:grab;touch-action:none}.link,#undo,#redo{color:var(--link);font-size:14px}#measure{display:flex;gap:8px;margin:16px 0}#measure span{padding:10px;border-radius:10px;flex:1;text-align:center;font-size:14px;font-weight:600}#info,#storage,#hint{line-height:1.55;font-size:14px}#title{font-size:13px;text-align:right}#notice{color:var(--bad)}#ratio{width:100%}.room:after{content:"›";font-size:22px;color:var(--muted)}.room:disabled:after{content:""}#plan polyline{pointer-events:none}#save{background:var(--brand)}#canvas{overscroll-behavior:contain}.stage{background-color:var(--page)}#edit input:focus{outline:2px solid var(--focus)}#total{font-size:14px;font-weight:550;color:var(--muted)}#ratioValue{float:right}.segments button{min-height:44px}
 @media(max-width:760px){#plan text{font-size:17px}#plan .size{font-size:14px}#measure{margin:10px 0}#title{max-width:48%}#badge{font-size:12px}#storage{padding-bottom:24px}.stage{height:45dvh}#overview h2{font-size:19px}.room{min-height:58px}#slide{margin:4px 0}.stage:has(+aside #edit:not([hidden])){height:38dvh;min-height:236px}}
@@ -73,7 +73,7 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #mapZones p{font-size:13px;margin:0;color:var(--soft)}
 .stage:has(#plan[style*="display: none"]) #mapZones{display:none}
 #plan:has(#zoneLayer) text:not([style*="fill"]){paint-order:stroke;stroke:var(--casing);stroke-width:3px}
-@media(max-width:760px){.stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
+@media(max-width:760px){.stage:has(#mapZones:not([hidden])){height:calc(50dvh + 98px)}}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
@@ -362,6 +362,9 @@ function draw(){
  function fits(x,y,w,h){
   return placed.every(p=>Math.abs(p.x-x)*scale>(p.w+w)/2+3||Math.abs(p.y-y)*scale>(p.h+h)/2+3)
  }
+ // A zone edge through the size makes both unreadable. The room list has the size too.
+ const zoneEdges=zoneMarks.list(floor).flatMap(z=>z.points.map(xy).flatMap((p,i,all)=>i||!z.line?[[all.at(i-1),p]]:[]))
+ const crossed=(x,y,w,h)=>zoneEdges.some(([a,b])=>Array.from({length:41},(_,i)=>i/40).some(t=>Math.abs(a[0]+(b[0]-a[0])*t-x)*scale<w/2&&Math.abs(a[1]+(b[1]-a[1])*t-y)*scale<h/2))
  for(const {x,y,width,label,metric,id,target,part,heights} of texts){
   measure.textContent=label
   const w=measure.getComputedTextLength()*scale
@@ -370,7 +373,7 @@ function draw(){
    const detail=width*scale>94&&clearance>24&&fits(x,y,Math.max(w,64),36)
    const attrs={'text-anchor':'middle',x}
    svg('text',{...attrs,y:y+(detail?-3:font*.34)/scale,style:'font-size:'+font/scale+'px'}).textContent=label
-   if(detail)svg('text',{...attrs,y:y+13/scale,class:'size',style:'font-size:'+(font-1)/scale+'px'}).textContent=metric
+   if(detail&&!crossed(x,y+9/scale,54,18))svg('text',{...attrs,y:y+13/scale,class:'size',style:'font-size:'+(font-1)/scale+'px'}).textContent=metric
    placed.push({x,y,w:detail?Math.max(w,64):w,h:detail?36:font+4})
   }else if(fits(x,y,23,23)){
    placed.push({x,y,w:23,h:23})
