@@ -595,7 +595,7 @@ async function change(room,value,undo=false){
  const previous=floor.edits[room]||{reset:true}
  try{
   if(DEMO){if(value.reset)delete floor.edits[room];else floor.edits[room]=value;floor.revision++}
-  else floor=(await api({op:'edit',room,revision:floor.revision,...value})).floor
+  else floor=(await api({op:'edit',room,revision:floor.revision,areas:true,...value})).floor
   selected=null
   if(undo===true){undoStack.pop();redoStack.push({room,value:previous})}
   else{if(undo==='redo')redoStack.pop();else redoStack=[];undoStack.push({room,value:previous});if(undoStack.length>40)undoStack.shift()}

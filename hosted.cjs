@@ -666,6 +666,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     // edits here once this floor has its own confirmed cloud row to hold them.
     const mid=r.client.floor()?.active(),other=!!(s.pending&&mid&&s.pending.mid!==mid&&r.cloud?.saved&&r.cloud.mid===mid)
     if(!settle(s)&&!other)return send(400,{error:'Saved map differs. This browser copy is protected.'})
+    // A tab from before several areas existed shows such a room as one and would save it
+    // as one. Only a page that knows areas may replace them. A reset is always a choice.
+    if(r.client.floor()?.snapshot()?.edits[q.room]?.cuts&&q.areas!==true&&q.cuts===undefined&&q.reset!==true)return send(409)
     try{
      const floor=r.client.floor().edit(q),backup=other?{held:true}:r.archive()
      const cloud=await syncCloud(r,true)
