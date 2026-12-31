@@ -142,6 +142,21 @@ def check_translated(b):
         assert label() == every
         t.evaluate('activeView=0;buttons()')
         assert label() == stop
+    # A result can name the rooms of the job. A room called like a command keeps its name.
+    t.state.update(clean='paused', jobIds=['0', '1'])
+    t.frame['coverage']['rooms'][0]['name'], t.frame['coverage']['rooms'][1]['name'] = 'Water', 'Dock'
+    t.frame['coverage'].update(revision=2)
+    t.evaluate('sync()')
+    until(t, "names('0')==='Water'")
+    t.frame['at'] = 200
+    t.evaluate("sweepLanguage('de');expect={action:'Pause',states:['paused'],at:199,time:Date.now()};sync()")
+    until(t, '!expect')
+    for place in ['#feedback', '#steerNote', '#nearStop span']:
+        shown = t.locator(place).text_content()
+        assert shown.startswith('Pausiert · ') and shown.endswith(' · Water, Dock') and 'Akku' in shown, (place, shown)
+    # The next message carries no label from this one.
+    t.evaluate("feedback('Check the Cube now.',true)")
+    until(t, "document.querySelector('#feedback').textContent==='Prüfen Sie jetzt den Cube.'")
     assert not t.errors, t.errors
     t.close()
 

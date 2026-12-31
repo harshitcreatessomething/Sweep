@@ -70,9 +70,10 @@
   if(el.classList.contains('lastRun'))return translate(text)
   if(el.closest('#todayRooms b,#replayRooms li span,#choices,#list .room b,#avoidList,#scoreRows span,#runList,option[value]:not([value=""]),#language option,#plan,#travel,#roomProfiles strong'))return text
   if(el.closest('#targets button'))return text.endsWith(' · Avoid')?text.slice(0,-8)+' '+lookup('· Avoid'):text
-  if(el.id==='status'&&el.dataset.label&&text.startsWith(el.dataset.label)){
+  // A status can end with the rooms of the job. Their names stay as the household wrote them.
+  if(el.dataset.label&&text.startsWith(el.dataset.label)){
    const label=el.dataset.label
-   return label.split(' · ').map(lookup).join(' · ')+text.slice(label.length)
+   return label.split(' · ').map(translate).join(' · ')+text.slice(label.length)
   }
   if(el.closest('#todayText,#zoneInfo,#areaCover,#replayPlanNote,#result,#legList,#leastCovered,#focusGaps,#coverageHint,#swapNotice,#scoreRows progress')){
    // Shield dynamic names even when a room is called “Stop” or “Cleaning”.

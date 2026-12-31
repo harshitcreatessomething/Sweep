@@ -1747,8 +1747,9 @@ $('saveDrawing').onclick=()=>{
  link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
-function feedback(text,alert=false){
- for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert)}
+// The label is the part before any room names. Only that part may be translated.
+function feedback(text,alert=false,label=''){
+ for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert);el.dataset.label=label}
 }
 function updateRemote(result,sent){
  rememberShortcutSample(result,sent)
@@ -1793,7 +1794,7 @@ function updateRemote(result,sent){
   }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
-   feedback(statusLine(result.state));expect=null
+   feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null
   }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
