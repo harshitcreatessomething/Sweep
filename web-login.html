@@ -1494,12 +1494,14 @@ function buttons(){
  const remaining=Math.ceil((armedUntil-Date.now())/1000)
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
+ // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
+ const reviewing=activeView===1||!!selected
  $('controlNote').textContent=note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=!running&&(drawingSpot||performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
+ go.disabled=!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
  const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
  if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
- panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
+ panel.querySelector('[data-cmd="Dock"]').disabled=reviewing||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
 }
@@ -1529,6 +1531,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
+new MutationObserver(buttons).observe($('edit'),{attributes:true,attributeFilter:['hidden']})
 function suspendControls(){if(zoneReview)clearZone();resetSettings();$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
