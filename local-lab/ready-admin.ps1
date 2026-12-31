@@ -81,22 +81,27 @@ function Set-Hosts([string]$Id, [byte[]]$Expected, [byte[]]$New, [string]$Access
     $lock.CopyTo($memory)
     if ((Get-Hash $memory.ToArray()) -ne (Get-Hash $Expected)) { return $false }
     Write-Through $temporary $New
+    Set-Access $temporary $Access
     [IO.File]::Replace($temporary, $file, [NullString]::Value)
   } finally {
     if ($lock) { $lock.Dispose() }
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
   }
-  Set-Access $Access
+  Set-Access $file $Access
   Clear-DnsClientCache -ErrorAction SilentlyContinue
   return $true
 }
-function Get-Access { [IO.File]::GetAccessControl($file).GetSecurityDescriptorSddlForm('Access') }
-# The swap keeps the permissions, but Windows may note inherited ones as the file's own. Set them as they were.
-function Set-Access([string]$Access) {
-  if ((Get-Access) -eq $Access) { return }
+function Get-Access([string]$Path) { [IO.File]::GetAccessControl($Path).GetSecurityDescriptorSddlForm('Owner, Group, Access') }
+# The swap takes the owner from the new file, and hosts belongs to Windows itself. An administrator may only
+# hand a file over with the restore privilege. .NET has it, but not in the open, hence the detour.
+function Set-Access([string]$Path, [string]$Access) {
+  if ((Get-Access $Path) -eq $Access) { return }
   $acl = New-Object Security.AccessControl.FileSecurity
-  $acl.SetSecurityDescriptorSddlForm($Access, 'Access')
-  [IO.File]::SetAccessControl($file, $acl)
+  $acl.SetSecurityDescriptorSddlForm($Access, 'Owner, Group, Access')
+  $kind = [IO.File].Assembly.GetType('System.Security.AccessControl.Privilege')
+  $right = [Activator]::CreateInstance($kind, [object[]]@('SeRestorePrivilege'))
+  $null = $kind.GetMethod('Enable').Invoke($right, $null)
+  try { [IO.File]::SetAccessControl($Path, $acl) } finally { $null = $kind.GetMethod('Revert').Invoke($right, $null) }
 }
 function Get-Count([string]$Text, [string]$Part) { [regex]::Matches($Text, [regex]::Escape($Part)).Count }
 # The file without the block of this run, or nothing when the block is not exactly as Sweep wrote it.
@@ -128,11 +133,11 @@ function Undo-Hosts($Record, [string]$Backup) {
     $now = Read-Hosts
     if ($null -eq $now) {
       if ($null -eq $saved) { return "The hosts file is missing. $hint" }
-      Write-Through $temporary $saved; [IO.File]::Move($temporary, $file); Set-Access $Record.access
+      Write-Through $temporary $saved; Set-Access $temporary $Record.access; [IO.File]::Move($temporary, $file)
       continue
     }
     $text = $bytes.GetString($now)
-    if ((Get-Count $text "$mark $($Record.run),") -eq 0) { Set-Access $Record.access; return $null }
+    if ((Get-Count $text "$mark $($Record.run),") -eq 0) { Set-Access $file $Record.access; return $null }
     $clean = Remove-Block $text $Record
     if ($null -eq $clean) { return "The hosts file was left alone, because the lines of Sweep in it are not as the test wrote them. $hint" }
     $new = $bytes.GetBytes([string]$clean)
@@ -259,7 +264,7 @@ function Start-Run {
     $lineEnd = $old -ne '' -and -not $old.EndsWith("`n")
     $new = $old + $(if ($lineEnd) { "`r`n" }) + "$mark $Run, start`r`n" + (($names | ForEach-Object { "$address $_" }) -join "`r`n") + "`r`n$mark $Run, end`r`n"
   }
-  $changed = $bytes.GetBytes($new); $access = Get-Access
+  $changed = $bytes.GetBytes($new); $access = Get-Access $file
   $rules = "$group-$Run-tcp", "$group-$Run-udp"
 
   # 1. Write down what there is.

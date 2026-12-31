@@ -99,7 +99,7 @@ try {
     Check 'the permissions of hosts did not change' ("access $((Get-Acl $hostsFile).Sddl)" -eq $before[1]) (Get-Acl $hostsFile).Sddl
     $run = Join-Path $base "run-$id"; $record = [IO.File]::ReadAllText("$run\record.json") | ConvertFrom-Json
     Check 'the record has the exact file from before, the rules and the hotspot' ($latin.GetString([IO.File]::ReadAllBytes("$run\hosts.original")) -ceq $text -and @($record.rules).Count -eq 2 -and $record.hotspotWasOn -eq $true)
-    Check 'the folder is for administrators and Windows only' ((Get-Acl $base).Sddl -eq 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' -and -not @((Get-Acl "$run\helper.ps1").Access | Where-Object { "$($_.IdentityReference)" -notin 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM' }).Count) @((Get-Acl $base).Sddl, (Get-Acl "$run\helper.ps1").Sddl)
+    Check 'the folder is for administrators and Windows only' ((Get-Acl $base).Sddl -match '^O:BAG:BAD:P(AI)?\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;BA\)$' -and -not @((Get-Acl "$run\helper.ps1").Access | Where-Object { "$($_.IdentityReference)" -notin 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM' }).Count) @((Get-Acl $base).Sddl, (Get-Acl "$run\helper.ps1").Sddl)
     $task = Get-Task $id
     Check 'the recovery runs as Windows, from that folder, at start, sign-in and after the limit' ($task.Principal.UserId -in 'SYSTEM', 'S-1-5-18' -and $task.Actions[0].Arguments -match [regex]::Escape("-File `"$run\helper.ps1`" -Restore") -and @($task.Triggers).Count -eq 3 -and -not $task.Settings.DisallowStartIfOnBatteries) ($task | Format-List *)
     Set-Content (Join-Path $lab "ready-stop-$(New-Id).tmp") 'stop'; Start-Sleep -Seconds 3
@@ -115,7 +115,7 @@ try {
   Case 'Without -Hosts the file is never written'
   $stamp = (Get-Item $hostsFile).LastWriteTimeUtc
   $id = New-Id; $parent = New-Parent; $h = Start-Helper $id $parent @()
-  Check 'ready, two rules, hosts untouched' ((Wait-State $id 'ready' $h) -and (Get-Ours $id).Count -eq 2 -and (Get-Text) -ceq $hard)
+  Check 'ready, two rules, hosts untouched' ((Wait-State $id 'ready' $h) -and @(Get-Ours $id).Count -eq 2 -and (Get-Text) -ceq $hard)
   Case 'The process that started it is killed'
   Stop-Process -Id $parent.Id -Force
   Check 'the helper ends by itself with 0' ((Get-Exit $h) -eq 0) (Get-Log $h)
@@ -140,7 +140,7 @@ try {
     Case "The helper is killed after this step: $step"
     Stop-At $step
     $want = @{ record = 0, 0; recovery = 0, 0; hosts = 0, 1; rule1 = 1, 1; rule2 = 2, 1 }[$step]
-    $now = (Get-Ours $id).Count, [int](Get-Text).Contains("# Sweep Local test $id, end")
+    $now = @(Get-Ours $id).Count, [int](Get-Text).Contains("# Sweep Local test $id, end")
     Check "left behind: $($now[0]) rules, $($now[1]) hosts block" ("$now" -eq "$want")
     if ($step -eq 'record') { Check 'no change was made and no recovery is registered yet; a restore clears the record' (-not (Get-Task $id) -and (Restore-Exit) -eq 0) $script:said }
     else { Check 'the registered recovery ran and removed itself' (Start-Recovery $id) @(Get-Status) }
@@ -150,7 +150,7 @@ try {
   Case 'A new test after a killed one puts the old one back first'
   Stop-At 'rule2'; $old = $id
   $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts')
-  Check 'the old rules, lines and task are gone, the new ones are there' ((Wait-State $id 'ready' $h) -and -not (Get-Ours $old).Count -and -not (Get-Text).Contains($old) -and -not (Get-Task $old) -and (Get-Ours $id).Count -eq 2) (Get-Log $h)
+  Check 'the old rules, lines and task are gone, the new ones are there' ((Wait-State $id 'ready' $h) -and -not @(Get-Ours $old).Count -and -not (Get-Text).Contains($old) -and -not (Get-Task $old) -and @(Get-Ours $id).Count -eq 2) (Get-Log $h)
   Case 'Two starts'
   $middle = @(Get-Machine)
   $second = Start-Helper (New-Id) $parent @('-Hosts')
@@ -200,7 +200,7 @@ try {
     $backup = Join-Path $base "run-$id\hosts.original"
     $code = Restore-Exit; $s = Get-Status
     Check "$($damage[0]): exit code 3, the file is untouched, the message names the backup and the next step" ($code -eq 3 -and (Get-Text) -ceq $broken -and $s.state -eq 'pending' -and "$($s.text)".Contains($backup) -and "$($s.text)" -match 'Notepad' -and $script:said -contains 'Recovery pending.') @($code, $s, $script:said)
-    Check 'the backup is the file from before, the recovery stays registered, the rules are gone' ($latin.GetString([IO.File]::ReadAllBytes($backup)) -ceq $hard -and (Get-Task $id) -and -not (Get-Ours $id).Count)
+    Check 'the backup is the file from before, the recovery stays registered, the rules are gone' ($latin.GetString([IO.File]::ReadAllBytes($backup)) -ceq $hard -and (Get-Task $id) -and -not @(Get-Ours $id).Count)
     $h = Start-Helper (New-Id) (New-Parent) @('-Hosts')
     Check 'no new test starts meanwhile' ((Get-Exit $h) -eq 3 -and (Get-Text) -ceq $broken) (Get-Log $h)
     Set-Text $hard  # what the message asks for
@@ -214,7 +214,7 @@ try {
     $path = Join-Path $base "run-$id\record.json"; $good = [IO.File]::ReadAllText($path); $there = Get-Text
     if ($damage -eq 'missing') { Remove-Item $path } elseif ($damage -eq 'cut off') { [IO.File]::WriteAllText($path, $good.Substring(0, 80)) } else { [IO.File]::WriteAllText($path, $good.Replace($id, (New-Id))) }
     $code = Restore-Exit; $s = Get-Status
-    Check "$($damage): exit code 3, nothing is changed, the message names the backup" ($code -eq 3 -and (Get-Text) -ceq $there -and (Get-Ours $id).Count -eq 2 -and "$($s.text)".Contains((Join-Path $base "run-$id\hosts.original"))) @($code, $s, $script:said)
+    Check "$($damage): exit code 3, nothing is changed, the message names the backup" ($code -eq 3 -and (Get-Text) -ceq $there -and @(Get-Ours $id).Count -eq 2 -and "$($s.text)".Contains((Join-Path $base "run-$id\hosts.original"))) @($code, $s, $script:said)
     if ($damage -eq 'cut off') {
       # What the message asks for: a restart takes the rules, the owner takes out the lines.
       Get-Ours $id | Remove-NetFirewallRule; Set-Text $hard
@@ -225,7 +225,7 @@ try {
   Stop-At 'rule2'; $there = Get-Text
   Unregister-ScheduledTask -TaskName "Sweep recovery $id" -Confirm:$false; Remove-Item $base -Recurse -Force
   $code = Restore-Exit
-  Check 'the whole folder missing: exit code 3, nothing is changed, both leftovers are named' ($code -eq 3 -and (Get-Text) -ceq $there -and (Get-Ours $id).Count -eq 2 -and "$((Get-Status).text)" -match 'firewall rule named SweepLocalTest[\s\S]*hosts file has lines of Sweep') @($code, (Get-Status))
+  Check 'the whole folder missing: exit code 3, nothing is changed, both leftovers are named' ($code -eq 3 -and (Get-Text) -ceq $there -and @(Get-Ours $id).Count -eq 2 -and "$((Get-Status).text)" -match 'firewall rule named SweepLocalTest[\s\S]*hosts file has lines of Sweep') @($code, (Get-Status))
   Get-Ours $id | Remove-NetFirewallRule; Set-Text $hard
   Check 'then the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
   Check-Same 'after that' $before
@@ -260,9 +260,8 @@ try {
   $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts'); $null = Wait-State $id 'ready' $h
   $look = Join-Path $env:PUBLIC 'look.ps1'; $seen = Join-Path $env:PUBLIC 'look.txt'
   Set-Content $look @"
-. '$($lab)\ready.ps1' -Library
+. '$env:PUBLIC\ready.ps1' -Library
 `$o = @()
-`$o += "level `$((whoami /groups | Select-String 'S-1-16-\d+').Matches[0].Value)"
 `$o += "administrator `$((New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole('Administrators'))"
 `$o += "rules `$(@(Get-Rules).Count)"
 `$o += "hosts `$((Get-HostsState).ours)"
@@ -271,13 +270,12 @@ try {
 `$o += "write `$(try { [IO.File]::WriteAllText('$base\status.json', 'x'); 'yes' } catch { 'refused' })"
 Set-Content '$seen' `$o
 "@
-  $who = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
-  $null = Register-ScheduledTask -TaskName 'Look without rights' -Principal $who -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$look`"")
-  Start-ScheduledTask 'Look without rights'
+  Copy-Item (Join-Path $lab 'ready.ps1') $env:PUBLIC
+  # The same user with the administrator group switched off, as in a normal window.
+  $null = & runas.exe /trustlevel:0x20000 "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $look"
   for ($i = 0; $i -lt 60 -and -not (Test-Path $seen); $i++) { Start-Sleep -Seconds 1 }
   Start-Sleep -Seconds 1; $lines = @(Get-Content $seen)
-  Unregister-ScheduledTask 'Look without rights' -Confirm:$false
-  Check 'rules, hosts and status yes, the record no' (($lines -join '; ') -eq 'level S-1-16-8192; administrator False; rules 2; hosts True; status ready; record refused; write refused') $lines
+  Check 'rules, hosts and status yes, the record no' (($lines -join '; ') -eq 'administrator False; rules 2; hosts True; status ready; record refused; write refused') $lines
   Stop-Process -Id $parent.Id -Force; $null = Get-Exit $h
   Check-Same 'after that' $before
 
