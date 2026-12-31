@@ -71,7 +71,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
       return c.status='conflict'
      }
      c.expected=row.version
-     if(empty)c.saved=r.archive()?.version
+     // Our own save may have committed after its reply was lost. It is already there.
+     const version=r.archive()?.version
+     if(empty||version===row.version)c.saved=version
     }else c.expected=null
    }
    const packet=r.archive()
