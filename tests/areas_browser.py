@@ -44,6 +44,9 @@ def check_areas(t, width):
             floor['edits'][q['room']] = {k: q[k] for k in ['names','cuts','axis','percent'] if k in q}
             floor['revision'] += 1
             return route.fulfill(json=dict(floor=floor))
+        if q['op'] == 'read' and q.get('revision') == floor['revision']:
+            # Like the real server. A full floor clears Undo.
+            return route.fulfill(json=dict({k: v for k, v in frame.items() if k != 'floor'}, same=True))
         return route.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='test'),read=frame)[q['op']])
 
     def tidy():
