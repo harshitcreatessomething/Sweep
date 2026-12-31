@@ -1,0 +1,40 @@
+'use strict'
+const {test}=require('node:test'),assert=require('node:assert/strict')
+const html=require('./web-page.cjs').page()
+const rank=new Function(html.slice(html.indexOf('function coverageRanks('),html.indexOf('function suggestRoom('))+';return coverageRanks')()
+function room(id,x,y=0){
+ return {room:id,closed:true,points:[[x,y],[x+1000,y],[x+1000,y+1000],[x,y+1000],[x,y]]}
+}
+const map={rooms:[room('0',-1000),room('1',0)]}
+const bands=(x,n)=>Array.from({length:10},(_,y)=>[x,y,n])
+const grid={cell:100,rooms:[{runs:bands(-10,10)}],loose:bands(-4,7)}
+const ids=['0','1']
+test('coverage clips overlapping intervals to the reported room and includes unassigned cells exactly once',()=>{
+ assert.deepEqual(rank(map,grid,ids),[{id:'1',percent:30},{id:'0',percent:100}])
+})
+test('unknown floors, empty estimates and invalid scale never create coverage',()=>{
+ for(const g of [null,{cell:100},{...grid,cell:50},{...grid,loose:[[0,0,-1]]}])assert.deepEqual(rank(map,g,ids),[])
+ assert.deepEqual(rank({...map,previous:true},grid,ids),[])
+ const cut={rooms:[{...room('0',0),closed:false},room('1',0)]}
+ assert.deepEqual(rank(cut,grid,ids),[{id:'1',percent:30}])
+})
+test('coverage excludes a concave recess and handles multiple intervals on one scan line',()=>{
+ const u={room:'0',closed:true,points:[[0,0],[1000,0],[1000,1000],[700,1000],[700,200],[300,200],[300,1000],[0,1000],[0,0]]}
+ const scores=rank({rooms:[u]}, {cell:100,loose:bands(3,4)},ids)
+ assert.equal(scores[0].percent,Math.round(800/68))
+ assert.equal(rank({rooms:[u]},{cell:100,loose:bands(0,10)},ids)[0].percent,100)
+})
+test('200 seeded random coverage cases match a direct 10 cm grid count',()=>{
+ let seed=271
+ const int=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n}
+ for(let i=0;i<200;i++){
+  const loose=Array.from({length:30},()=>[int(28)-14,int(16)-3,int(14)+1])
+  const scores=rank(map,{cell:100,loose},ids)
+  for(const id of ids){
+   const offset=id==='0'?-10:0
+   let total=0
+   for(let x=offset;x<offset+10;x++)for(let y=0;y<10;y++)if(loose.some(([a,b,n])=>b===y&&x>=a&&x<a+n))total++
+   assert.equal(scores.find(s=>s.id===id).percent,total)
+  }
+ }
+})

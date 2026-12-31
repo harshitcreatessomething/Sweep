@@ -23,6 +23,18 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #edit #splitIssue{color:#a62a27;font-size:14px}
 #measure span{padding:9px 4px;font-variant-numeric:tabular-nums}
 #edit #hint{line-height:1.4}
+#edit .draftTools{display:flex;margin-left:auto;margin-right:8px}
+#edit .draftTools button{width:44px;display:grid;place-items:center;color:#2455db;padding:0}
+#edit .draftTools svg{width:21px;height:21px}
+#suggestCut{display:flex;width:100%;gap:12px;align-items:center;text-align:left;padding:10px 0;border-bottom:1px solid #dbe3f0;color:#1740ac;font-size:15px}
+#suggestCut small{display:block;font-variant-numeric:tabular-nums;font-size:13px;font-weight:450}
+#suggestCut .sampleCut{width:32px;height:32px;background:#edf3ff;flex:none;border:1.5px solid currentColor;border-radius:8px;overflow:hidden}
+#suggestCut .sampleCut:before{content:'';display:block;width:var(--cut);height:100%;border-right:1.5px dashed currentColor;background:#c7dcff}
+#suggestCut[data-axis=y] .sampleCut{transform:rotate(90deg)}
+#suggestCut:after{content:'›';margin-left:auto;font-size:22px}
+#edit .segments button{padding-inline:3px}
+#edit .segments{margin-top:5px}
+#edit #measure{margin-top:10px}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
@@ -32,8 +44,11 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <div class="between"><small id="meta"></small><div class="tools"><button id="minus" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="plus" aria-label="Zoom in">+</button></div></div></section>
 <aside>
 <section id="overview"><div class="between"><h2>Rooms</h2><div><button id="undo" hidden>↶ Undo</button><button id="redo" hidden>↷ Redo</button></div></div><p id="info">Tap a room on the map or below to rename or split it.</p><div id="list"></div><p id="storage"></p></section>
-<section id="edit" hidden><div class="between"><h2>Edit room</h2><button id="cancel" class="link">Cancel</button></div>
+<section id="edit" hidden><div class="between"><h2>Edit room</h2><div class="draftTools">
+<button id="undoCut" aria-label="Undo divider change" disabled><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 10L9 16M3 10H15a6 6 0 0 1 0 12H9"/></svg></button>
+<button id="redoCut" aria-label="Redo divider change" disabled><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4L21 10L15 16M21 10H9a6 6 0 0 0 0 12H15"/></svg></button></div><button id="cancel" class="link">Cancel</button></div>
 <div class="segments"><button id="one">One room</button><button id="x">Left / right</button><button id="y">Top / bottom</button></div>
+<button id="suggestCut" hidden><span aria-hidden="true" class="sampleCut"></span><span>Preview balanced split<small id="suggestMeasure"></small></span></button>
 <div id="slide" hidden>
 <div class="between"><label for="ratio" id="ratioValue">Divider position</label><button class="link" id="balance">Balance areas</button></div>
 <div id="dividerKeys"><button id="backStep">−</button><input type="range" id="ratio" min="10" max="90" value="50" aria-label="Divider position"><button id="nextStep">+</button></div>
@@ -75,6 +90,44 @@ function balancedSplit(points,direction){
  }
  return best
 }
+// Compare only valid connected halves. Prefer the shorter divider on equal area gaps.
+function splitOptions(points){
+ const plan={x:balancedSplit(points,'x'),y:balancedSplit(points,'y'),best:null}
+ for(const [d,direction] of ['x','y'].entries()){
+  const percent=plan[direction]
+  if(percent===null)continue
+  const halves=splitRoom(points,direction,percent)
+  const sizes=halves.map(area)
+  if(d)sizes.reverse()
+  const gap=Math.abs(sizes[0]-sizes[1])
+  const coords=points.map(p=>p[d]),low=Math.min(...coords)
+  const cut=low+(Math.max(...coords)-low)*percent/100
+  const ends=halves[0].filter(p=>Math.abs(p[d]-cut)<1e-6).map(p=>p[1-d])
+  const length=Math.max(...ends)-Math.min(...ends)
+  const prev=plan.best
+  if(length>0&&(!prev||gap<prev.gap-1e-8||Math.abs(gap-prev.gap)<=1e-8&&length<prev.length)){
+   plan.best={direction,position:dividerPercent(direction,percent),sizes,gap,length}
+  }
+ }
+ return plan
+}
+// One undo step per drag, independent of room names and committed edits.
+function cutHistory(initial){
+ const list=[initial]
+ let cursor=0
+ return {
+  record(step){
+   const last=list[cursor]
+   if(last.direction===step.direction&&last.position===step.position)return
+   list.splice(cursor+1,list.length,step)
+   if(list.length>41)list.shift()
+   cursor=list.length-1
+  },
+  move(delta){cursor=Math.max(0,Math.min(list.length-1,cursor+delta));return list[cursor]},
+  get canUndo(){return cursor>0},get canRedo(){return cursor<list.length-1}
+ }
+}
+let splitPlan,cutSteps
 function draft(){return {axis,percent:dividerPercent(axis,Number($('ratio').value)),names:axis?[$('first').value,$('second').value]:[$('first').value]}}
 function pieces(r,edit){
  if(!edit?.axis)return [r.points]
@@ -176,17 +229,23 @@ function draw(){
   knob.onpointerdown=e=>{e.preventDefault();drag=handle;$('plan').setPointerCapture(e.pointerId)}
  }
  if(selected){
+  $('undoCut').disabled=saving||!cutSteps.canUndo
+  $('redoCut').disabled=saving||!cutSteps.canRedo
   $('ratio').setAttribute('aria-invalid',String(!valid))
   $('save').disabled=saving||!valid||draft().names.some(n=>!n.trim())
  }
 }
 $('plan').onpointermove=e=>{
- if(!drag||!selected)return
+ if(!drag||!selected||saving)return
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('plan').getScreenCTM().inverse())
  $('ratio').value=dividerPercent(axis,Math.round(100*((drag.k?p.y:p.x)-drag.from)/(drag.to-drag.from)))
  draw()
 }
-$('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=()=>{drag=null}
+$('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=()=>{
+ const moved=drag
+ drag=null
+ if(moved)recordCut()
+}
 window.addEventListener('resize',()=>{if(floor&&!drag)draw()})
 function render(){
  const complete=floor?.rooms.filter(r=>r.closed)||[]
@@ -212,7 +271,8 @@ function render(){
 }
 function mode(value){
  axis=value
- balancedAt=axis?balancedSplit(selected.points,axis):null
+ balancedAt=axis?splitPlan[axis]:null
+ $('suggestCut').hidden=!!axis||!splitPlan.best
  const directions=axis==='x'?['left','right']:['up','down']
  for(const [i,key] of ['backStep','nextStep'].entries()){
   $(key).setAttribute('aria-label','Move divider '+directions[i]+' by 1%')
@@ -229,15 +289,41 @@ function edit(r){
  selected=r;$('first').value=cur?.names[0]||roomLabel(r);$('second').value=cur?.names[1]||'New area'
  $('notice').textContent=''
  $('ratio').value=dividerPercent(cur?.axis,cur?.percent||50);$('reset').hidden=!cur
+ splitPlan=splitOptions(r.points)
+ const best=splitPlan.best
+ if(best){
+  $('suggestCut').dataset.axis=best.direction
+  $('suggestCut').style.setProperty('--cut',best.position+'%')
+  $('suggestMeasure').textContent=(best.direction==='x'?'Left / right':'Top / bottom')+' · '+best.sizes.map(units).join(' + ')
+ }
+ cutSteps=cutHistory({direction:cur?.axis||'',position:Number($('ratio').value)})
  mode(cur?.axis||'');render();if(innerWidth<=760)document.querySelector('.stage').scrollIntoView({block:'start'})
 }
-for(const k of ['one','x','y'])$(k).onclick=()=>mode(k==='one'?'':k)
+function recordCut(){
+ if(!selected||saving)return
+ cutSteps.record({direction:axis,position:Number($('ratio').value)})
+ draw()
+}
+function applyCut(step,record=true){
+ if(!selected||saving||!step)return
+ if(record)cutSteps.record(step)
+ $('ratio').value=step.position
+ mode(step.direction)
+}
+$('suggestCut').onclick=()=>{
+ applyCut(splitPlan.best)
+ if(axis)$('ratio').focus({preventScroll:true})
+}
+$('undoCut').onclick=()=>applyCut(cutSteps.move(-1),false)
+$('redoCut').onclick=()=>applyCut(cutSteps.move(1),false)
+for(const k of ['one','x','y'])$(k).onclick=()=>applyCut({direction:k==='one'?'':k,position:Number($('ratio').value)})
 for(const k of ['ratio','first','second'])$(k).oninput=draw
-$('backStep').onclick=()=>{$('ratio').stepDown();draw()}
-$('nextStep').onclick=()=>{$('ratio').stepUp();draw()}
+$('ratio').onchange=recordCut
+$('backStep').onclick=()=>{$('ratio').stepDown();recordCut()}
+$('nextStep').onclick=()=>{$('ratio').stepUp();recordCut()}
 $('balance').onclick=()=>{
  if(balancedAt===null)return
- $('ratio').value=dividerPercent(axis,balancedAt);draw()
+ $('ratio').value=dividerPercent(axis,balancedAt);recordCut()
 }
 $('cancel').onclick=()=>{if(saving)return;selected=null;$('notice').textContent='';render()}
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{

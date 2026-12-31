@@ -53,3 +53,11 @@ test('trail clears on a floor change, saved map, remap or sign out and ignores p
  assert.deepEqual(read(clean),[env.fix])
  assert.deepEqual(read(null),[])
 })
+test('server samples restore after tab refresh, rejecting expired, future and malformed fixes',()=>{
+ const received=new Function(js.slice(js.indexOf('const lifetime='),js.indexOf('const bar='))+'return received')()
+ const fixes=[{x:1,y:1,age:299000},{x:1,y:1,age:200000},{x:1,y:1,age:190000},
+  {x:2,y:2,age:195000},{x:2,y:2,age:500},null,{x:NaN,y:1,age:10},{x:3,y:3,age:-1}]
+ assert.deepEqual(received(fixes,300000,301000),[{x:1,y:1,time:110000},{x:2,y:2,time:299500}])
+ assert.deepEqual(received(fixes,310000,301000),[])
+ assert.deepEqual(received(null,300000,301000),[])
+})

@@ -61,9 +61,9 @@ Sign in separately on the two sites in either order. Open the browser with the o
 
 ### Check the phone update
 
-- **Rooms** lets you move a divider in 1% steps. **Balance areas** compares valid cuts in the chosen direction and selects the closest match by area. Dividers affect only the Sweep copy.
-- **Route** compares up to 12 connected rooms. Choose a priority room to reach it earlier among routes tied for the fewest doorway crossings. Preview and undo the suggested order without sending a command.
-- **5 min trail** appears after two distinct recent cleaning positions are observed in the open tab. Dots fade after five minutes. A new floor, a new mapping run or signing out clears them. Gaps remain unknown.
+- **Rooms** lets you move a divider in 1% steps. **Balance areas** compares valid cuts in the chosen direction and selects the closest match by area. **Preview balanced split** compares both directions, preferring a shorter divider for equally balanced results. Undo or redo up to 40 draft moves before saving. Dividers affect only the Sweep copy.
+- **Route** compares up to 12 connected rooms. Choose a priority room to reach it earlier among routes tied for the fewest doorway crossings. **Doorway directions** separates cleaning stops from transit rooms. If all selected rooms have usable outlines and the grid has observations, Sweep can suggest the room with the lowest estimated track coverage. It compares 10 cm grid cells inside the outlines across recorded runs, or since the latest remap. Furniture and missing readings can leave gaps. The suggestion is optional. Preview and undo the order without sending a command. Start, Resume and Dock are disabled on the Route tab.
+- **5 min trail** shows up to 100 recent positions during cleaning, starting with two distinct readings. The active receiver keeps them in memory across tab reloads. Pausing, ending the job, changing floor, remapping or ending the receiver clears them. Gaps remain unknown. If the server sleeps or restarts, the trail is lost. The separate accumulated coverage map uses the existing backup system.
 - If the server is waking, Sweep retries a session check once after a network failure or gateway error. **Try again** repeats the check. Robot commands never use this retry. If the browser cannot read its backup, restore browser storage and reload before editing.
 
 For a synthetic check run `npm test` with Node 24. The hosted, travel, divider, trail and sleep tests cover these changes without contacting a robot.

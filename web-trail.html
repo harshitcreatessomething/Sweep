@@ -7,7 +7,7 @@
 </style>
 <script>
 ;(()=>{
- // A short history of reported fixes in this tab. Never join positions across
+ // A short history of reported fixes on the active floor. Never join positions across
  // unknown floor, or imply a cleaning swath between samples.
  const lifetime=300000
  function recent(points,p,now){
@@ -19,6 +19,23 @@
   if(last&&p.x===last.x&&p.y===last.y)kept.pop()
   kept.push({x:p.x,y:p.y,time:p.time})
   return kept.slice(-100)
+ }
+ // Rebuild each time so a new job cannot inherit stale positions from
+ // the last one. Use elapsed ages to tolerate different browser clocks.
+ function received(samples,anchor,now){
+  const result=[]
+  if(!Array.isArray(samples)||!Number.isFinite(anchor)||anchor>now)return result
+  for(const sample of samples.slice(-100)){
+   if(!sample)continue
+   const {x,y,age}=sample,time=anchor-age
+   if(![x,y].every(n=>Number.isFinite(n)&&Math.abs(n)<100000)||
+      !Number.isFinite(age)||age<0||now-time>=lifetime)continue
+   const last=result.at(-1)
+   if(last&&last.time>=time)continue
+   if(last&&last.x===x&&last.y===y)result.pop()
+   result.push({x,y,time})
+  }
+  return result
  }
  const bar=document.createElement('div')
  bar.id='trailBar'
@@ -72,8 +89,12 @@
   survey=cover.surveyAt
   if(!result){enabled=true;button.setAttribute('aria-pressed','true');note.textContent=''}
   if(!invalid&&!cover.waiting&&['clean','cleaning','working'].includes(result.state?.clean)){
-   points=recent(points,fix,Date.now())
-  }
+   const now=Date.now()
+   if('trail' in result){
+    const anchor=fix&&Number.isFinite(result.location?.age)?fix.time+result.location.age:now
+    points=received(result.trail,anchor,now)
+   }else points=recent(points,fix,now)
+  }else points=[]
   redraw()
  }
  // The base maps replace their SVG children when redrawn. Ignore our own

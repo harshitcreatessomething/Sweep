@@ -161,6 +161,17 @@ header{background:#f0f4fb;border:none}
 #mapBackups .secondary{color:#1740ac}
 #mapBackups .warn{color:#a62a27}
 #mapFileNote:empty{display:none}
+#coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
+#routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
+#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
+#legList{padding:0;margin:0 0 12px;counter-reset:stops;list-style:none}
+#legList li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e1e7f2;font-size:15px}
+#legList li:before{counter-increment:stops;content:counter(stops);border-radius:50%;line-height:28px;text-align:center;background:#edf3ff;color:#1740ac;font-weight:600}
+#legList li:last-child:before{content:"↩"}
+#legList strong,#legList small{overflow-wrap:anywhere}
+#legList span,#legList small{font-size:13px;color:#52627a}
+#legList small{grid-column:2/-1;margin-top:4px}
+#useOrder{width:100%}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -226,7 +237,10 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <div id="targets"></div>
 <label id="priorityRow" hidden>Priority room<select id="priorityRoom" aria-describedby="priorityHelp"></select></label>
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
+<small id="coverageHint" hidden></small>
+<button class="link" id="leastCovered" hidden></button>
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
+<details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
 <button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
 <section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
@@ -240,7 +254,7 @@ function view(i,fromTab=false){
  if(i!==4)disarm()
  if(fromTab&&(i===0||i===1)&&floor&&showTravel){showTravel=false;render();paint()}
  cleanPane.hidden=i!==3;drivePane.hidden=i!==4
- activeView=i;highlightRoute()
+ activeView=i;highlightRoute();suggestRoom();buttons()
  tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)))
  $('routeView').hidden=i!==1;$('checksView').hidden=i!==2
  for(const el of $('overview').children)if(el!==toolsPanel&&el!==summary)el.hidden=i!==0
@@ -268,9 +282,93 @@ pickRoom=function(room){
  $('targets').children[i]?.click()
 }
 new MutationObserver(highlightRoute).observe($('plan'),{childList:true})
-let suggestedOrder=null
+// Intersect the 10 cm coverage grid with complete room outlines. Each grid
+// cell counts once, regardless of how many trips or inferred groups saw it.
+function coverageRanks(map,grid,ids){
+ if(!map||map.previous||grid?.cell!==100||ids.length<2||ids.length>12)return []
+ const rows=new Map(),scores=[]
+ for(const group of [...(grid.rooms||[]),{runs:grid.loose||[]}]){
+  for(const [x,y,n] of group.runs){
+   if(![x,y,n].every(Number.isInteger)||n<1||n>2100||Math.max(Math.abs(x),Math.abs(y))>1010)return []
+   if(!rows.has(y))rows.set(y,[])
+   rows.get(y).push([x,x+n])
+  }
+ }
+ if(!rows.size)return []
+ for(const row of rows.values())row.sort((a,b)=>a[0]-b[0])
+ let budget=1500000
+ for(const id of ids){
+  const room=map.rooms.find(r=>String(r.room)===id),p=room?.points
+  if(!room?.closed||!p||p.length<4||p.length>4096||p[0][0]!==p.at(-1)[0]||p[0][1]!==p.at(-1)[1])continue
+  let inside=0,reached=0
+  const ys=p.map(point=>point[1]),low=Math.ceil(Math.min(...ys)/100-.5),high=Math.ceil(Math.max(...ys)/100-.5)
+  if(!Number.isSafeInteger(low)||!Number.isSafeInteger(high)||low< -1010||high>1010)continue
+  budget-=(high-low)*p.length
+  if(budget<0)return []
+  for(let y=low;y<high;y++){
+   const center=(y+.5)*100,edges=[]
+   for(let i=1;i<p.length;i++){
+    const a=p[i-1],b=p[i]
+    if((a[1]>center)===(b[1]>center))continue
+    const x=a[0]+(center-a[1])*(b[0]-a[0])/(b[1]-a[1])
+    edges.push(Math.ceil(x/100-.5))
+   }
+   edges.sort((a,b)=>a-b)
+   const row=rows.get(y)||[]
+   let j=0
+   for(let k=1;k<edges.length;k+=2){
+    let left=edges[k-1],right=edges[k]
+    inside+=right-left
+    while(j<row.length&&row[j][0]<right){
+     const [start,end]=row[j]
+     reached+=Math.max(0,Math.min(end,right)-Math.max(left,start))
+     left=Math.max(left,end)
+     if(end>=right)break
+     j++
+    }
+   }
+  }
+  if(inside>=25)scores.push({id,percent:Math.round(100*reached/inside)})
+ }
+ return scores.sort((a,b)=>a.percent-b.percent)
+}
+function suggestRoom(){
+ const btn=$('leastCovered'),note=$('coverageHint')
+ btn.hidden=note.hidden=true
+ btn.textContent=note.textContent=''
+ btn.onclick=null
+ if(activeView!==1||cover.waiting||selected||chosen.length<2||!Number.isInteger(cover.floorVersion)||cover.floorVersion<1)return
+ const scores=coverageRanks(floor,cover.survey||cover.learning,chosen)
+ if(scores.length!==chosen.length||scores.length<2||scores[0].percent===scores.at(-1).percent)return
+ const least=scores[0]
+ const range=cover.survey?'Since remapping':'Across recorded runs'
+ note.textContent=range+', about '+least.percent+'% of '+names(least.id)+' has track coverage. Gaps may be furniture or missing readings.'
+ note.hidden=false
+ btn.textContent='Prioritize '+names(least.id)
+ btn.hidden=$('priorityRoom').value===least.id
+ btn.onclick=()=>{clearPlan();$('priorityRoom').value=least.id;suggestRoom();$('priorityRoom').focus({preventScroll:true})}
+}
+function itinerary(legs){
+ const list=$('legList')
+ list.replaceChildren()
+ $('trip').hidden=!legs?.length
+ if(!legs?.length)return
+ for(const leg of legs){
+  const row=document.createElement('li'),place=document.createElement('strong'),count=document.createElement('span')
+  place.textContent=(leg.kind==='return'?'Return to ':'')+names(leg.to)
+  count.textContent=leg.crossings===0?'At start':leg.crossings+(leg.crossings===1?' crossing':' crossings')
+  row.append(place,count)
+  if(leg.via.length){
+   const via=document.createElement('small')
+   via.textContent='Via '+leg.via.map(names).join(' → ')
+   row.append(via)
+  }
+  list.append(row)
+ }
+}
+let suggestedOrder=null,shownRoute=null
 function clearPlan(){
- comparison++;suggestedOrder=null
+ comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
  $('useOrder').hidden=true;$('result').textContent=''
 }
 $('routeAll').onclick=()=>{
@@ -280,10 +378,11 @@ $('routeAll').onclick=()=>{
 }
 $('useOrder').onclick=()=>{
  if(!suggestedOrder)return
- const prior=chosen
+ const prior=chosen,plan=shownRoute
  chosen=suggestedOrder
  clearPlan();routes(false)
- suggestedOrder=prior
+ suggestedOrder=prior;shownRoute=plan
+ if(plan&&chosen.join()===plan.ids.join())itinerary(plan.legs)
  $('useOrder').textContent=$('useOrder').textContent==='Undo order'?'Preview suggested order':'Undo order'
  $('useOrder').hidden=false
  $('result').textContent=chosen.map(names).join(' → ')
@@ -296,6 +395,7 @@ function routes(reset){
  if(chosen.length>1)for(const id of chosen)priority.add(new Option(names(id),id))
  if(chosen.length>1&&chosen.includes(previous))priority.value=previous
  $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2
+ suggestRoom()
  $('routeCount').textContent=chosen.length+' selected'
  $('routeAll').hidden=!rooms.length||(!chosen.length&&rooms.length>12)
  $('routeAll').textContent=chosen.length?'Clear':'Select all'
@@ -320,7 +420,7 @@ function routes(reset){
  $('compare').disabled=!chosen.length||!$('baseRoom').value
  if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
 }
-$('priorityRoom').onchange=clearPlan
+$('priorityRoom').onchange=()=>{clearPlan();suggestRoom()}
 $('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;clearPlan()}
 $('compare').onclick=async()=>{
  clearPlan()
@@ -332,9 +432,10 @@ $('compare').onclick=async()=>{
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
   const path=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')
   const changed=r.ids.join()!==chosen.join()
-  const summary=r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Already a shortest route')
+  const summary=r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Shortest route')
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   $('result').textContent=summary+'\n'+path+earlier
+  shownRoute=r;itinerary(r.legs)
   if(changed){
    suggestedOrder=[...r.ids]
    $('useOrder').textContent='Preview suggested order'
@@ -608,8 +709,8 @@ function buttons(){
  const go=$('go')
  go.dataset.cmd=running?'Pause':paused?'Resume':'Start'
  go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
- go.disabled=!running&&(!controlTicket||busy||!idle&&!paused)
- panel.querySelector('[data-cmd="Dock"]').disabled=!controlTicket||busy||remoteState?.dock!=='not charging'
+ go.disabled=!running&&(activeView===1||!controlTicket||busy||!idle&&!paused)
+ panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||!controlTicket||busy||remoteState?.dock!=='not charging'
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=busy||!controlTicket||!idle
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(!controlTicket||busy||!idle||remoteState?.dock!=='not charging'||!$('nearby').checked)
 }
@@ -652,6 +753,7 @@ function updateRemote(result){
 async function operate(e){
  const button=e.target.closest('[data-cmd]')
  if(!button||button.disabled||panel.hidden)return
+ if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=button.dataset.cmd==='Stop'&&activeView===4&&$('nearby').checked?'Brake':button.dataset.cmd,survey=button.id==='begin',id=++serial
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked}
  busy=true;controlTicket=null;expect=null;buttons();feedback('Sending…')
@@ -803,9 +905,10 @@ async function sync(){
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
    if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren()}
    cover=result.coverage
-   if(!selected){if(reset)routes(true);paint()}
+   if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }
   if(!selected&&!saving&&!result.same&&result.floor!==floor){
+   if(floor&&floor.revision!==result.floor?.revision)clearPlan()
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
