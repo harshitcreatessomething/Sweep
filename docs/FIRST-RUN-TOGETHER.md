@@ -36,7 +36,7 @@ Needs `SWEEP_CUBE_SETTINGS=1`. The first test passed. The Cube is on its dock an
 | 5 | **Child lock**, **Continue cleaning after charging**, **More suction on carpet**, each once and back. | As in step 2. |
 | 6 | **Empty the dust bin**. It is loud. | The station empties once. |
 | 7 | **Wash the mop**, **Dry the mop**, **Stop drying**. | The station does each one once. |
-| 8 | **Clean**, schedules: add one small room five minutes from now, today only. Stay beside the Cube. | It is in the Yeedi app too, and the Cube starts by itself at that time. Press **Stop**, then delete the schedule and check in the Yeedi app that it is gone. |
+| 8 | **Clean**, schedules: add one small room five minutes from now, only on today’s weekday. Stay beside the Cube. | It is in the Yeedi app too, and the Cube starts by itself at that time. Press **Stop**, then delete the schedule and check in the Yeedi app that it is gone. |
 
 Leave **Automatic firmware updates** as it is until everything else works. New firmware can change what works in Sweep and cannot be undone. Reset a part counter only after changing the part.
 
