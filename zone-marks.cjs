@@ -162,10 +162,11 @@ const zoneMarks=(()=>{
    return !!room&&zones.some(z=>blocks(z,room.points))
   })
  }
- function words(zones){
+ function words(zones,count){
   return ['No-go line','No-go area','No-mop area'].flatMap(kind=>{
    const n=zones.filter(z=>name(z)===kind).length
-   return n?[n+' '+kind.toLowerCase()+(n>1?'s':'')]:[]
+   const term=kind.toLowerCase()
+   return n?[count?count(n,term,term+'s'):n+' '+term+(n>1?'s':'')]:[]
   }).join(', ')
  }
  return {decode,read,stored,update,merge,list,failed,name,spot,blocked,words}

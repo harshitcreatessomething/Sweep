@@ -4,28 +4,46 @@ const http=require('node:http'),crypto=require('node:crypto'),path=require('node
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
-const {documents,publicPageRequest,policy}=require('./public-pages.cjs')
+const {documents,publicPageRequest,publicLanguage,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
 const notifier=require('./notices.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],controllers=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null,notices=null,aliases=[]}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
- const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
- if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
+ if(testEmail!=null)testEmail=testEmail.trim().toLowerCase()
+ const invited=new Map()
+ for(const [role,emails] of [['viewer',guests],['controller',controllers]]){
+  for(const value of emails){
+   const email=value.toLowerCase().trim()
+   if(!testEmail||!/^\S+@\S+$/.test(email)||email===testEmail||email.length>254||
+      invited.has(email)&&invited.get(email)!==role)throw Error('Invalid guest list')
+   invited.set(email,role)
+  }
+ }
+ if(invited.size>10)throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
  const zones=remote&&zoneRuns===true
- const {control,interrupt,sampleStatus}=require('./remote.cjs')
+ const {control,interrupt,sampleStatus,familyAction}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
- const ticketScope='session-v1/'+(testEmail||'')
- // Older releases recognize only the owner scope. A rollback must never turn
- // a guest's remembered login into a session with physical controls.
- const guestScope='guest-v1/'+(testEmail||'')
+ // Keep the owner's envelope. Older guest tickets lack a grant ID, and
+ // old versions must not restore a removed guest on rollback.
+ const scopes={owner:'session-v1/',viewer:'household-viewer-v2/',controller:'household-controller-v2/'}
+ const scopeFor=role=>scopes[role]+(testEmail||'')
+ // Accounts keep separate clients, maps, histories and credentials. Only the
+ // command interlock follows the physical Cube across distinct Yeedi accounts.
+ const gates=new Map()
+ function interlock(did){
+  const id=hash('controls',did)
+  if(!gates.has(id))gates.set(id,{id,peers:new Set()})
+  return gates.get(id)
+ }
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map(),starts=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
- const pages=documents({supportEmail,archive:!!archive,notices:!!notices,render:origin.endsWith('.onrender.com')})
- const plain=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
+ const pages=new Map()
+ const basePage=page({notices:!!notices})
+ const plain=testEmail?basePage.replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):basePage
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  // What this server itself keeps for an account: the list of its floor files, and the
  // time of a deletion. A server without a cloud archive has no other place for either.
@@ -48,7 +66,26 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    store.write(id,value)
   }}
  }
- function start(country,saved,guest=null){
+ const roster=testEmail&&require('./household.cjs').household({
+  owner:testEmail,configured:invited,hash,boxes,archive,now,
+  local:()=>privateStore(hash('household',testEmail),dir,Buffer.from(hash('household-storage',testEmail),'hex'),'.household')
+ })
+ async function entitled(s,plainRead=false){
+  const checked=now()
+  if(s.closed||s.until<=checked||s.expires<=checked)return false
+  if(!s.guest)return true
+  // Only polling may reuse a positive archive answer. Local withdrawal
+  // closes the session immediately. Never extend freshness by reading.
+  if(plainRead&&archive&&checked>=s.confirmedAt&&checked-s.confirmedAt<20000)return true
+  const member=await roster.find(s.guest)
+  if(s.closed||s.until<=now()||s.expires<=now()||member?.id!==s.grant||member.role!==s.role)return false
+  s.confirmedAt=checked
+  return true
+ }
+ function withdraw(id){
+  for(const peer of [...sessions.values()])if(peer.guest&&peer.grant===id)forget(peer)
+ }
+ function start(country,saved,member){
   let mapStore
   const hosted={remote,zones,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
@@ -56,7 +93,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    mapStore=boxes.cache(alias,floorStore(country,uid,alias))
    return book(mapStore,Date.now)
   }}
-  return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
+  return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
  // Each browser brings its own authenticated backup, even when another
  // connection already owns the receiver. Only the shared live book may merge it.
@@ -263,47 +300,61 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
   const mine=x=>x.country===country&&x.client.identity()===uid
   const robots=[...active.values()].filter(mine),busy='Your Cube is busy. Wait until it has finished. Nothing was deleted.'
-  const onItsWay=r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)
+  const onItsWay=r=>r.gate.pending||r.gate.startUntil>now()||moving.includes(r.state?.clean)
   const release=error=>{for(const r of robots)r.erasing=false;alerts?.release(country,uid);return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
   if(robots.some(onItsWay))return {error:busy}
-  // From here on no other tab can start, save or read. Stop still works.
-  for(const r of robots)r.erasing=true
-  // The last reading can be a minute old, and the button on the Cube starts it too.
-  const fresh=await Promise.all(robots.map(r=>r.client.handle({op:'read'}).then(state=>{r.state=state;r.at=now();return true},()=>false)))
-  if(robots.some(onItsWay))return release(busy)
-  if(fresh.includes(false)&&!(s.unanswered>now()-300000)){
-   // Somebody whose Cube is gone or switched off must still be able to delete.
-   s.unanswered=now()
-   return release('Your Cube did not answer. Look at it. If it is not cleaning, delete again within five minutes. Nothing was deleted.')
-  }
-  const floors=new Map(s.devices.map(d=>[hash('map',country,uid,s.client.deviceIdAt(d.index)),new Set()]))
-  const add=(alias,mid)=>{
-   if(!floors.has(alias))floors.set(alias,new Set())
-   if(mid&&mid!=='0')floors.get(alias).add(mid)
-  }
-  for(const r of robots)add(hash('map',country,uid,r.client.device()),r.client.floor()?.active())
-  for(const {alias,mid} of filed(country,uid))add(alias,mid)
-  const at=now()
-  try{
-   await Promise.all([alerts?.hold(country,uid),...robots.map(r=>r.syncing)])
-   if(archive){
-    await archive.erase([])
-    await update(marker,()=>({at}))
-    const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
-    // Without a readable list, nobody can say that everything is gone.
-    if(row&&!list)throw Error('Unreadable index')
-    for(const {alias,mid} of list?.floors||[])add(alias,mid)
-    await archive.erase([index,...notifier.archiveIds(hash,country,uid),...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
+  // Other accounts retain access to their own data and Stop. Nobody can
+  // start this Cube until deletion finishes, even with a previous ticket.
+  if(robots.some(r=>r.gate.erasing))return {error:busy}
+  for(const r of robots)r.gate.erasing=true
+  try{return await eraseAccount()}
+  finally{for(const r of robots)r.gate.erasing=false}
+  async function eraseAccount(){
+   for(const r of robots)r.erasing=true
+   // The last reading can be a minute old, and the button on the Cube starts it too.
+   const fresh=await Promise.all(robots.map(r=>r.client.handle({op:'read'}).then(state=>{r.state=state;r.at=now();return true},()=>false)))
+   if(robots.some(onItsWay))return release(busy)
+   if(fresh.includes(false)&&!(s.unanswered>now()-300000)){
+    // Somebody whose Cube is gone or switched off must still be able to delete.
+    s.unanswered=now()
+    return release('Your Cube did not answer. Look at it. If it is not cleaning, delete again within five minutes. Nothing was deleted.')
    }
-   ledger(country,uid).write('erased',{at})
-  }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
-  erasures.set(marker,at)
-  for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
-  for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
-  for(const name of ['floors',...notifier.ledgerNames])ledger(country,uid).remove(name)
-  alerts?.release(country,uid)
-  return {erased:true,cacheIds:s.devices.map(d=>d.cacheId)}
+   const floors=new Map(s.devices.map(d=>[hash('map',country,uid,s.client.deviceIdAt(d.index)),new Set()]))
+   const add=(alias,mid)=>{
+    if(!floors.has(alias))floors.set(alias,new Set())
+    if(mid&&mid!=='0')floors.get(alias).add(mid)
+   }
+   for(const r of robots)add(hash('map',country,uid,r.client.device()),r.client.floor()?.active())
+   for(const {alias,mid} of filed(country,uid))add(alias,mid)
+   const at=now()
+   try{
+    await Promise.all([alerts?.hold(country,uid),...robots.map(r=>r.syncing)])
+    if(archive){
+     await archive.erase([])
+     await update(marker,()=>({at}))
+     const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
+     // Without a readable list, nobody can say that everything is gone.
+     if(row&&!list)throw Error('Unreadable index')
+     for(const {alias,mid} of list?.floors||[])add(alias,mid)
+     await archive.erase([index,...notifier.archiveIds(hash,country,uid),...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
+    }
+    if(roster&&!s.guest){
+     const result=await roster.manage({op:'clear'},()=>!s.closed)
+     if(result.code!==200)throw Error()
+     // The owner's in-app invitations go too. Independently configured
+     // accounts and their own maps are not the owner's data to erase.
+     for(const peer of [...sessions.values()])if(Number.isFinite(peer.expires))forget(peer)
+    }
+    ledger(country,uid).write('erased',{at})
+   }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
+   erasures.set(marker,at)
+   for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
+   for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
+   for(const name of ['floors',...notifier.ledgerNames])ledger(country,uid).remove(name)
+   alerts?.release(country,uid)
+   return {erased:true,cacheIds:s.devices.map(d=>d.cacheId)}
+  }
  }
  const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
  function deviceList(s,devices){
@@ -311,6 +362,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  let stopping=false
  function forget(s){
+  if(s.closed)return
   sessions.delete(s.token)
   if(s.robot){
    const r=s.robot
@@ -319,7 +371,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    const end=()=>{
     if(r.users.size||active.get(r.id)!==r)return
     // A start that may still arrive outlives the last session. See select.
-    if(r.startUntil>now())starts.set(r.id,r.startUntil)
+    const gate=r.gate
+    gate.peers.delete(r)
+    if(!gate.peers.size&&gate.startUntil>now())starts.set(gate.id,gate.startUntil)
     active.delete(r.id);r.client.disconnect()
    }
    // Changes may still wait for the cloud. Send them before this robot is released.
@@ -343,11 +397,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   for(const [k,v] of starts)if(v<=now())starts.delete(k)
   void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
+  for(const [id,g] of gates)if(!g.peers.size&&!g.pending&&!(g.cool>now()||g.startUntil>now()))gates.delete(id)
   for(const r of active.values()){
-   if(r.busy||r.pending)continue
+   if(r.busy||r.gate.pending)continue
    r.busy=true
-   const client=r.client,epoch=r.epoch,sample=r.sample=(r.sample||0)+1
-   const current=()=>client===r.client&&epoch===r.epoch&&sample===r.sample&&r.users.size
+   const client=r.client,epoch=r.gate.epoch,sample=r.sample=(r.sample||0)+1
+   const current=()=>client===r.client&&epoch===r.gate.epoch&&sample===r.sample&&r.users.size
    client.handle({op:'mapFeed',since:-1}).then(async result=>{
     if(!current())return
     r.receiver=result.status
@@ -368,8 +423,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
   if(publicPageRequest(req.method,req.url)){
+   const language=publicLanguage(req.headers)
+   if(!pages.has(language))pages.set(language,documents({language,notices:!!notices,supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')}))
    res.setHeader('Content-Security-Policy',policy)
-   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages[req.url])
+   res.setHeader('Content-Language',language)
+   res.setHeader('Vary','Accept-Language, Cookie')
+   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get(language)[req.url])
   }
   if(alerts?.known(req.method,req.url))return alerts.serve(req.url,res)
   if(alerts&&req.url==='/')res.setHeader('Content-Security-Policy',alerts.policy(res.getHeader('Content-Security-Policy')))
@@ -387,13 +446,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    const token=parts?.[1]
    function remember(saved,window){
     if(!saved?.accessToken||!window)return false
-    const ticket=boxes.seal(s.guest?guestScope:ticketScope,{...(s.guest?{guest:s.guest}:{}),saved,...window,token:s.token,family:s.family})
+    window.until=Math.min(window.until,s.expires)
+    const ticket=boxes.seal(scopeFor(s.role),{...(s.guest?{guest:s.guest,grant:s.grant}:{}),saved,...window,token:s.token,family:s.family})
     if(ticket.length>3500)return false
     s.ticketUntil=window.until
     issue(s.token+'.'+ticket,Math.ceil((window.until-now())/1000))
     return true
    }
    function establish(previous){
+    s.until=Math.min(s.until,s.expires)
     sessions.set(s.token,s)
     s.family=previous?.family||previous?.token||s.token
     s.resumable=!!(s.remember&&!s.verify&&remember(s.client.session(),ticketWindow(now(),previous)))
@@ -401,9 +462,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    function ticket(){
     if(!parts?.[2])return null
-    const owner=boxes.open(ticketScope,parts[2])
-    const t=owner||boxes.open(guestScope,parts[2])
-    return t?.token===token&&(owner?!t.guest:invited.has(t.guest))&&ticketWindow(now(),t)?t:null
+    for(const role of Object.keys(scopes)){
+     const t=boxes.open(scopeFor(role),parts[2])
+     if(t?.token===token&&(role==='owner'?!t.guest:!!t.guest&&!!t.grant)&&ticketWindow(now(),t))return {...t,role}
+    }
+    return null
    }
    s=sessions.get(token)
    if(s&&s.until<=now()){forget(s);s=null}
@@ -426,6 +489,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(alerts&&(s||t))await alerts.leave(s?.family||t.family||t.token,s)
     issue('',0);return send(200)
    }
+   const unavailable=()=>send(503,{error:'Unable to confirm household access.'})
+   // Interrupts on an open session cannot wait for the archive. The usual
+   // binding, selected Cube and role checks still apply below.
+   if(s?.guest&&!(q.op==='control'&&interrupt(q.action))){
+    try{if(!await entitled(s,q.op==='read')){forget(s);s=null}}
+    catch{return unavailable()}
+   }
    if(q.op==='session'&&!s&&parts?.[2]){
     const t=ticket()
     if(!t||signedOut.has(t.family||token)){issue('',0);return send(200,{login:true,expired:true})}
@@ -436,7 +506,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      try{row=await archive.get(revocation(t.family||token))}catch{const tries=attempts.get(hash('resume',token));if(tries)tries.n--;return send(503)}
      if(row){issue('',0);return send(200,{login:true,expired:true})}
     }
-    s=start(t.saved.country.toLowerCase(),t.saved,t.guest)
+    let member
+    if(t.guest){
+     try{member=await roster.find(t.guest)}catch{return send(503)}
+     if(member?.id!==t.grant||member.role!==t.role){issue('',0);return send(200,{login:true,expired:true})}
+    }
+    s=start(t.saved.country.toLowerCase(),t.saved,member)
     try{
      const result=await s.client.handle({op:'restore'})
      if(!s.client.identity()||!result.devices)throw Error()
@@ -447,6 +522,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      // This login was remembered before the owner deleted everything.
      if(erased&&(t.absolute??t.until)-30*86400000<=erased){issue('',0);throw Error()}
      s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
+     if(!await entitled(s)||signedOut.has(t.family||token))throw Error()
      establish(t)
     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
    }
@@ -459,15 +535,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     // A response may never have reached the browser. Reissue the existing
     // deadline, without extending it, until the next daily renewal.
     if(s.ticketUntil-now()>6*86400000)window.until=Math.min(window.until,s.ticketUntil)
-    if(window.until>t.until)remember(t.saved,window)
+    if(Math.min(window.until,s.expires)>t.until)remember(t.saved,window)
    }
    if(q.op==='session')renew()
-   if(q.op==='session')return send(200,s?{binding:s.binding,devices:s.devices,selected:!!s.robot,cacheId:s.cacheId,verify:s.verify,resumable:s.resumable}:{login:true})
+   if(q.op==='session')return send(200,s?{role:s.role,binding:s.binding,devices:s.devices,selected:!!s.robot,cacheId:s.cacheId,verify:s.verify,resumable:s.resumable}:{login:true})
    if(q.op==='login'){
     if(s)return send(409)
     if(typeof q.email!=='string'||q.email.length>254||!/^\S+@\S+$/.test(q.email)||typeof q.country!=='string'||!/^[a-z]{2}$/.test(q.country)||typeof q.password!=='string'||!q.password||q.password.length>512)return send(400)
     if(sessions.size>=100||!limit('all',120)||!limit(hash('ip',req.headers['x-real-ip']),20)||!limit(hash('user',q.email.toLowerCase()),5))return send(429)
-    const guest=invited.has(q.email.toLowerCase())?q.email.toLowerCase():null
+    let guest
+    if(testEmail&&q.email.toLowerCase()!==testEmail){
+     try{guest=await roster.find(q.email.toLowerCase())}catch{return send(503)}
+    }
     if(testEmail&&!guest&&q.email.toLowerCase()!==testEmail)return send(400,{error:'Check your test account, region and password.'})
     s=start(q.country,null,guest)
     const result=await s.client.handle({op:'login',country:q.country,email:q.email,password:q.password})
@@ -475,8 +554,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     s.verify=!!result.verify;s.remember=q.remember===true
     s.devices=s.verify?[]:deviceList(s,result.devices)
     s.until=now()+(s.verify?300000:604800000)
+    if(s.guest&&!await entitled(s).catch(()=>false)){s.client.disconnect();return send(401)}
     establish()
-    return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
+    return send(200,{...result,role:s.role,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(!s||q.binding!==s.binding)return send(401)
    if(q.op==='notices'&&alerts){
@@ -489,13 +569,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    if(q.op==='settings'){
     const r=s.robot
-    if(!remote||s.guest||s.verify||!r||!r.users.has(s))return send(403)
+    if(!remote||s.role==='viewer'||s.verify||!r||!r.users.has(s))return send(403)
     if(Object.keys(q).some(k=>k!=='op'&&k!=='binding'))return send(400)
     // Serialize only these reads. A slow reply must never hold up controls.
-    if(r.pending||r.readingSettings)return send(409)
-    if(!limit(hash('settings',r.id),24))return send(429)
-    const client=r.client,epoch=r.epoch
-    const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.epoch===epoch
+    if(r.gate.pending||r.readingSettings)return send(409)
+    if(!limit(hash('settings',r.gate.id),24))return send(429)
+    const client=r.client,epoch=r.gate.epoch
+    const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch
     r.readingSettings=true
     try{
      const result=await client.handle({op:'settings',current})
@@ -507,7 +587,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    if(q.op==='control'){
     const r=s.robot
-    if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
+    if(!remote||!r||s.verify||!r.users.has(s))return send(403)
+    if(s.role!=='owner'&&!familyAction(s.role,q))return send(403)
     const zoneRun=q.action==='ZoneRun',planned=zoneRun||q.action==='RoomRun'
     // There is only one reviewed target per session. Consume it synchronously,
     // even if the submission is malformed or a later check fails.
@@ -515,11 +596,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(planned)s.plan=null
     const ticket=s.tickets?.get(q.ticket)
     if(!interrupt(q.action)){
-     if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
+     if(!ticket||ticket.until<=now()||ticket.epoch!==r.gate.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
-     if(!limit(hash('controls',r.id),160))return send(429)
+     if(!limit(r.gate.id,160))return send(429)
      // A start now would leave a moving Cube without anyone signed in to stop it.
-     if(r.erasing)return send(409,{error:'Your Sweep data is being deleted. Nothing was sent.'})
+     if(r.erasing||r.gate.erasing)return send(409,{error:r.erasing?'Your Sweep data is being deleted. Nothing was sent.':'Wait for the last command to finish.'})
      // Never let a changed action turn a reviewed spot into a whole-home start.
      if(!planned&&('plan' in q||'corners' in q||'box' in q)){
       s.plan=null
@@ -531,13 +612,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      ticket.until>now()&&plan.mid===r.client.floor()?.active()&&plan.revision===r.client.floor()?.snapshot()?.revision)
     if(planned){
      if(!(zoneRun?zones:roomRuns)||!plan||plan.action!==q.action||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
-        plan.epoch!==r.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
+        plan.epoch!==r.gate.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
         zoneRun&&(ticket.revision!==plan.revision||ticket.graph!==plan.graph||
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
-    alerts?.ordered(r,q.action)
-    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan)
+    // A Stop ends the same job for all accounts on this Cube. Share only
+    // that fact, never the other account's notices, readings or recipients.
+    if(q.action==='Stop'||q.action==='StopAll'){
+     for(const peer of r.gate.peers){
+      peer.startWatch=null
+      alerts?.ordered(peer,q.action)
+     }
+    }else alerts?.ordered(r,q.action)
+    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
+     s.guest?()=>entitled(s).catch(()=>false):null)
     return send(200,{...result,at:now()})
    }
    if(q.op!=='read'){
@@ -548,10 +637,22 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(typeof q.code!=='string'||!/^\d{4,10}$/.test(q.code)||!limit(hash('otp',token),5))return send(429)
     const result=await s.client.handle({op:'verify',code:q.code})
     if(!s.client.identity()||s.closed)return send(401)
+    if(s.guest&&!await entitled(s).catch(()=>false)){forget(s);return send(401)}
     s.devices=deviceList(s,result.devices);s.verify=false;s.until=now()+604800000;establish()
-    return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
+    return send(200,{...result,role:s.role,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(s.verify)return send(403)
+   if(['household','invite','removeInvite'].includes(q.op)){
+    if(!roster||s.guest||!s.robot||s.robot.erasing)return send(403)
+    if(!limit(hash('members',testEmail),80))return send(429)
+    const own=()=>!s.closed&&s.until>now()&&!s.robot.erasing&&!res.destroyed
+    try{
+     const {code,body}=await roster.manage(q,own)
+     if(code===200&&q.op==='removeInvite')withdraw(q.id)
+     if(!own())return send(401)
+     return send(code,body)
+    }catch{return send(503,{error:'Could not confirm household access. Refresh the list.'})}
+   }
    if(q.op==='erase'){
     if(q.confirm!==true)return send(400)
     if(!limit(hash('erase',s.country,s.client.identity()),6))return send(429)
@@ -564,35 +665,40 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!s.devices.some(d=>d.index===q.index&&d.allowed))return send(400)
     // Only a browser copy needs this answer. Without one, opening the Cube never waits
     // for the archive.
-    const asked=q.backup?askErased(s,true):null
+    const asked=q.backup&&!s.guest?askErased(s,true):null
     const since=now(),state=await s.client.handle({op:'select',index:q.index})
-    if(s.closed){s.client.disconnect();return send(401)}
+    try{
+     if(!await entitled(s)){s.client.disconnect();forget(s);return send(401)}
+    }catch{s.client.disconnect();return unavailable()}
     const id=hash('live',s.country,s.client.identity(),s.client.device())
     let robot=active.get(id)
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
-     if(!robot.state&&!robot.busy&&!robot.pending){
+     if(!robot.state&&!robot.busy&&!robot.gate.pending){
       robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
-     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since,startUntil:starts.get(id)}
-     starts.delete(id)
+     robot={id,gate:interlock(s.client.device()),country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
+     const gate=robot.gate
+     if(starts.has(gate.id)){gate.startUntil=starts.get(gate.id);starts.delete(gate.id)}
+     gate.peers.add(robot)
      active.set(id,robot)
      alerts?.watch(robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
-    if(q.backup){
+    if(asked){
      await asked
      if(s.closed)return send(401)
      offer(s,q.backup)
     }
-    return send(200,{selected:true,cacheId:s.cacheId,resumable:s.resumable})
+    return send(200,{selected:true,role:s.role,cacheId:s.cacheId,resumable:s.resumable})
    }
    const r=s.robot
    // Nothing newer than the deletion may leave while it runs. Stop still works above.
    if(!r||r.erasing)return send(409)
+   if(s.guest&&(q.op==='edit'||q.op==='restoreMap'))return send(403)
    if(q.op==='restoreMap'){
     if(!limit(hash('restoreMap',s.token),40))return send(429)
     if(q.file===true){
@@ -615,23 +721,28 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const cloud=await syncCloud(r)
     const location=await r.client.coverage()?.currentPosition(r.client.floor()?.active())??null
     // Never leave a renewal header on a read that raced with sign-out.
-    if(s.closed||s.until<=now())return send(401)
+    try{if(!await entitled(s,true)){forget(s);return send(401)}}
+    catch{return unavailable()}
     if(r.erasing)return send(409)
     renew()
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,history:undefined,revision:'previous',saved:true,previous:true}:null)
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,history:r.client.floor()?.history()??null,replays:r.client.coverage()?.replays(r.client.floor()?.active())??[],backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
-    if(remote&&!s.guest)info.remoteEnabled=true
+    info.role=s.role
+    if(roster&&!s.guest)info.manageHousehold=true
+    if(remote)info.canStop=true
+    const enabled=remote&&s.role!=='viewer'
+    if(enabled)info.remoteEnabled=true
     if(zones&&!s.guest)info.zoneEnabled=true
     if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
-    if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
-    if(remote&&!s.guest&&!r.pending){
+    if(remote&&r.gate.late&&now()-r.gate.late.at<60000)info.late=r.gate.late.action
+    if(enabled&&!r.gate.pending){
      s.tickets??=new Map()
-     for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
+     for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.gate.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
      info.ticket=crypto.randomUUID()
-     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns||zones?roomView(r.client):undefined,
+     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.gate.epoch,view:roomRuns||zones?roomView(r.client):undefined,
       ...(zones&&{revision:floor?.revision,graph:r.client.coverage()?.snapshot().graph})})
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
@@ -653,14 +764,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     s.plan=null
     if(!limit(hash('plans',r.id),45))return send(429)
     const book=r.client.floor(),mid=book?.active(),floor=book?.snapshot(),map=r.client.coverage()?.snapshot()
-    if(r.pending||s.pending||s.hold||!mid||mid==='0'||!floor||!map||map.waiting||
+    if(r.gate.pending||s.pending||s.hold||!mid||mid==='0'||!floor||!map||map.waiting||
        !Number.isSafeInteger(q.floorRevision)||q.floorRevision!==floor.revision||!Number.isSafeInteger(q.graph)||q.graph!==map.graph||
        Object.keys(q).some(k=>!['op','binding','corners','floorRevision','graph'].includes(k)))return send(400,{error:'Refresh the floor and draw the rectangle again.'})
     const {box,room}=require('./zone.cjs').hostedPlan(q.corners,floor)
     if(!map.rooms.some(item=>item.id===room.room)||!r.client.hasLiveOutline(room))return send(400,{error:'Wait for the Cube to confirm this room.'})
     const token=crypto.randomUUID()
     s.plan={action:'ZoneRun',token,box,mid,revision:floor.revision,ids:[room.room],outline:JSON.stringify(room.points),
-     graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+     graph:q.graph,view:roomView(r.client),epoch:r.gate.epoch,robot:r,client:r.client,until:now()+60000}
     return send(200,{plan:token,box})
    }
    if(q.op==='route'){
@@ -672,9 +783,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      // control ticket. Only a comparison of the displayed live floor can arm a run.
      const book=r.client.floor(),mid=book?.active()
      const current=mid&&mid!=='0'&&Number.isInteger(q.floorRevision)&&q.floorRevision===book.snapshot()?.revision
-     if(current&&roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
+     if(current&&roomRuns&&remote&&!s.guest&&!r.gate.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
-      s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+      s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.gate.epoch,robot:r,client:r.client,until:now()+60000}
       s.plan.roomProfiles=r.client.coverage().profiles(s.plan.ids)
       return send(200,{...route,plan:token,roomProfiles:s.plan.roomProfiles})
      }

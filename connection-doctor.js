@@ -157,9 +157,8 @@ function connectionDoctor({panel,checks,account,main,drive,view,waiting}){
  const home=card('doctorHome'),always=card('doctorChecks'),live=node('p','doctorLive')
  live.setAttribute('role','status')
  home.el.hidden=true
- const heading=checks.querySelector('#linkPart h2')
- if(heading)heading.after(always.el)
- else checks.prepend(always.el);document.body.append(live)
+ const place=checks.querySelector('#linkPart')||checks
+ place.prepend(always.el);document.body.append(live)
  const now=()=>{facts.online=navigator.onLine;facts.waiting=waiting();facts.pending=flying.values().next().value;return diagnose(facts,Date.now())}
  function render(){
   if(document.hidden){since=0;return}

@@ -505,7 +505,8 @@ def check_replay(t):
     errors, ops = [], []
     t.on('pageerror', lambda e: errors.append(str(e)))
     t.set_default_timeout(6500)
-    at = 1704308400000
+    # The PNG name uses the browser's local day. Use January 3 in every test timezone.
+    at = t.evaluate('new Date(2024, 0, 3, 14).getTime()')
     ring = lambda x, y, w, h: [[x, y], [x+w, y], [x+w, y+h], [x, y+h], [x, y]]
     rooms = [dict(room='0', closed=True, points=ring(0, 0, 5000, 4000)), dict(room='1', closed=True, points=ring(5000, 0, 3000, 4000)),
              dict(room='2', closed=True, points=ring(0, 4000, 8000, 1500))]

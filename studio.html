@@ -290,7 +290,7 @@ function zoneKey(){
   li.append(name+(n>1?'s ('+n+')':''))
   return [li]
  }))
- $('mapZoneNote').textContent=(failed?(zones.length?'Zones could not be read just now. These were read earlier. ':'Zones could not be read. '):'')+
+ $('mapZoneNote').textContent=(failed?(zones.length?'Zones could not be read just now. These were read earlier. ':'Zones could not be read. Open Checks and run them to try again. '):'')+
   (zones.length?'Set in the Yeedi app. Sweep can’t change them yet.':'')
 }
 function draw(){

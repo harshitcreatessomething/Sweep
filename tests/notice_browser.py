@@ -1,6 +1,7 @@
 """Notices in a real browser with the real server and service worker. The Cube, the archive
 and the push service are simulated. Nothing leaves this computer."""
 import atexit
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -261,7 +262,25 @@ def other_account(browser, server, subs):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+    localized = Server()
+    page = open_page(browser, localized, 320, localized.info['subs'])
+    sign_in(page, localized)
+    state(page, 'Off on this device')
+    table = json.loads(Path('ios/Sweep.swiftpm/SweepText.json').read_text(encoding='utf8'))
+    for i, code in enumerate(['fr','es','de','hi','gu']):
+        page.select_option('#language', code)
+        state(page, table['Off on this device'][i])
+        assert page.inner_text('#noticeSwitch') == table['Turn on notices'][i]
+        layout(page, 320)
+    page.click('#noticeSwitch')
+    state(page, table['On for this device'][4])
+    page.click('#noticeTest')
+    note(page, table['Test sent. It should appear within a minute.'][4])
+    assert localized.job('log')[-1]['title'] == table['Test notice from Sweep'][4]
+    assert not page.errors, page.errors
+    page.context.close()
+    localized.proc.kill()
     for width in [320, 390, 820, 1366]:
         server = Server()
         subs = server.info['subs']

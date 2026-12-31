@@ -1,5 +1,6 @@
 """No-go and no-mop zones on the flat map, in 3D and in planning. Synthetic home, hosted page policy, no commands."""
-import os
+import json, os
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 from browser_checks import HTML, until
 
@@ -83,6 +84,15 @@ def check_nogo(t, width):
     until(t, 'sweepSolid.read().shown&&!sweepSolid.read().moving')
     assert t.evaluate('sweepSolid.read().zones') == 3
     assert '1 no-go line, 1 no-go area, 1 no-mop area' in t.get_attribute('#solidView', 'aria-label')
+    table = json.loads(Path('ios/Sweep.swiftpm/SweepText.json').read_text(encoding='utf8'))
+    for i, code in enumerate(['fr','es','de','hi','gu']):
+        t.select_option('#language', code)
+        for label in ['No-go line','No-go area','No-mop area']:
+            assert table[label][i] in t.inner_text('#mapZones')
+            assert table[label][i] + ' 1' in t.locator('#zoneLayer>g').evaluate_all("rows=>rows.map(r=>r.getAttribute('aria-label'))")
+            assert table['{0} ' + label.lower()][i].format(1) in t.get_attribute('#solidView','aria-label')
+        fits()
+    t.select_option('#language','en')
     assert t.is_visible('#mapZones')
     t.wait_for_timeout(300)
     t.screenshot(path=f'/tmp/nogo-3d-{width}.png')
@@ -125,7 +135,15 @@ def check_nogo(t, width):
     frame['floor']['zones'] = dict(go=dict(at=0, list=[], failed=True), mop=dict(at=0, list=[], failed=True))
     refresh()
     until(t, "!document.getElementById('zoneLayer')")
-    assert t.inner_text('#mapZones').strip() == 'Zones could not be read.'
+    retry = 'Zones could not be read. Open Checks and run them to try again.'
+    assert t.inner_text('#mapZones').strip() == retry
+    for i, code in enumerate(['fr','es','de','hi','gu']):
+        t.select_option('#language', code)
+        assert t.inner_text('#mapZones').strip() == table[retry][i]
+        assert t.locator('#zoneLayer').count() == 0
+        fits()
+    t.select_option('#language','en')
+    assert t.inner_text('#mapZones').strip() == retry
     frame['floor']['zones'] = dict(go=dict(at=1, list=[]), mop=dict(at=1, list=[]))
     refresh()
     until(t, "document.getElementById('mapZones').hidden")

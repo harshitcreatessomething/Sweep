@@ -127,26 +127,34 @@ const fixes={
  1024:['low battery','Put the Cube on its dock and let it charge.'],
  2036:['obstacle detected','Clear the floor around the Cube.']
 }
-function fault(codes){
+// The selected language travels with the sealed subscription. Old rows and
+// unsupported values use the original English. Never translate a room name.
+const table=require('./ios/Sweep.swiftpm/SweepText.json')
+const languages=['en','fr','es','de','hi','gu']
+const language=code=>languages.includes(code)?code:'en'
+function fault(codes,t){
  const code=codes.find(n=>Object.hasOwn(fixes,n))
- if(code)return {text:'It reported: '+fixes[code][0]+' ('+code+').',step:fixes[code][1],stuck:code===105}
- return {text:codes.length?'It reported code '+codes[0]+'.':'It reported a fault.',step:'Look at the Cube, then open Checks in Sweep.',stuck:false}
+ if(code)return {text:t('It reported: {0} ({1}).',t(fixes[code][0]),code),step:t(fixes[code][1]),stuck:code===105}
+ return {text:codes.length?t('It reported code {0}.',codes[0]):t('It reported a fault.'),step:t('Look at the Cube, then open Checks in Sweep.'),stuck:false}
 }
-const listed=names=>names.length>3?names.slice(0,3).join(', ')+' and '+(names.length-3)+' more':names.join(', ')
 // Nothing here names an account, a device or a place, except rooms that the owner allowed.
-function notice(e,showRooms){
- const rooms=showRooms&&e.names?.length?' Rooms in the job: '+listed(e.names)+'.':''
- const level=Number.isFinite(e.battery)?' Battery '+e.battery+'%.':''
- if(e.kind==='finished')return {title:'Cleaning ended',body:(e.docked?'The Cube is idle on its dock.':'The Cube is idle, but not reported on its dock.')+level+rooms}
- if(e.kind==='battery')return {title:'Battery too low to continue',body:'The Cube stopped.'+level+' The job may not be complete. '+(e.docked?'Let it charge, then check Sweep.':'Put it on its dock to charge.')+rooms}
+function notice(e,showRooms,code){
+ const index=languages.indexOf(language(code))-1
+ const t=(key,...args)=>(table[key]?.[index]||key).replace(/\{(\d+)\}/g,(_,i)=>args[i])
+ if(e.kind==='test')return {title:t('Test notice from Sweep'),body:t('Notices reach this device.')}
+ const listed=names=>names.length>3?t('{0} and {1} more',names.slice(0,3).join(', '),names.length-3):names.join(', ')
+ const rooms=showRooms&&e.names?.length?' '+t('Rooms in the job: {0}.',listed(e.names)):''
+ const level=Number.isFinite(e.battery)?' '+t('Battery {0}%.',e.battery):''
+ if(e.kind==='finished')return {title:t('Cleaning ended'),body:t(e.docked?'The Cube is idle on its dock.':'The Cube is idle, but not reported on its dock.')+level+rooms}
+ if(e.kind==='battery')return {title:t('Battery too low to continue'),body:t('The Cube stopped.')+level+' '+t('The job may not be complete.')+' '+t(e.docked?'Let it charge, then check Sweep.':'Put it on its dock to charge.')+rooms}
  if(e.kind==='fault'){
-  const f=fault(e.codes)
-  return {title:f.stuck?'The Cube is stuck':'The Cube needs help',body:f.text+' '+f.step}
+  const f=fault(e.codes,t)
+  return {title:t(f.stuck?'The Cube is stuck':'The Cube needs help'),body:f.text+' '+f.step}
  }
- if(e.kind==='part')return {title:e.part+': '+e.left+'% left',body:partSteps[e.part]+' Turn the Cube off first.'}
- if(e.saw==='silent')return {title:'Start not confirmed',body:'Sweep sent the start, but got no answer from the Cube. Look at the Cube before you start again.'}
- const f=e.codes.length||e.saw==='error'?fault(e.codes):null
+ if(e.kind==='part')return {title:t('{0}: {1}% left',t(e.part),e.left),body:t(partSteps[e.part])+' '+t('Turn the Cube off first.')}
+ if(e.saw==='silent')return {title:t('Start not confirmed'),body:t('Sweep sent the start, but got no answer from the Cube. Look at the Cube before you start again.')}
+ const f=e.codes.length||e.saw==='error'?fault(e.codes,t):null
  const saw={docked:'It stayed idle on its dock.',idle:'It stayed idle.',paused:'It is still paused.',dock:'It reported cleaning, but was not seen off its dock.'}[e.saw]||''
- return {title:'Cleaning did not start',body:[saw,f?f.text+' '+f.step:e.saw==='paused'?'Finish or stop the paused job first.':e.saw==='idle'?'Look at the Cube.':'Check that the way off the dock is clear.'].filter(Boolean).join(' ')}
+ return {title:t('Cleaning did not start'),body:[t(saw),f?f.text+' '+f.step:t(e.saw==='paused'?'Finish or stop the paused job first.':e.saw==='idle'?'Look at the Cube.':'Check that the way off the dock is clear.')].filter(Boolean).join(' ')}
 }
-module.exports={step,faults,ordered,wear,told,merge,notice,fixes}
+module.exports={step,faults,ordered,wear,told,merge,notice,fixes,language}

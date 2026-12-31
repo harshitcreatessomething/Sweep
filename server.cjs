@@ -471,6 +471,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }else if(q.op==='sensors'){
    if(!bot||!verified)fail('Select your robot and verify battery first.')
    if(!Number.isInteger(q.batch)||q.batch<0||q.batch>=Math.ceil(Object.keys(checks).length/2))fail('Unknown check.')
+   // Zones changed in the Yeedi app show after a floor change or here, when the owner asks.
+   if(hosted&&currentMid&&q.batch===0)readZones(currentMid)
    const slice=Object.keys(checks).slice(q.batch*2,q.batch*2+2)
    const rows=await Promise.all(slice.map(async key=>{
     const report=key==='Cleaning'?book?.captureJob?.():null
