@@ -4,6 +4,15 @@ import CoreGraphics
 @main
 struct TrackingChecks {
     static func main() throws {
+        for page in [SweepLinks.privacy, SweepLinks.support] {
+            precondition(SweepLinks.publicPage(page) == page)
+            precondition(SweepLinks.publicPage(URL(string: page.absoluteString + "?x=1")) == nil)
+            precondition(SweepLinks.publicPage(URL(string: page.absoluteString + "#help")) == nil)
+        }
+        for other in ["http://sweep.harshitpatel.me/support", "https://example.invalid/privacy",
+                      "https://sweep.harshitpatel.me/floor", "https://user@sweep.harshitpatel.me/privacy"] {
+            precondition(SweepLinks.publicPage(URL(string: other)) == nil)
+        }
         let sample = """
         {"state":"cleaning","location":{"x":2,"y":3,"age":1000},"walls":[],
          "rooms":[{"name":"Study","anchor":{"x":3,"y":3,"width":4},

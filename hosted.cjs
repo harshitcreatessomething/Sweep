@@ -4,14 +4,16 @@ const http=require('node:http'),crypto=require('node:crypto'),path=require('node
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
+const {documents,publicPageRequest,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,enableRemote=false,archive=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
+ const zones=remote&&zoneRuns===true
  const {control,interrupt,sampleStatus}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
@@ -21,14 +23,34 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
+ const pages=documents({supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')})
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
+ // What this server itself keeps for an account: the list of its floor files, and the
+ // time of a deletion. A server without a cloud archive has no other place for either.
+ const ledger=(country,uid)=>{
+  const scope=hash('account-v1',country,uid)
+  return privateStore(scope,dir,Buffer.from(hash('storage',scope),'hex'),'.account')
+ }
+ const filed=(country,uid)=>{try{return ledger(country,uid).read('floors')||[]}catch{return []}}
+ function floorStore(country,uid,alias){
+  const store=disk(alias),known=new Set()
+  return {...store,write(id,value){
+   const mid=id.replace(/^track:/,'')
+   if(!known.has(mid)){
+    const list=filed(country,uid)
+    if(!list.some(f=>f.alias===alias&&f.mid===mid))ledger(country,uid).write('floors',[...list,{alias,mid}])
+    known.add(mid)
+   }
+   store.write(id,value)
+  }}
+ }
  function start(country,saved,guest=null){
   let mapStore
-  const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
+  const hosted={remote,zones,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
-   mapStore=boxes.cache(alias,disk(alias))
+   mapStore=boxes.cache(alias,floorStore(country,uid,alias))
    return book(mapStore,Date.now)
   }}
   return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
@@ -218,7 +240,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  async function erasedAt(country,uid){
   const id=markerId(country,uid),row=archive&&await archive.get(id)
-  return Math.max(erasures.get(id)||0,row&&boxes.open(id,row.value)?.at||0)
+  let local=0
+  try{local=ledger(country,uid).read('erased')?.at||0}catch{}
+  return Math.max(erasures.get(id)||0,local,row&&boxes.open(id,row.value)?.at||0)
  }
  // Has the owner deleted everything since this server opened the Cube?
  const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
@@ -235,19 +259,30 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  async function erase(s){
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
   const mine=x=>x.country===country&&x.client.identity()===uid
-  const robots=[...active.values()].filter(mine)
+  const robots=[...active.values()].filter(mine),busy='Your Cube is busy. Wait until it has finished. Nothing was deleted.'
+  const onItsWay=r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)
+  const release=error=>{for(const r of robots)r.erasing=false;return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
-  const cubes=s.devices.map(d=>hash('map',country,uid,s.client.deviceIdAt(d.index)))
-  const floors=new Map(cubes.map(alias=>[alias,new Set()]))
-  for(const r of robots){
-   const alias=hash('map',country,uid,r.client.device()),mid=r.client.floor()?.active()
+  if(robots.some(onItsWay))return {error:busy}
+  // From here on no other tab can start, save or read. Stop still works.
+  for(const r of robots)r.erasing=true
+  // The last reading can be a minute old, and the button on the Cube starts it too.
+  const fresh=await Promise.all(robots.map(r=>r.client.handle({op:'read'}).then(state=>{r.state=state;r.at=now();return true},()=>false)))
+  if(robots.some(onItsWay))return release(busy)
+  if(fresh.includes(false)&&!(s.unanswered>now()-300000)){
+   // Somebody whose Cube is gone or switched off must still be able to delete.
+   s.unanswered=now()
+   return release('Your Cube did not answer. Look at it. If it is not cleaning, delete again within five minutes. Nothing was deleted.')
+  }
+  const floors=new Map(s.devices.map(d=>[hash('map',country,uid,s.client.deviceIdAt(d.index)),new Set()]))
+  const add=(alias,mid)=>{
    if(!floors.has(alias))floors.set(alias,new Set())
    if(mid&&mid!=='0')floors.get(alias).add(mid)
   }
+  for(const r of robots)add(hash('map',country,uid,r.client.device()),r.client.floor()?.active())
+  for(const {alias,mid} of filed(country,uid))add(alias,mid)
   const at=now()
   try{
-   for(const r of robots)r.erasing=true
    await Promise.all(robots.map(r=>r.syncing))
    if(archive){
     await archive.erase([])
@@ -255,19 +290,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
     // Without a readable list, nobody can say that everything is gone.
     if(row&&!list)throw Error('Unreadable index')
-    for(const {alias,mid} of list?.floors||[]){
-     if(!floors.has(alias))floors.set(alias,new Set())
-     floors.get(alias).add(mid)
-    }
+    for(const {alias,mid} of list?.floors||[])add(alias,mid)
     await archive.erase([index,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
    }
-  }catch{
-   for(const r of robots)r.erasing=false
-   return {error:'Sweep could not confirm the deletion. Your data may still be stored. Try again later.'}
-  }
+   ledger(country,uid).write('erased',{at})
+  }catch{return release('Sweep could not confirm the deletion. Your data may still be stored. Try again later.')}
   erasures.set(marker,at)
   for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
   for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
+  ledger(country,uid).remove('floors')
   return {erased:true,cacheIds:s.devices.map(d=>d.cacheId)}
  }
  const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
@@ -312,6 +343,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     r.receiver=result.status
     await sampleStatus(r,now,current)
     if(current()&&r.state)void syncCloud(r)
+    // Another server may have deleted this account's data. Notice within a minute.
+    if(archive&&current()&&await deleted(r,client).catch(()=>false)&&current())retire(r)
    }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
   }
  }
@@ -324,6 +357,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const send=(code,obj={})=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(obj))
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
+  if(publicPageRequest(req.method,req.url)){
+   res.setHeader('Content-Security-Policy',policy)
+   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages[req.url])
+  }
   if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html)
   if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true})
   if(req.method!=='POST'||req.url!=='/floor'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return send(403)
@@ -395,7 +432,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      let erased
      try{erased=await erasedAt(s.country,s.client.identity())}catch{s.client.disconnect();s=null;return send(503)}
      // This login was remembered before the owner deleted everything.
-     if((t.absolute??t.until)-30*86400000<erased){issue('',0);throw Error()}
+     if(erased&&(t.absolute??t.until)-30*86400000<=erased){issue('',0);throw Error()}
      s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
      establish(t)
     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
@@ -450,6 +487,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='control'){
     const r=s.robot
     if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
+    const zoneRun=q.action==='ZoneRun',planned=zoneRun||q.action==='RoomRun'
+    // There is only one reviewed target per session. Consume it synchronously,
+    // even if the submission is malformed or a later check fails.
+    const plan=planned?s.plan:null
+    if(planned)s.plan=null
     const ticket=s.tickets?.get(q.ticket)
     if(!interrupt(q.action)){
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
@@ -457,15 +499,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(!limit(hash('controls',r.id),160))return send(429)
      // A start now would leave a moving Cube without anyone signed in to stop it.
      if(r.erasing)return send(409,{error:'Your Sweep data is being deleted. Nothing was sent.'})
+     // Never let a changed action turn a reviewed spot into a whole-home start.
+     if(!planned&&('plan' in q||'corners' in q||'box' in q)){
+      s.plan=null
+      return send(400,{error:'This control cannot use a cleaning plan.'})
+     }
     }
-    let plan
     // Edits and backup reconciliation can race the final Yeedi reads in another tab.
-    const sameView=()=>!s.pending&&!s.hold&&plan.view===roomView(r.client)
-    if(q.action==='RoomRun'){
-     plan=s.plan;s.plan=null
-     if(!roomRuns||!plan||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
+    const sameView=()=>!s.pending&&!s.hold&&!r.erasing&&plan.view===roomView(r.client)&&(!zoneRun||
+     ticket.until>now()&&plan.mid===r.client.floor()?.active()&&plan.revision===r.client.floor()?.snapshot()?.revision)
+    if(planned){
+     if(!(zoneRun?zones:roomRuns)||!plan||plan.action!==q.action||plan.token!==q.plan||plan.robot!==r||plan.client!==r.client||plan.until<=now()||
         plan.epoch!==r.epoch||ticket.view!==plan.view||plan.graph!==r.client.coverage()?.snapshot().graph||
-        q.confirm!==true||!sameView())return send(400,{error:'Compare your route again.'})
+        zoneRun&&(ticket.revision!==plan.revision||ticket.graph!==plan.graph||
+         Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
+        q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
     const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan)
     return send(200,{...result,at:now()})
@@ -551,13 +599,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,history:r.client.floor()?.history()??null,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
+    if(zones&&!s.guest)info.zoneEnabled=true
+    if(s.guest&&info.state?.zone){info.state={...info.state};delete info.state.zone}
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
      info.ticket=crypto.randomUUID()
-     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns?roomView(r.client):undefined})
+     s.tickets.set(info.ticket,{until:now()+15000,epoch:r.epoch,view:roomRuns||zones?roomView(r.client):undefined,
+      ...(zones&&{revision:floor?.revision,graph:r.client.coverage()?.snapshot().graph})})
     }
     return send(200,floor&&q.revision===floor.revision?{...info,same:true}:{...info,floor})
    }
@@ -571,6 +622,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash('checks',r.id),36))return send(429)
     return send(200,await r.client.handle({op:'sensors',batch:q.batch}))
    }
+   if(q.op==='zonePlan'){
+    if(!zones||s.guest||!r.users.has(s))return send(403)
+    s.plan=null
+    if(!limit(hash('plans',r.id),45))return send(429)
+    const book=r.client.floor(),mid=book?.active(),floor=book?.snapshot(),map=r.client.coverage()?.snapshot()
+    if(r.pending||s.pending||s.hold||!mid||mid==='0'||!floor||!map||map.waiting||
+       !Number.isSafeInteger(q.floorRevision)||q.floorRevision!==floor.revision||!Number.isSafeInteger(q.graph)||q.graph!==map.graph||
+       Object.keys(q).some(k=>!['op','binding','corners','floorRevision','graph'].includes(k)))return send(400,{error:'Refresh the floor and draw the rectangle again.'})
+    const {box,room}=require('./zone.cjs').hostedPlan(q.corners,floor)
+    if(!map.rooms.some(item=>item.id===room.room)||!r.client.hasLiveOutline(room))return send(400,{error:'Wait for the Cube to confirm this room.'})
+    const token=crypto.randomUUID()
+    s.plan={action:'ZoneRun',token,box,mid,revision:floor.revision,ids:[room.room],outline:JSON.stringify(room.points),
+     graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+    return send(200,{plan:token,box})
+   }
    if(q.op==='route'){
     if(!limit(hash('plans',r.id),45))return send(429)
     s.plan=null
@@ -582,7 +648,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const current=mid&&mid!=='0'&&Number.isInteger(q.floorRevision)&&q.floorRevision===book.snapshot()?.revision
      if(current&&roomRuns&&remote&&!s.guest&&!r.pending&&!s.pending&&!s.hold&&Number.isInteger(q.graph)&&!q.avoid?.length){
       const token=crypto.randomUUID()
-      s.plan={token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
+      s.plan={action:'RoomRun',token,ids:[...route.ids],graph:q.graph,view:roomView(r.client),epoch:r.epoch,robot:r,client:r.client,until:now()+60000}
       return send(200,{...route,plan:token})
      }
      return send(200,route)
@@ -618,5 +684,5 @@ if(require.main===module){
  trustedCA(process.env.SWEEP_MQTT_CA)
  const {SWEEP_HOST:host,SWEEP_KEY:secret}=process.env
  if(!/^[0-9a-f]{64}$/.test(secret||'')||!host)throw Error('Missing host or key')
- create({archive:require('./cloud-store.cjs').storage(process.env),origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
+ create({supportEmail:process.env.SWEEP_SUPPORT_EMAIL,archive:require('./cloud-store.cjs').storage(process.env),origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
 }

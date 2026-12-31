@@ -12,11 +12,19 @@ let package = Package(
             bundleIdentifier: "me.harshitpatel.sweep.preview",
             displayVersion: "0.1",
             bundleVersion: "1",
-            appIcon: .placeholder(icon: .home),
+            appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.blue),
             supportedDeviceFamilies: [.phone, .pad],
-            supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight]
+            supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight],
+            additionalInfoPlistContentFilePath: "Launch.plist"
         )
     ],
-    targets: [.executableTarget(name: "SweepApp", path: ".")]
+    targets: [
+        .executableTarget(
+            name: "SweepApp",
+            path: ".",
+            exclude: ["Launch.plist"],
+            resources: [.process("Assets.xcassets"), .copy("PrivacyInfo.xcprivacy")]
+        )
+    ]
 )

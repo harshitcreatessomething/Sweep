@@ -15,6 +15,7 @@
 !web-page.cjs
 !web-login.html
 !web-trail.html
+!public-pages.cjs
 !hosted.cjs
 !vault.cjs
 !render-edge.cjs
@@ -31,4 +32,5 @@
 !coverage.cjs
 !lane-preview.cjs
 !web-lanes.js
+!web-zone.js
 !start-result.js

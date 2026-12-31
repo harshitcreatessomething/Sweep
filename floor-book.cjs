@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {splitRoom}=require('./model.cjs')
 const {history,mergeHistory}=require('./cleaning-history.cjs')
-function privateStore(robot,base,externalKey){
+function privateStore(robot,base,externalKey,suffix='.floor'){
  const windows=process.platform==='win32'
  const dir=base||path.join(windows?process.env.LOCALAPPDATA:path.join(require('node:os').homedir(),'Library','Application Support'),'Sweep','Floors')
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
@@ -10,7 +10,7 @@ function privateStore(robot,base,externalKey){
  const wrap=(v,open)=>windows?require('./vault.cjs').crypt(v,open):v
  if(!externalKey&&!fs.existsSync(keyFile))fs.writeFileSync(keyFile,wrap(crypto.randomBytes(32),false),{flag:'wx',mode:0o600})
  const key=externalKey||wrap(fs.readFileSync(keyFile),true)
- const name=mid=>path.join(dir,crypto.createHmac('sha256',key).update(JSON.stringify([robot,mid])).digest('hex')+'.floor')
+ const name=mid=>path.join(dir,crypto.createHmac('sha256',key).update(JSON.stringify([robot,mid])).digest('hex')+suffix)
  return {
   read(mid){
    const file=name(mid)

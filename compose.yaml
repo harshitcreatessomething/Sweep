@@ -22,6 +22,7 @@ services:
         restart: true
     environment:
       SWEEP_HOST: ${SWEEP_HOST:?Set SWEEP_HOST}
+      SWEEP_SUPPORT_EMAIL: ${SWEEP_SUPPORT_EMAIL:-}
       SWEEP_KEY: ${SWEEP_KEY:?Set SWEEP_KEY}
     volumes:
       - floors:/var/lib/sweep

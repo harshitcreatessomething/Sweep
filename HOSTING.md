@@ -153,3 +153,19 @@ After an acknowledged Start, Resume or room request, Sweep checks for up to 25 s
 Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
 
 Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place. **Delete my Sweep data** removes the history with the maps.
+
+### Spot cleaning pilot
+
+Spot cleaning is off by default. The hosted owner needs both the existing remote switch and a separate `SWEEP_ZONE_RUNS=1` setting. It works independently of the room-run switch. Guests cannot plan or start a spot.
+
+In **Clean**, choose **Draw a spot**. Drag or tap two opposite corners on a confirmed room map. Each side must be 1 to 10 metres. The rectangle must stay inside one original room and clear of its boundary and reported walls. A short drag is never enlarged. Review the selected rectangle and dimensions before confirming supervision. A spot is a cleaning target. The Cube may travel outside it. It does not create a physical barrier.
+
+A single-use plan expires in one minute and requires a fresh control ticket. Sweep rechecks the selected floor, room data, idle state, dock and battery before a single send. A new plan replaces the old one. Stop and Pause remain available. A missing or different reported area warrants a check of the Cube. The feature is tested only against synthetic devices.
+
+Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_browser.py` from the root with the normal test dependencies. The browser fixture intercepts every request.
+
+### Public help and privacy
+
+The hosted service and Render edge serve `/privacy` and `/support` before sign-in. Both are informational. Visiting either page must not open a session, read a map or send a robot request. Open both signed out on a phone and verify their links and contact details before publishing.
+
+Set `SWEEP_SUPPORT_EMAIL` only to an approved, monitored public mailbox. Never reuse a pilot invitation address as an automatic fallback. An unconfigured contact is acceptable only for the private pilot. Before App Store submission, confirm the actual hosting and archive configuration, recovery and access-log policies and legacy deletion process with the operator. See `ios/APP-STORE.md`.
