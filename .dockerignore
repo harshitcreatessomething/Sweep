@@ -40,6 +40,9 @@
 !lane-preview.cjs
 !web-lanes.js
 !web-zone.js
+!web-cube.js
+!cube-settings.cjs
+!cube-schedule.cjs
 !insights.cjs
 !web-insights.js
 !web-shortcuts.js

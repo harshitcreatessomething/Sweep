@@ -63,7 +63,7 @@ if(require.main===module){
  const app=create({archive,notices,aliases:alias?['https://'+alias]:[],supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
   controllers:(process.env.SWEEP_CONTROLLER_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
-  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
+  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',cubeSettings:process.env.SWEEP_CUBE_SETTINGS==='1',
   enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST,!!notices)
