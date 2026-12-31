@@ -130,3 +130,16 @@ test('a drawn rectangle is recorded as a spot and stays one through backups',()=
  // Only an exact mark survives. Anything else reads as a run of unknown kind.
  for(const spot of ['yes',1,null,{}])assert.equal('spot' in mergeHistory([{...rows[0],spot}],[],now)[0],false)
 })
+
+test('washing the mop during or after a run neither splits it nor makes it partial',()=>{
+ const {rows,sample}=fixture()
+ for(const state of ['idle','clean','clean','washing','washing','clean','clean','goCharging','washing','idle'])sample(state,[],30000)
+ assert.deepEqual(rows.map(r=>[r.partial,r.seconds]),[[false,60]])
+ // Ending with a wash is still an end that Sweep saw.
+ for(const state of ['clean','clean','washing','idle'])sample(state,[],30000)
+ assert.deepEqual([rows.length,rows[1].partial,rows[1].seconds],[2,false,30])
+ // A wash that Sweep loses sight of stays a gap.
+ for(const state of ['clean','washing'])sample(state,[],30000)
+ sample('clean',[],80000);sample('idle')
+ assert.deepEqual(rows.slice(2).map(r=>r.partial),[true,true])
+})
