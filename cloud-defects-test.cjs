@@ -132,3 +132,17 @@ test('a sign-out during an archive outage is recorded once the archive answers',
  await proc.stop()
  assert.equal((await copy.call(await start(),{op:'session'})).expired,true)
 })
+test('daily history outlives a bad row that reaches sweep_previous, and is bounded',async t=>{
+ const {db}=await d1(t)
+ db.exec("INSERT INTO sweep_floors VALUES('a','v0','good',72000)")
+ const save=(value,day,hour)=>db.prepare("UPDATE sweep_floors SET value=?,version=?,updated=? WHERE id='a'").run(value,value+day,day*86400+hour*3600)
+ save('bad',1,1);save('bad',1,23);save('bad',2,1);save('bad',3,1)
+ assert.equal(db.prepare('SELECT value FROM sweep_previous').get().value,'bad')
+ assert.equal(db.prepare('SELECT value FROM sweep_history WHERE day=0').get().value,'good')
+ // Count days with changes, not calendar days, so a long trip does not expire copies.
+ save('later',400,1);assert.equal(db.prepare('SELECT count(*) n FROM sweep_history').get().n,4)
+ for(let day=401;day<430;day++)save('later',day,1)
+ assert.equal(db.prepare('SELECT count(*) n FROM sweep_history').get().n,14)
+ // The schema can be applied again to a database that already has rows.
+ db.exec(require('node:fs').readFileSync('./cloud/schema.sql','utf8'))
+})
