@@ -110,6 +110,14 @@ FROM sweep_history AS h WHERE sweep_floors.id='ID' AND h.id=sweep_floors.id AND 
 
 Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.
 
+### Commands while two servers overlap
+
+Sweep expects one server. During a deploy the host starts the new server, moves traffic to it and ends the old one about a minute later. The two do not share command state. A Start whose status check began on the old server can go out up to four seconds later, also after the new server has acknowledged a Stop. Tests with two simulated servers show this order.
+
+- Deploy and roll back only with an idle, docked Cube and every Sweep page closed. Wait two minutes after the host reports the new version live. Until then the power button on the Cube is the only sure stop.
+- A server that receives `SIGTERM` sends no new start, dock or move and drops one that it is still checking. It still passes on Stop, Pause and Brake. This narrows the overlap. It does not remove it, because the signal comes after the switch.
+- Never run two instances of this service. Before that, cancellation per Cube has to live in shared storage.
+
 ### Rolling back to a version before cleaning history
 
 In a rehearsal with `2ad3b6f`, remembered logins, room names, dividers, multiple areas and accumulated coverage survived rollback and the next upgrade. The old editor cannot display a split into more than two areas. Leave those rooms untouched until the upgrade. Two losses matter.
