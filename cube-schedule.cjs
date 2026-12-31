@@ -160,6 +160,8 @@ function result(command,rows,map,before=[]){
   }else if(matches.length===1&&view.items.some(i=>i.sid===sid)){
    const actual=matches[0]
    const same=Object.keys(expected).every(k=>{
+    // The Cube may report the same map as a number.
+    if(k==='mid')return String(actual.mid)===expected.mid
     if(k!=='content')return Object.hasOwn(actual,k)&&canonical(actual[k])===canonical(expected[k])
     return Object.keys(expected.content).every(key=>key==='jsonStr'?
      canonical(planOf(actual.content.jsonStr))===canonical(planOf(expected.content.jsonStr)):
