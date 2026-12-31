@@ -91,7 +91,9 @@ test('a schedule is added, changed, switched off and deleted on the Cube itself'
  view=await ask({op:'cubeSchedule',do:'edit',sid,time:'18:00',days:[0],rooms:null,confirm:true,version:view.version})
  assert.deepEqual([view.outcome,view.items[0].time,view.items[0].rooms,rows[0].mapNickName],['confirmed','18:00',null,'Sample'])
  view=await ask({op:'cubeSchedule',do:'delete',sid,confirm:true,version:view.version})
- assert.deepEqual([view.outcome,view.items,rows],['confirmed',[],[]])
+ // Without a list in the answer, nobody can say that the last one is gone. Reading again can.
+ assert.deepEqual([view,rows],[{outcome:'unknown'},[]])
+ assert.deepEqual((await ask({op:'cubeSchedule',do:'list'})).items,[])
  assert.deepEqual(cloud.writes(),['setSched_V2','setSched_V2','setSched_V2','setSched_V2'])
 })
 
@@ -122,6 +124,9 @@ test('a silent Cube, a lost answer and a refusal are told apart and never repeat
  let {version}=await ask({op:'cubeSchedule',do:'list'})
  cloud.data.setSched_V2=()=>({})
  let view=await ask({op:'cubeSchedule',...plan,version})
+ assert.deepEqual(view,{outcome:'unknown'})
+ cloud.data.getSched_V2=[]
+ view=await ask({op:'cubeSchedule',...plan,version:(await ask({op:'cubeSchedule',do:'list'})).version})
  assert.deepEqual([view.outcome,view.items],['different',[]])
  cloud.sent.length=0
  cloud.data.setSched_V2=()=>{cloud.silent.add('getSched_V2');return {}}

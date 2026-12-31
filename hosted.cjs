@@ -855,20 +855,28 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash(listing?'cube-read':'cube-write',r.gate.id),listing?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch,{direct}=client.cube
     const open=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&!r.erasing
-    // An answer without content is an empty list. No answer at all throws before this.
-    const rows=async()=>{const {name,data}=schedules.read(),got=await direct.read(name,data);return got&&typeof got==='object'&&!Object.keys(got).length?[]:got}
+    // The real Cube reported that it knows schedules and had none, without a list. That is
+    // enough to show an empty one. It is not enough to prove what a change did.
+    const rows=async()=>{const {name,data}=schedules.read();return direct.plain(name,data)}
+    const shape=got=>Array.isArray(got)?'list':String(got&&typeof got)
+    const none=got=>got==null||typeof got==='object'&&!Array.isArray(got)&&!Object.keys(got).length
     const present=view=>{
      if(!view.version)return view
-     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client}
+     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client,shape:seen}
      return {...view,version:s.schedules.token}
     }
+    let seen
     r.gate.cubeBusy=true
     try{
-     const [before,map]=await Promise.all([rows(),direct.map()])
+     const [first,map]=await Promise.all([rows(),direct.map()]),before=none(first)?[]:first
+     seen=shape(first)
      if(!open())return send(401)
      if(listing)return send(200,present(schedules.list(before,map)))
      let command
-     try{command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
+     try{
+      // An empty answer of another kind than the one on the page is no confirmation of it.
+      if(none(first)&&seen!==shown.shape)throw Object.assign(Error(),{code:'STALE'})
+      command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
      catch(e){
       if(e.code!=='STALE')throw e
       return send(200,present({...schedules.list(before,map),outcome:'stale'}))
@@ -878,7 +886,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      await direct.send(command.name,command.data).catch(()=>{})
      const after=await rows().catch(()=>null)
      if(!open())return send(401)
-     return send(200,present(schedules.result(command,after,map)))
+     seen=shape(after)
+     return send(200,present(schedules.result(command,after,map,before)))
     }catch(e){return send(400,{error:e.code==='INVALID'?'Check the time, days and rooms. Nothing was sent.':e.code==='UNREADABLE'?'Sweep can’t read the schedules on this Cube. Nothing was changed.':'No answer from your Cube. Check that it is online.'})}
     finally{r.gate.cubeBusy=false}
    }

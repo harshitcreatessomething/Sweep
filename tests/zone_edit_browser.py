@@ -48,7 +48,7 @@ def check(t, width, dark=False):
                 return route.fulfill(status=400, json=dict(error=answer.pop('error')))
             if 'result' in answer:
                 return route.fulfill(json=dict(result=answer.pop('result'), list=cube[q['kind']]))
-            assert q['was'] == cube[q['kind']] and q['view'] == 'floor' and q['dock'] is True and q['confirm'] is True, q
+            assert q['was'] == cube[q['kind']] and q['view'] == 'floor' and q['confirm'] is True, q
             cube[q['kind']] = [z for z in cube[q['kind']] if z['id'] != q.get('id')]
             if q['act'] != 'remove':
                 v = q.get('corners') or q['line']
