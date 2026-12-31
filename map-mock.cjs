@@ -11,11 +11,12 @@ EcovacsAPI.prototype.devices=async()=>[{class:'delg6a',did:'fake',resource:'r',n
 // data: command name -> payload, or a function of the request payload.
 // down: commands that answer HTTP 500. slow: command name -> delay in ms.
 // silent: commands that the robot ignores. The cloud still says ok, with no response.
-const cloud={data:{},down:new Set(),silent:new Set(),slow:{},sent:[]}
+// codes: command name -> the code in the answer of the robot. Anything but 0 is a refusal without effect.
+const cloud={data:{},down:new Set(),silent:new Set(),slow:{},codes:{},sent:[]}
 cloud.reset=()=>{
  cloud.headers={}
  cloud.data={getBattery:{value:64},getCleanInfo_V2:{state:'idle'},getChargeState:{isCharging:1}}
- cloud.down.clear();cloud.silent.clear();cloud.slow={};cloud.sent.length=0
+ cloud.down.clear();cloud.silent.clear();cloud.slow={};cloud.codes={};cloud.sent.length=0
 }
 // Everything that is not a read could move the robot or change a setting.
 cloud.writes=()=>cloud.sent.filter(name=>!/^get/i.test(name))
@@ -29,10 +30,10 @@ global.fetch=async(url,options)=>{
  cloud.sent.push(name)
  if(cloud.slow[name])await new Promise(resolve=>setTimeout(resolve,cloud.slow[name]))
  if(cloud.silent.has(name))return {ok:true,json:async()=>({ret:'ok',resp:null})}
- const value=cloud.data[name],data=typeof value==='function'?value(packet.payload?.body.data):value??{}
+ const value=cloud.codes[name]?undefined:cloud.data[name],data=typeof value==='function'?value(packet.payload?.body.data):value??{}
  // The cleaning log has an address and an envelope of its own.
  if(!packet.cmdName)return {ok:!cloud.down.has(name)&&new URL(url).pathname.endsWith('/lg/log.do'),status:500,json:async()=>data}
- return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{header:cloud.headers[name],body:{code:0,data}}})}
+ return {ok:!cloud.down.has(name),status:500,json:async()=>({result:'ok',resp:{header:cloud.headers[name],body:{code:cloud.codes[name]??0,data}}})}
 }
 
 // Room rows use the wire order: id, name, type, links, index, x, y.
