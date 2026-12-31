@@ -75,4 +75,6 @@ if __name__ == '__main__':
     if '--webkit' in sys.argv:
         FirstUseLogin.webkit = True
         sys.argv.remove('--webkit')
-    unittest.main()
+    result = unittest.main(exit=False).result
+    print('First-use login', 'passed' if result.wasSuccessful() else 'FAIL', flush=True)
+    sys.exit(not result.wasSuccessful())
