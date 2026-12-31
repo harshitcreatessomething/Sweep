@@ -460,11 +460,17 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }else if(q.op==='settings'){
    await check()
    const result={},signal=AbortSignal.timeout(6000)
-   const keys=['Mode','Suction','Water','Pattern','Passes']
+   const preferences={Mode:['mode',[0,1]],Suction:['speed',[0,1,1000]],Water:['amount',[0,1,2]],Passes:['count',[1,2]]}
+   const keys=hosted?Object.keys(preferences):['Mode','Suction','Water','Pattern','Passes']
    for(let i=0;i<keys.length&&!signal.aborted;i+=2){
+    if(hosted&&!q.current())break
     await Promise.allSettled(keys.slice(i,i+2).map(async key=>{
      const fields=project(key,await request(bot,checks[key][0],{},signal))
-     if(Object.keys(fields).length)result[key]=fields
+     if(hosted){
+      // Return only the setting the hosted controls can display and verify.
+      const [field,codes]=preferences[key],value=fields[field]
+      if(codes.some(n=>n===value||String(n)===value))result[key]={[field]:value}
+     }else if(Object.keys(fields).length)result[key]=fields
     }))
    }
    return result

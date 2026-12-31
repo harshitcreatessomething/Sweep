@@ -481,6 +481,81 @@ async function remotePair(t,now,options={}){
  return {a,b,read,login}
 }
 
+test('settings readback is owner-only and reads only the four hosted preferences',async t=>{
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ const {a,b,login}=await remotePair(t,()=>100000,{guests:['two@example.com']})
+ const settings={op:'settings'}
+ await a(settings,401)
+ await login(a)
+ await b({op:'login',country:'ca',email:'two@example.com',password:'fake'})
+ await b({op:'select',index:0})
+ await b(settings,403)
+ await a({...settings,binding:'stale'},401)
+ await a({...settings,action:'Start'},400)
+ Object.assign(cloud.data,{
+  getWorkMode:{mode:0,unknown:'private'},getSpeed:{speed:'1000'},
+  getWaterInfo:{amount:0,state:'ignored'},getCleanCount:{count:2}
+ })
+ cloud.sent.length=0
+ assert.deepEqual(await a(settings),{Mode:{mode:0},Suction:{speed:'1000'},Water:{amount:0},Passes:{count:2}})
+ assert.deepEqual(cloud.sent.sort(),['getCleanCount','getSpeed','getWaterInfo','getWorkMode'])
+ cloud.data.getWaterInfo={amount:false}
+ cloud.data.getCleanCount={count:'bad'}
+ cloud.silent.add('getSpeed')
+ assert.deepEqual(await a(settings),{Mode:{mode:0}})
+ const disabled=await remotePair(t,()=>100000,{enableRemote:false})
+ await disabled.login(disabled.a)
+ await disabled.a(settings,403)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('settings readback is throttled per robot across browsers and never creates a ticket',async t=>{
+ cloud.reset()
+ t.after(()=>cloud.reset())
+ let time=100000
+ const {a,b,login}=await remotePair(t,()=>time)
+ await login(a);await login(b)
+ for(let i=0;i<24;i++)assert.deepEqual(await a({op:'settings'}),{})
+ const calls=cloud.sent.length
+ await b({op:'settings'},429)
+ assert.equal(cloud.sent.length,calls)
+ time+=600000
+ assert.deepEqual(await b({op:'settings'}),{})
+ await b({op:'control',action:'Start'},400)
+ assert.deepEqual(cloud.writes(),[])
+})
+
+for(const action of ['Pause','Stop','logout','a setting change in another tab']){
+ test('settings readback discards a late result without delaying '+action,async t=>{
+  cloud.reset()
+  const {a,b,login,read}=await remotePair(t,()=>100000)
+  await login(a)
+  const other=action==='a setting change in another tab'
+  if(other)await login(b)
+  const started=Promise.withResolvers(),release=Promise.withResolvers(),mock=global.fetch
+  t.after(()=>{release.resolve();global.fetch=mock;cloud.reset()})
+  cloud.data.getWorkMode={mode:1}
+  global.fetch=async(url,options)=>{
+   if(JSON.parse(options.body).cmdName==='getWorkMode'){
+    started.resolve()
+    await release.promise
+   }
+   return mock(url,options)
+  }
+  const logout=action==='logout'
+  const pending=a({op:'settings'},logout?401:409)
+  await Promise.race([started.promise,pending.then(()=>assert.fail('No settings read'))])
+  await a({op:'settings'},409)
+  if(other)await b({op:'control',action:'Max',ticket:(await b(read)).ticket})
+  else await a(logout?{op:'logout'}:{op:'control',action})
+  assert.deepEqual(cloud.writes(),logout?[]:[other?'setSpeed':'clean_V2'])
+  release.resolve()
+  assert.equal((await pending).Mode,undefined)
+  assert.equal(cloud.sent.includes('getWaterInfo'),false)
+ })
+}
+
 test('Stop while the room list is being rechecked cancels the planned job',async()=>{
  const sent=[],gate=Promise.withResolvers(),started=Promise.withResolvers()
  const r={users:new Set(),client:{
