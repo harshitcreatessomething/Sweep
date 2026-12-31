@@ -12,7 +12,7 @@ from browser_checks import until
 from stop_browser import open_page, REACH
 
 # Check guidance the owner can actually see, not the text of hidden #error.
-GUIDANCE = """()=>[...document.querySelectorAll('#error,.doctorHome .doctorNext,#feedback,#account p,main p')]
+GUIDANCE = """()=>[...document.querySelectorAll('#error,#noStop,.doctorHome .doctorNext,#feedback,#account p,main p')]
  .some(e=>{
    const r=e.getBoundingClientRect()
    return r.width && r.height && r.top>=0 && r.bottom<=innerHeight &&
