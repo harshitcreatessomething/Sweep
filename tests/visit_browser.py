@@ -1,7 +1,7 @@
 """The owner's test record in Checks: starts only on a press, copies, and leaves with the owner."""
 import os
 from playwright.sync_api import sync_playwright
-from schedule_page_browser import fixture, SITE
+from schedule_page_browser import fixture, SITE, until
 
 
 def check(browser, width, height, scheme):
@@ -23,13 +23,13 @@ def check(browser, width, height, scheme):
     box.wait_for(state='visible')
     assert not asked
     box.locator('summary').click()
-    page.wait_for_function("document.querySelector('#testRecord [role=status]').textContent===''")
+    until(page, "document.querySelector('#testRecord [role=status]').textContent===''")
     page.get_by_role('button', name='Start recording').click()
     page.get_by_role('button', name='Copy record').click()
     field = box.locator('textarea')
     field.wait_for(state='visible')
     assert 'SENT   clean_V2' in field.input_value()
-    page.wait_for_function("/Copied|Select the text/.test(document.querySelector('#testRecord [role=status]').textContent)")
+    until(page, "/Copied|Select the text/.test(document.querySelector('#testRecord [role=status]').textContent)")
     assert box.locator('button:visible').count() == 2
     for code in ('gu', 'de', 'en'):
         page.evaluate("code=>window.sweepLanguage(code)", code)

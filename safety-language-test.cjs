@@ -15,6 +15,7 @@ const needed=['Stop','Stop all','Stop the Cube','You can still stop the Cube.',
  'Brake','Brake acknowledged. Check the Cube.','Move and brake acknowledged. Check the Cube.',
  'Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.',
  'No matching status in 25 seconds. Check the Cube before trying again.',
+ 'The Cube still reports cleaning. Press Stop again or use the button on the Cube.',
  ...['Start','Resume','Dock','room cleaning','spot cleaning'].map(late)]
 // Run the actual browser formatter with a detached document and no network.
 const page={window:{},document:{documentElement:{},createElement:()=>({add(){},setAttribute(){}}),

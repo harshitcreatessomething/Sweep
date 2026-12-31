@@ -1897,7 +1897,7 @@ function expireControls(){
    const stale=!(expect.sampleAt-expect.at>=15000)||now-expect.received>11000
    const result=startResult(expect,stale?{clean:'unknown'}:null,true)
    feedback(result.text,result.alert)
-  }else feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
+  }else feedback(expect.still||'No matching status in 25 seconds. Check the Cube before trying again.',true)
   expect=null
   controlTicket=null
   disarm()
@@ -1975,7 +1975,11 @@ function updateRemote(result,sent){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
    feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null
-  }else expireControls()
+  }else{
+   // An accepted Stop proves nothing. Say so as soon as fresh readings disagree with it.
+   if(expect.action!=='Dock'&&job()==='running'&&result.at-expect.at>=8000&&!expect.still)feedback(expect.still='The Cube still reports cleaning. Press Stop again or use the button on the Cube.',true)
+   expireControls()
+  }
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){

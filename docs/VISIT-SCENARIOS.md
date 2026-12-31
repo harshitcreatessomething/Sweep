@@ -35,7 +35,7 @@ Everything here was run against a simulated Cube only. The real Cube can answer 
 | The Cube does | Sweep says | Sent | What it means | Do next |
 |---|---|---|---|---|
 | It stops. | Idle · 64% battery | Stop | The Cube itself reports that it is idle. | Go on with the plan. |
-| It accepts the stop but still reports cleaning. | No matching status in 25 seconds. Check the Cube before trying again. | Stop | An accepted stop is no proof. The status line goes on saying "Cleaning". | Look at the Cube. If it still drives, use its power button at once. The test ends here. |
+| It accepts the stop but still reports cleaning. | The Cube still reports cleaning. Press Stop again or use the button on the Cube. | Stop | An accepted stop is no proof. Sweep says this after about 8 seconds, as soon as new readings disagree. | Look at the Cube. If it still drives, use its power button at once. The test ends here. |
 | It stands still but reports a paused job. | No matching status in 25 seconds. Check the Cube before trying again. | Stop | The Cube kept the job. A Resume would go on with it. | Press Stop once more. Note it. |
 | It gives no answer. | No confirmation. Check the Cube before trying again. Use its power button if needed. | Stop | Nobody knows whether the stop arrived. | If it still drives, use its power button. You can also press Stop again. |
 | The Yeedi cloud answers with an error every time. | No confirmation. Check the Cube before trying again. Use its power button if needed. | Stop | Stop from the phone does not work now. Every press sends one more stop. | Use the power button. The test ends here. |
@@ -51,7 +51,7 @@ Everything here was run against a simulated Cube only. The real Cube can answer 
 | The Cube does | Sweep says | Sent | What it means | Do next |
 |---|---|---|---|---|
 | Pause: it pauses. | Paused · 64% battery | Pause | The Cube reports the pause. | Wait 5 seconds, then Resume. |
-| Pause: it accepts it but goes on cleaning. | No matching status in 25 seconds. Check the Cube before trying again. | Pause | The pause had no effect. | Press Stop. |
+| Pause: it accepts it but goes on cleaning. | The Cube still reports cleaning. Press Stop again or use the button on the Cube. | Pause | The pause had no effect. | Press Stop. |
 | Pause: the job has just ended. | No matching status in 25 seconds. Check the Cube before trying again. | Pause | There was nothing to pause. The status line says "Idle". | Nothing to do. Go on. |
 | Pause: no answer. | No confirmation. Check the Cube before trying again. Use its power button if needed. | Pause | Nobody knows whether the pause arrived. | Look at the Cube. Press Stop if it goes on. |
 | Resume: it goes on. | Cleaning started. | Resume | The Cube reports cleaning again. | Press Stop. |
