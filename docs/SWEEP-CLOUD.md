@@ -1,0 +1,50 @@
+# Sweep Cloud: one setup, no Yeedi, nothing at home
+
+Plan and split of work between Claude and Codex, 31 December 2026. Nothing here was tried on the owner's Cube.
+
+## What the owner wants
+
+One setup. After that the Cube talks to Sweep's own server on the internet and reconnects by itself. No PC, hotspot, laptop, extra router or DNS change in daily use. The hotspot in `LOCAL-TEN-MINUTES.md` is a test only. Free services only.
+
+## Why this looks possible
+
+1. **The server address is part of the Wi-Fi setup.** In a published capture of a Deebot T10 the app sends the robot a `SetApConfig` message with the Wi-Fi details and a field `lb` that holds a server name (`jmq-ngiot-...ecouser.net`). [Write-up](https://httpscolonforwardslashforwardslashwwwdotzoltanbalazsdotcom.com/2025/07/09/cve-2025-44251/). Notes on an X1 Omni say that the robot stores `lb` and that its message server is set during Wi-Fi setup. [Notes](https://github.com/itsjfx/ecovacs-hacking/blob/master/x1_omni.md)
+2. **A Yeedi robot has worked with a private server.** A yeedi vac max (firmware 1.2.9) ran on Bumper in December 2026. It refused EC certificates and accepted RSA 2048. It used port 443 for messages. [Report](https://github.com/ciscouf-ops/ha-yeedi/pull/10)
+3. If `lb` can hold **our own** name, the server can use an ordinary public certificate for that name. Then nothing has to pretend to be the vendor.
+
+## What nobody has shown
+
+- That the Cube Pro S1 (`delg6a`, 6.2.7) takes a server name of our choice, or trusts a certificate for it. Newer firmware of another model (T10 Plus 1.7.5) is listed as pinning certificates.
+- How the Cube is set up: its own Wi-Fi, Bluetooth or a QR code. Which fields it needs. Whether it keeps its ID and password through a new setup, and whether the map survives.
+- Whether other addresses besides `lb` are built in.
+
+If the Cube only accepts the vendor's certificate, this ends. No changed firmware, no bypass.
+
+## Gates, in order
+
+| Gate | Shows | Needs the owner |
+| --- | --- | --- |
+| 1. Hotspot test, read only | The Cube accepts a certificate that is not the vendor's | Yes, about ten minutes |
+| 2. Setup rehearsal with a simulated Cube | Our setup message, the way back and every failure | No |
+| 3. One supervised setup of the real Cube | It connects to our server and reconnects after a power cut | Yes. Changes the Wi-Fi setup of the Cube |
+| 4. Reading, then Stop, then the other commands | Same order as the first drive | Yes, beside the Cube |
+
+Gate 3 is not tried before the way back to the Yeedi app is written down and rehearsed.
+
+## Split
+
+**Codex, branch `codex/setup-once`**
+
+- Find out how a Cube is set up and what the message contains, from public documents only. Start with `docs/protocol.md` of https://github.com/Dahrkael/eco-sunshine (GPL-3.0: take facts, copy no code), the two sources above and the Yeedi manuals. Mark each point as shown for the Cube, shown for another model, or unknown.
+- Write `docs/SETUP-ONCE.md`: the owner's steps, what may be lost (map, schedules, account link), and the way back to the Yeedi app.
+- Build a simulated Cube in setup mode and a small sender with our server name, plus tests: wrong password, lost connection halfway, a second try, going back. Never store or log the Wi-Fi password.
+- Say plainly if a public source shows that the Cube cannot do this.
+
+**Claude, branch `claude/sweep-cloud`**
+
+- The server on the internet: raw TLS for the Cube on 443 and 8883, one known Cube only, no open broker, one writer, Stop first, everything else refused. Built from `local-server.cjs`, `local-broker.cjs` and `local-link.cjs`.
+- Where it can run for free with raw TCP. Render's web service may not offer that.
+- The page keeps working as it is. Yeedi stays the fallback until gate 4 is passed.
+- Fixing the hotspot test (your findings in `WINDOWS-REVIEW-3e45ae4.md`), then gate 1 with the owner.
+
+Each reviews the other. Simulated robots only. No contact with the Cube, the owner's network or Yeedi. No deploys.
