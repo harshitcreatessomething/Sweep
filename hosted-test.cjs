@@ -59,6 +59,7 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  assert.equal((await A({op:'route',ids:['1'],base:'0',revision:current.revision})).after,2)
  const priority=await A({op:'route',ids:['1','0'],base:'0',graph:current.graph,focus:['0']})
  assert.deepEqual(priority.ids,['0','1'])
+ await A({op:'route',ids:['1'],base:'0',graph:current.graph,avoid:['0']},400)
  await A({op:'route',ids:['1'],base:'0',graph:current.graph+1,focus:['1']},400)
  await A({op:'route',ids:['1'],base:'0',graph:current.graph,focus:['0']},400)
  await A({op:'route',ids:['99'],base:'0',revision:current.revision},400)
@@ -105,10 +106,10 @@ test('hosted UI includes sign-in and editor without desktop pairing',()=>{
 test('map taps plan routes only on Route and disarm Drive before editing',()=>{
  const html=require('./web-page.cjs').page()
  const source=html.slice(html.indexOf('pickRoom=function(room)'),html.indexOf('new MutationObserver(highlightRoute)'))
- const events=[],result={}
- const $=id=>id==='targets'?{children:[{click:()=>events.push('pick')}]}:result
- const pick=(activeView,previous=false)=>new Function('activeView','floor','cover','$','edit','disarm',
-  'let pickRoom;'+source+';return pickRoom')(activeView,{previous},{rooms:[{id:'0'}]},$,()=>events.push('edit'),()=>events.push('disarm'))
+ const events=[],result={},avoided=new Set()
+ const $=id=>id==='avoidList'?{querySelectorAll:()=>[{value:'0',focus:()=>events.push('avoid')}]}:id==='targets'?{children:[{click:()=>events.push('pick')}]}:result
+ const pick=(activeView,previous=false)=>new Function('avoided','activeView','floor','cover','$','edit','disarm',
+  'let pickRoom;'+source+';return pickRoom')(avoided,activeView,{previous},{rooms:[{id:'0'}]},$,()=>events.push('edit'),()=>events.push('disarm'))
  pick(1)({room:'0'})
  pick(1,true)({room:'0'})
  pick(1)({room:'99'})
@@ -117,6 +118,10 @@ test('map taps plan routes only on Route and disarm Drive before editing',()=>{
  pick(4)({room:'0'})
  pick(0)({room:'0'})
  assert.deepEqual(events,['pick','disarm','edit','edit'])
+ avoided.add('0')
+ pick(1)({room:'0'})
+ assert.equal(result.open,true)
+ assert.deepEqual(events,['pick','disarm','edit','edit','avoid'])
 })
 
 test('position is scoped to the selected floor and does not require a changed map revision',async t=>{

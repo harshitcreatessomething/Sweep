@@ -19,3 +19,28 @@ Use the repository's npm test on Node 24. Validate the iOS build separately in X
 ## Appearance
 
 Open Map layers and appearance to choose Cloud blue or Warm clay. The native dashboard remembers your choice on this device. The hosted controls retain their existing design.
+
+## Follow the Cube
+
+Tap the location arrow to centre the map on new readings. Drag to explore, or tap Fit floor to reset. Following stops after 15 seconds without a fresh fix. A room name appears only when a fresh position falls clearly inside one reported or edited room. VoiceOver can adjust zoom on the floor plan and reads room sizes when available.
+
+Recent positions shows up to 100 reported samples from the past five minutes of cleaning as fading dots. Gaps stay empty. The dots do not measure cleaned area. Hide them from Map layers and appearance. This preference stays on the device.
+
+Run the offline checks on a machine with Swift 5.9 or newer from the repository root.
+
+```sh
+swiftc ios/Sweep.swiftpm/FloorFrame.swift ios/Tests/TrackingChecks.swift -o /tmp/sweep-checks
+/tmp/sweep-checks
+```
+
+## Inspect a room
+
+Tap the coloured area, including a small room with no visible label, to see its name and approximate floor area when available. Zoom in first for a more precise tap. Shared edges and overlapping shapes are deliberately left unselected. Tap again, tap outside or use Fit floor to dismiss. Changing floors or hiding room colours clears the selection. Inspecting a room only changes the view on this device.
+
+Tap **Rooms** to search by name with the keyboard or VoiceOver. Selecting a result turns on room colours, stops following and fits that outline within the zoom limits. The list excludes rooms with missing or flat outlines. A floor change closes the directory. Use **Fit floor** to see the whole map again, or the location arrow to resume following a fresh robot position.
+
+On a Mac with Xcode, run `bash ios/check.sh` from the repository root to run the map checks and link the iOS Simulator executable. This command leaves the app closed.
+
+## Simulator layout check
+
+Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or newer simulator runtime. The script creates and removes a temporary simulator. It builds a separate test application from the map views and a synthetic room. The sign-in view, web bridge and network client are excluded. It checks for room and action colours at four viewport sizes, including landscape. This catches empty or severely collapsed maps. It cannot judge readability, VoiceOver output or physical device gestures.

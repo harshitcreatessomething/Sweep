@@ -362,7 +362,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    if(q.op==='route'){
     if(!limit(hash('plans',r.id),45))return send(429)
-    try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
+    try{return send(200,r.client.coverage().route(q))}catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
     // This browser's only copy may be of another floor. Leave it alone, and allow

@@ -1,29 +1,6 @@
 import SwiftUI
 import WebKit
 
-struct FloorFrame: Decodable {
-    struct Fix: Decodable {
-        let x, y, age: Double
-    }
-    struct Anchor: Decodable { let x, y, width: Double }
-    struct Room: Decodable {
-        let anchor: Anchor
-        let name: String
-        let points: [[Double]]
-    }
-    let state: String
-    let battery: Int?
-    let location: Fix?
-    let walls: [[[Double]]]
-    let rooms: [Room]
-    var received = Date()
-    enum CodingKeys: String, CodingKey { case state, battery, location, walls, rooms }
-    func age(_ now: Date) -> Int {
-        guard let location else { return 120 }
-        return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
-    }
-}
-
 // The existing sign-in and controls stay inside their original HTTPS origin.
 // The native view receives a display frame, never a credential or control ticket.
 struct Portal: UIViewRepresentable {
@@ -62,9 +39,7 @@ struct Portal: UIViewRepresentable {
                   let bytes = try? JSONSerialization.data(withJSONObject: message.body),
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
-                  (next.walls + next.rooms.map(\.points)).allSatisfy({ line in
-                      line.allSatisfy { $0.count == 2 && $0.allSatisfy { abs($0) < 1_000_000 } }
-                  }) else { return }
+                  next.isValid else { return }
             if owner.frame == nil { owner.showing = false }
             owner.frame = next
         }
@@ -110,84 +85,165 @@ enum Finish: String, CaseIterable {
 
 struct Plan: View {
     let frame: FloorFrame
-    let age: Int
-    let rooms: Bool
+    let date: Date
+    let showTrail: Bool
+    private var age: Int { frame.age(date) }
+    @State private var inspected: FloorFrame.Room?
+    @State private var following = false
+    @State private var focus: CGPoint?
+    private var target: CGPoint? {
+        guard age < 15, let fix = frame.location else { return nil }
+        return CGPoint(x: fix.x, y: fix.y)
+    }
+    private var roomSummary: String {
+        frame.rooms.map { room in
+            guard let area = room.area, area > 0 else { return room.name }
+            return room.name + ", " + area.formatted(.number.precision(.fractionLength(1))) + " square metres"
+        }.joined(separator: ", ")
+    }
+    private func fit() {
+        inspected = nil
+        following = false
+        scale = 1
+        offset = .zero
+        focus = nil
+    }
+    @Binding var rooms: Bool
+    @State private var browsing = false
     let finish: Finish
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var drag: CGSize = .zero
-    var body: some View {
-        ZStack {
-            Canvas { context, size in
-                let points = (frame.walls + frame.rooms.map(\.points)).flatMap { $0 }
-                let xs = points.map { $0[0] }, ys = points.map { $0[1] }
-                guard let left = xs.min(), let right = xs.max(),
-                      let top = ys.max(), let bottom = ys.min() else { return }
-                let unit = max(0.01, min((size.width - 56) / max(1, right-left),
-                                         (size.height - 56) / max(1, top-bottom))) * min(5, max(1, scale * pinch))
-                func project(_ x: Double, _ y: Double) -> CGPoint {
-                    CGPoint(x: size.width/2 + offset.width + drag.width + (x-(left+right)/2)*unit,
-                            y: size.height/2 + offset.height + drag.height - (y-(top+bottom)/2)*unit)
-                }
-                func line(_ points: [[Double]]) -> Path {
-                    var path = Path()
-                    path.addLines(points.map { project($0[0], $0[1]) })
-                    return path
-                }
-                if rooms {
-                    let palette = finish.rooms
-                    for (index, room) in frame.rooms.enumerated() {
-                        context.fill(line(room.points), with: .color(palette[index % palette.count]))
-                    }
-                }
-                // Each reported wall is an open path. No closing strokes across doors.
-                for wall in frame.walls {
-                    context.stroke(line(wall), with: .color(finish.ink),
-                                   style: StrokeStyle(lineWidth: 2.6, lineCap: .butt, lineJoin: .round))
-                }
-                if rooms {
-                    var occupied: [CGRect] = []
-                    if let fix = frame.location, age < 120 {
-                        let p = project(fix.x, fix.y)
-                        occupied.append(CGRect(x:p.x-18,y:p.y-18,width:36,height:36))
-                    }
-                    for room in frame.rooms {
-                        let center = project(room.anchor.x,room.anchor.y)
-                        let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(finish.ink))
-                        let box = label.measure(in: CGSize(width: 500, height: 100))
-                        let rect = CGRect(x:center.x-box.width/2, y:center.y-box.height/2,
-                                          width:box.width, height:box.height).insetBy(dx:-3,dy:-2)
-                        if rect.width < room.anchor.width * unit && !occupied.contains(where:{ $0.intersects(rect) }) {
-                            occupied.append(rect)
-                            context.draw(label, at:center)
-                        }
-                    }
-                }
-                if let fix = frame.location, age < 120 {
-                    let p = project(fix.x,fix.y)
-                    let shade = age < 15 ? finish.accent : finish.muted
-                    func disk(_ r: CGFloat) -> Path {
-                        Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
-                    }
-                    context.fill(disk(21), with:.color(shade.opacity(0.18)))
-                    context.fill(disk(12), with:.color(.white))
-                    context.stroke(disk(12), with:.color(shade),lineWidth:2)
-                    context.fill(disk(4), with:.color(shade))
+    private func projection(_ size: CGSize) -> FloorProjection? {
+        FloorProjection(frame: frame, size: size, zoom: scale * pinch,
+                        focus: focus, offset: offset, drag: drag)
+    }
+
+    private func map(size viewport: CGSize) -> some View {
+        Canvas { context, size in
+            guard let layout = projection(size) else { return }
+            let project = layout.project
+            let unit = layout.unit
+            func line(_ points: [[Double]]) -> Path {
+                var path = Path()
+                path.addLines(points.map { project($0[0], $0[1]) })
+                return path
+            }
+            if rooms {
+                let palette = finish.rooms
+                for (index, room) in frame.rooms.enumerated() {
+                    let colour = inspected == room ? finish.accent.opacity(0.46) : palette[index % palette.count]
+                    context.fill(line(room.points), with: .color(colour))
                 }
             }
-            .contentShape(Rectangle())
-            .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
-                state = value.magnification
-            }.onEnded { scale = min(5,max(1,scale * $0.magnification)) })
-            .simultaneousGesture(DragGesture().updating($drag) { value, state, _ in
-                state = value.translation
-            }.onEnded {
-                offset.width += $0.translation.width
-                offset.height += $0.translation.height
-            })
-            .clipped()
-            .accessibilityLabel("Floor plan, "+frame.rooms.map(\.name).joined(separator: ", "))
+            if showTrail {
+                for sample in frame.recent(at: date) {
+                    let p = project(sample.x, sample.y)
+                    let dot = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
+                    let elapsed = max(0, date.timeIntervalSince(frame.received))
+                    let opacity = 1 - 0.72 * (sample.age / 1000 + elapsed) / 300
+                    context.fill(dot, with: .color(finish.accent.opacity(opacity)))
+                    context.stroke(dot, with: .color(.white.opacity(opacity)), lineWidth: 1)
+                }
+            }
+            // Each reported wall is an open path. No closing strokes across doors.
+            for wall in frame.walls {
+                context.stroke(line(wall), with: .color(finish.ink),
+                               style: StrokeStyle(lineWidth: 2.6, lineCap: .butt, lineJoin: .round))
+            }
+            if rooms {
+                var occupied: [CGRect] = []
+                if let fix = frame.location, age < 120 {
+                    let p = project(fix.x, fix.y)
+                    occupied.append(CGRect(x:p.x-18,y:p.y-18,width:36,height:36))
+                }
+                for room in frame.rooms {
+                    let center = project(room.anchor.x,room.anchor.y)
+                    let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(finish.ink))
+                    let box = label.measure(in: CGSize(width: 500, height: 100))
+                    let rect = CGRect(x:center.x-box.width/2, y:center.y-box.height/2,
+                                      width:box.width, height:box.height).insetBy(dx:-3,dy:-2)
+                    if rect.width < room.anchor.width * unit && !occupied.contains(where:{ $0.intersects(rect) }) {
+                        occupied.append(rect)
+                        context.draw(label, at:center)
+                    }
+                }
+            }
+            if let fix = frame.location, age < 120 {
+                let p = project(fix.x,fix.y)
+                let shade = age < 15 ? finish.accent : finish.muted
+                func disk(_ r: CGFloat) -> Path {
+                    Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
+                }
+                context.fill(disk(21), with:.color(shade.opacity(0.18)))
+                context.fill(disk(12), with:.color(.white))
+                context.stroke(disk(12), with:.color(shade),lineWidth:2)
+                context.fill(disk(4), with:.color(shade))
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
+            state = value.magnification
+        }.onEnded { scale = min(5,max(1,scale * $0.magnification)) })
+        .simultaneousGesture(DragGesture().updating($drag) { value, state, _ in
+            state = value.translation
+        }.onEnded {
+            following = false
+            offset.width += $0.translation.width
+            offset.height += $0.translation.height
+        })
+        .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+            guard rooms, let layout = projection(viewport) else { return }
+            let hit = frame.room(containing: layout.floorPoint(tap.location))
+            inspected = hit == inspected ? nil : hit
+        })
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rooms ? "Floor plan, " + roomSummary : "Reported walls")
+        .accessibilityValue("Zoom \(Int(scale * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: scale = min(5, scale + 0.5)
+            case .decrement: scale = max(1, scale - 0.5)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func detail(_ room: FloorFrame.Room) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.name).font(.subheadline.bold()).lineLimit(2)
+                if let area = room.area, area > 0 {
+                    Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
+                        .font(.caption).foregroundStyle(finish.muted)
+                }
+            }.accessibilityElement(children: .combine)
+            Button { inspected = nil } label: {
+                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+            }.accessibilityLabel("Close room details")
+        }
+        .padding(.leading, 14).padding(.vertical, 4)
+        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    var body: some View {
+        ZStack {
+            GeometryReader { proxy in
+                map(size: proxy.size)
+                    .sheet(isPresented: $browsing) {
+                        RoomDirectory(frame: frame, finish: finish, selected: inspected) { room in
+                            guard let camera = frame.camera(for: room, size: proxy.size) else { return }
+                            following = false
+                            rooms = true
+                            inspected = room
+                            offset = .zero
+                            focus = camera.centre
+                            scale = camera.zoom
+                        }
+                    }
+            }
             if frame.walls.isEmpty && (!rooms || frame.rooms.isEmpty) {
                 VStack(spacing:12) {
                     Image(systemName:"square.dashed").font(.system(size:36, weight:.medium))
@@ -200,10 +256,65 @@ struct Plan: View {
                 }.allowsHitTesting(false)
             }
         }
-        .overlay(alignment:.bottomTrailing) {
-            Button { scale = 1; offset = .zero } label: {
-                Image(systemName:"scope").frame(width:46,height:46)
-            }.foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3).accessibilityLabel("Fit floor").padding(16)
+        .onChange(of: rooms) { _, visible in
+            if !visible { inspected = nil }
+        }
+        .onChange(of: frame.rooms) { _, updated in
+            if let inspected, !updated.contains(inspected) { self.inspected = nil }
+            if updated.isEmpty { browsing = false }
+        }
+        .onChange(of: target) { _, next in
+            guard following else { return }
+            if let next { focus = next } else { following = false }
+        }
+        .overlay(alignment: .topLeading) {
+            if !frame.directory("").isEmpty {
+                Button {
+                    browsing = true
+                } label: {
+                    Label("Rooms", systemImage: "list.bullet")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.white, in: Capsule())
+                }
+                .foregroundStyle(finish.accent)
+                .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3)
+                .accessibilityHint("Search for a room and locate it on the floor plan.")
+                .padding(16)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            HStack(spacing: 8) {
+                if rooms, let inspected, frame.rooms.contains(inspected) {
+                    detail(inspected)
+                    Spacer(minLength: 0)
+                }
+                Button(action: fit) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 46, height: 46).background(.white, in: Circle())
+                }.accessibilityLabel("Fit floor")
+                Button {
+                    guard let target else { return }
+                    following.toggle()
+                    if following {
+                        inspected = nil
+                        focus = target
+                        scale = max(2, scale)
+                        offset = .zero
+                    }
+                } label: {
+                    Image(systemName: following ? "location.fill" : "location")
+                        .frame(width: 46, height: 46)
+                        .foregroundStyle(following ? Color.white : finish.accent)
+                        .background(following ? finish.accent : Color.white, in: Circle())
+                }
+                .disabled(target == nil)
+                .opacity(target == nil ? 0.42 : 1)
+                .accessibilityLabel(following ? "Stop following robot" : "Follow robot")
+                .accessibilityHint("Centres the map on fresh positions. Drag to stop following.")
+            }
+            .foregroundStyle(finish.accent)
+            .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3).padding(16)
         }
     }
 }
@@ -211,57 +322,78 @@ struct Plan: View {
 struct Dashboard: View {
     let frame: FloorFrame
     @Binding var showing: Bool
+    @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     var body: some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let age = frame.age(tick.date)
+            let place = frame.room(at: tick.date)?.name ?? "Position received"
             let stale = tick.date.timeIntervalSince(frame.received) >= 15
-            VStack(spacing:0) {
-                HStack {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("My home").font(.largeTitle.bold()).tracking(-1)
-                        Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
-                            .foregroundStyle(finish.muted)
-                    }
-                    Spacer()
-                    Menu {
-                        Toggle("Room colours",isOn:$showRooms)
-                        Picker("Appearance",selection:$finish) {
-                            ForEach(Finish.allCases,id: \.self) { style in
-                                Text(style.rawValue).tag(style)
+            GeometryReader { viewport in
+                let wide = viewport.size.width > viewport.size.height && viewport.size.width >= 550
+                let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                    VStack(spacing: 0) {
+                        HStack {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text("My home").font(.largeTitle.bold()).tracking(-1)
+                                Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
+                                    .foregroundStyle(finish.muted)
                             }
-                        }
-                    } label: {
-                        Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
-                            .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
-                    }.accessibilityLabel("Map layers and appearance")
-                }.padding(.horizontal,22)
-                Plan(frame:frame,age:age,rooms:showRooms,finish:finish)
-                VStack(alignment:.leading,spacing:16) {
-                    HStack {
-                        VStack(alignment:.leading,spacing:4) {
-                            Text("Yeedi Cube").font(.title2.bold())
-                            Text(stale ? "Waiting for status" : frame.state).foregroundStyle(finish.muted)
-                        }
-                        Spacer()
-                        if !stale, let level = frame.battery {
-                            Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
-                                .foregroundStyle(finish.accent).monospacedDigit()
-                        }
+                            Spacer()
+                            Menu {
+                                Toggle("Room colours",isOn:$showRooms)
+                                Toggle("Recent positions · 5 min", isOn: $showTrail)
+                                Picker("Appearance",selection:$finish) {
+                                    ForEach(Finish.allCases,id: \.self) { style in
+                                        Text(style.rawValue).tag(style)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
+                                    .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
+                            }.accessibilityLabel("Map layers and appearance")
+                        }.padding(.horizontal,22)
+                        Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
+                            .id(frame.floorVersion)
                     }
-                    Label(age >= 120 ? "Position unavailable" :
-                            (age >= 15 || stale ? "Last seen \(age)s ago" : "Position received \(age)s ago"),
-                          systemImage:"location.fill").font(.subheadline).monospacedDigit()
-                        .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
-                    Button { showing = true } label: {
-                        Label("Open controls",systemImage:"slider.horizontal.3")
-                            .font(.headline).frame(maxWidth:.infinity,minHeight:54)
-                            .foregroundStyle(.white).background(finish.action,in:Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
+                    ViewThatFits(in: .vertical) {
+                        statusPanel(age: age, place: place, stale: stale).fixedSize(horizontal: false, vertical: true)
+                        ScrollView { statusPanel(age: age, place: place, stale: stale) }
                     }
-                }.padding(24).background(.white,in:RoundedRectangle(cornerRadius:32)).shadow(color:finish.ink.opacity(0.08),radius:15,y:6).padding(12)
+                    .frame(width: wide ? min(340, viewport.size.width * 0.45) : nil)
+                    .frame(maxHeight: wide ? nil : viewport.size.height * 0.52)
+                }
             }
         }.background(finish.canvas.ignoresSafeArea()).foregroundStyle(finish.ink).tint(finish.accent).preferredColorScheme(.light)
+    }
+
+    private func statusPanel(age: Int, place: String, stale: Bool) -> some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Yeedi Cube").font(.title2.bold())
+                    Text(stale ? "Waiting for status" : frame.state).foregroundStyle(finish.muted)
+                }
+                Spacer()
+                if !stale, let level = frame.battery {
+                    Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
+                        .foregroundStyle(finish.accent).monospacedDigit()
+                }
+            }
+            Label(age >= 120 ? "Position unavailable" :
+                    (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
+                  systemImage:"location.fill").font(.subheadline).monospacedDigit()
+                .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
+            Button { showing = true } label: {
+                Label("Open controls",systemImage:"slider.horizontal.3")
+                    .font(.headline).frame(maxWidth:.infinity,minHeight:54)
+                    .foregroundStyle(.white).background(finish.action,in:Capsule())
+            }
+        }.padding(24).background(.white,in:RoundedRectangle(cornerRadius:32)).shadow(color:finish.ink.opacity(0.08),radius:15,y:6).padding(12)
     }
 }
 
