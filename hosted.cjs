@@ -11,7 +11,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
  const remote=enableRemote===true&&!!testEmail
- const {control,interrupt}=require('./remote.cjs')
+ const {control,interrupt,sampleStatus}=require('./remote.cjs')
  const boxes=require('./sleep.cjs').envelopes(key,origin)
  const ticketScope='session-v1/'+(testEmail||'')
  // Older releases recognize only the owner scope. A rollback must never turn
@@ -21,13 +21,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
+ const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  function start(country,saved,guest=null){
   let mapStore
   const hosted={remote,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
-   const source=privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
-   mapStore=boxes.cache(alias,source)
+   mapStore=boxes.cache(alias,disk(alias))
    return book(mapStore)
   }}
   return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
@@ -39,6 +39,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const alias=hash('map',s.country,r.client.identity(),r.client.device())
   s.pending=boxes.unpack(alias,value)
   s.hold=!s.pending
+  // A copy from before the owner deleted everything must not bring it back.
+  if(s.pending&&newest(s.pending)<=(s.erasedAt||0))s.pending=null
  }
  function settle(s){
   const old=s.pending,r=s.robot
@@ -53,9 +55,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
  async function syncCloud(r,urgent=false,last=false){
   if(!archive)return 'off'
+  if(r.erasing)return 'pending'
   const client=r.client,mid=client.floor()?.active()
   if(!mid||mid==='0')return 'waiting'
-  const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r
+  const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r&&!r.erasing
   if(r.syncing){
    if(!urgent)return 'pending'
    do await r.syncing
@@ -87,6 +90,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      c.expected=row.version
      if(empty)c.saved=r.archive()?.version
      }
+    }else if(c.saved){
+     // It was there and is gone: deleted by another process. Do not write it back.
+     c.retry=Infinity
+     return c.status='erased'
     }else c.expected=null
    }
    const packet=r.archive()
@@ -95,6 +102,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(packet.version===c.saved)return 'saved'
    // Coalesce position samples. A room edit bypasses this delay.
    if(!urgent&&c.next>now())return 'pending'
+   if(!c.indexed){
+    await update(indexId(alias),old=>old?.mids?.includes(mid)?null:{mids:[...(old?.mids||[]),mid]})
+    c.indexed=true
+    if(!current())return 'waiting'
+   }
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
     // Another process saved first. Merge its row and try once more now, because
     // this process may be the one that a deploy is about to end.
@@ -128,6 +140,63 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    unsent.delete(family)
   }catch{} // The minute timer and shutdown try again.
  }
+ // Deleting stored data. The index names every floor saved for one Cube, so that a
+ // deletion also reaches floors the Cube no longer reports. The marker keeps older
+ // remembered logins and browser copies from bringing the data back.
+ const indexId=alias=>hash('archive-index-v1',alias),markerId=(country,uid)=>hash('erased-v1',country,uid)
+ const erasures=new Map()
+ async function update(id,change){
+  for(let i=0;i<3;i++){
+   const row=await archive.get(id),old=row&&boxes.open(id,row.value)
+   if(row&&!old)return // Sealed with another key. Leave it alone.
+   const next=change(old)
+   if(!next||await archive.put(id,boxes.seal(id,next),row?row.version:null,crypto.randomUUID()))return
+  }
+  throw Error('Archive busy')
+ }
+ async function erasedAt(country,uid){
+  const id=markerId(country,uid),row=archive&&await archive.get(id)
+  return Math.max(erasures.get(id)||0,row&&boxes.open(id,row.value)?.at||0)
+ }
+ const newest=copy=>Math.max(copy.floor?.at||0,copy.floor?.wallsAt||0,copy.grid?.last||0,...Object.values(copy.floor?.editTimes||{}))
+ const moving=['clean','cleaning','working','goCharging','goCharge','washing']
+ async function erase(s){
+  const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
+  const mine=x=>x.country===country&&x.client.identity()===uid
+  const robots=[...active.values()].filter(mine)
+  // Signing out takes Stop away. Never do that to a Cube that is on its way.
+  if(robots.some(r=>r.pending||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
+  const cubes=s.devices.map(d=>hash('map',country,uid,s.client.deviceIdAt(d.index)))
+  const floors=new Map(cubes.map(alias=>[alias,new Set()]))
+  for(const r of robots){
+   const alias=hash('map',country,uid,r.client.device()),mid=r.client.floor()?.active()
+   if(!floors.has(alias))floors.set(alias,new Set())
+   if(mid&&mid!=='0')floors.get(alias).add(mid)
+  }
+  const at=now()
+  try{
+   for(const r of robots)r.erasing=true
+   await Promise.all(robots.map(r=>r.syncing))
+   if(archive){
+    await archive.erase([])
+    await update(marker,()=>({at}))
+    const ids=[]
+    for(const [alias,mids] of floors){
+     const row=await archive.get(indexId(alias))
+     for(const mid of row&&boxes.open(indexId(alias),row.value)?.mids||[])mids.add(mid)
+     ids.push(indexId(alias),...[...mids].map(mid=>hash('archive-v1',alias,mid)))
+    }
+    await archive.erase(ids)
+   }
+  }catch{
+   for(const r of robots)r.erasing=false
+   return {error:'Sweep could not confirm the deletion. Your data may still be stored. Try again later.'}
+  }
+  erasures.set(marker,at)
+  for(const peer of [...sessions.values()])if(peer===s||!peer.verify&&mine(peer))forget(peer)
+  for(const [alias,mids] of floors)for(const mid of mids)for(const id of [mid,'track:'+mid])disk(alias).remove(id)
+  return {erased:true,cacheIds:s.devices.map(d=>d.cacheId)}
+ }
  const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
@@ -141,7 +210,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
-   if(!r.users.size&&archive&&!stopping)void syncCloud(r,true,true).catch(()=>{}).then(end).catch(()=>{})
+   if(!r.users.size&&archive&&!stopping&&!r.erasing)void syncCloud(r,true,true).catch(()=>{}).then(end).catch(()=>{})
    else end()
   }else s.client.disconnect()
   s.closed=true
@@ -167,8 +236,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    client.handle({op:'mapFeed',since:-1}).then(async result=>{
     if(!current())return
     r.receiver=result.status
-    const state=await client.handle({op:'read'})
-    if(current()){r.state=state;r.at=now();void syncCloud(r)}
+    await sampleStatus(r,now,current)
+    if(current()&&r.state)void syncCloud(r)
    }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
   }
  }
@@ -249,6 +318,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(!s.client.identity()||!result.devices)throw Error()
      const window=ticketWindow(now(),t)
      if(!window||signedOut.has(t.family||token)||res.destroyed)throw Error()
+     let erased
+     try{erased=await erasedAt(s.country,s.client.identity())}catch{s.client.disconnect();s=null;return send(503)}
+     // This login was remembered before the owner deleted everything.
+     if((t.absolute??t.until)-30*86400000<erased){issue('',0);throw Error()}
      s.devices=deviceList(s,result.devices);s.until=window.until;s.remember=true
      establish(t)
     }catch{s.client.disconnect();return send(200,{login:true,expired:true})}
@@ -315,8 +388,19 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(s.verify)return send(403)
+   if(q.op==='erase'){
+    if(q.confirm!==true)return send(400)
+    if(!limit(hash('erase',s.country,s.client.identity()),6))return send(429)
+    const result=await erase(s)
+    if(!result.erased)return send(409,result)
+    issue('',0)
+    return send(200,result)
+   }
    if(q.op==='select'&&!s.robot){
     if(!s.devices.some(d=>d.index===q.index&&d.allowed))return send(400)
+    // Only a browser copy needs this answer, so opening the Cube never waits for the
+    // archive without one. While the archive is down that copy is the only one: keep it.
+    const erased=q.backup?erasedAt(s.country,s.client.identity()).catch(()=>0):0
     const state=await s.client.handle({op:'select',index:q.index})
     if(s.closed){s.client.disconnect();return send(401)}
     const id=hash('live',s.country,s.client.identity(),s.client.device())
@@ -324,7 +408,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
      if(!robot.state&&!robot.busy&&!robot.pending){
-      robot.client.disconnect();robot.cloud=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
+      robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
       for(const peer of robot.users)peer.client=s.client
      }else{s.client.disconnect();s.client=robot.client}
     }
@@ -333,11 +417,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      active.set(id,robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
-    if(q.backup)offer(s,q.backup)
+    if(q.backup){
+     s.erasedAt=await erased
+     if(s.closed)return send(401)
+     offer(s,q.backup)
+    }
     return send(200,{selected:true,cacheId:s.cacheId,resumable:s.resumable})
    }
    const r=s.robot
-   if(!r)return send(409)
+   // Nothing newer than the deletion may leave while it runs. Stop still works above.
+   if(!r||r.erasing)return send(409)
    if(q.op==='restoreMap'){
     if(!limit(hash('restoreMap',s.token),40))return send(429)
     if(q.file===true){
@@ -348,6 +437,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const cloud=await syncCloud(r,true)
      return send(200,{accepted:true,cloud})
     }
+    s.erasedAt??=await erasedAt(s.country,s.client.identity()).catch(()=>0)
+    if(s.closed)return send(401)
     offer(s,q.backup)
     return send(200,{accepted:!!s.pending})
    }
@@ -356,6 +447,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const ready=settle(s)
     const cloud=await syncCloud(r)
     const location=await r.client.coverage()?.currentPosition(r.client.floor()?.active())??null
+    if(r.erasing)return send(409)
     // Never leave a renewal header on a read that raced with sign-out.
     if(s.closed||s.until<=now())return send(401)
     renew()
@@ -410,6 +502,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      const floor=r.client.floor().edit(q),backup=other?{held:true}:r.archive()
      const cloud=await syncCloud(r,true)
      if(s.closed)return send(401)
+     if(r.erasing)return send(409)
      return send(200,{floor,backup,cloud})
     }catch{return send(409)}
    }

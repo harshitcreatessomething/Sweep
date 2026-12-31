@@ -14,11 +14,17 @@ function storage(env,send=fetch){
    if(data.version!==body.version)throw Error('Archive write not confirmed')
    return true
   }
+  if(body.op==='erase'){
+   if(data.erased!==body.ids.length)throw Error('Archive deletion not confirmed')
+   return true
+  }
   const row=data.row
   if(row===null)return null
   if(!row||typeof row.value!=='string'||row.value.length>1900000||typeof row.version!=='string'||!row.version)throw Error('Invalid archive row')
   return row
  }
- return {get:id=>request({op:'read',id}),put:(id,value,expected,version)=>request({op:'save',id,value,expected,version})}
+ return {get:id=>request({op:'read',id}),put:(id,value,expected,version)=>request({op:'save',id,value,expected,version}),
+  // An older Worker answers 400, which throws. Try an empty list before relying on it.
+  erase:ids=>request({op:'erase',ids})}
 }
 module.exports={storage}

@@ -1,0 +1,50 @@
+'use strict'
+// Common Ecovacs codes from the pinned adapter. The exact hardware varies,
+// so retain the reported number and never infer a part for an unknown code.
+function startResult(watch,state,deadline=false){
+ const faultNames={
+  101:'low battery',102:'Cube lifted',103:'drive wheel problem',104:'dirty drop sensors',
+  105:'Cube stuck',108:'side brush tangled',109:'main brush tangled',110:'dust bin missing',
+  111:'bumper stuck',114:'dust bin full',126:'water tank missing',301:'clean water tank empty',
+  302:'dirty water tank full',303:'clean water tank missing',304:'dirty water tank missing',
+  305:'dirty water tank full',312:'dust bag full',1024:'low battery',2036:'obstacle detected'
+ }
+ const codes=values=>Array.isArray(values)?values.filter(n=>Number.isSafeInteger(n)&&n>0&&![100,1021,1061,1071,1094].includes(n)):[]
+ if(state){
+  watch.latest=state
+  const seen=[...codes(state.startFaults),...codes(state.faults)]
+  if(seen.length)watch.codes=[...new Set([...(watch.codes||[]),...seen])].slice(-8)
+  if(state.startAlert||state.clean==='error')watch.alertSeen=true
+ }
+ const last=watch.latest||{},active=codes(last.faults)
+ const running=['clean','cleaning','working'].includes(last.clean)
+ const reported=active.length?active:watch.codes||[]
+ const fault=reported.length||watch.alertSeen
+ const cleared=fault&&!active.length&&last.clean!=='error'&&Array.isArray(last.faults)
+ const details=reported.map(n=>(faultNames[n]||'code')+' ('+n+')').join(', ')
+ const warning=fault?' '+(cleared?'A brief fault cleared':'The Cube reported a fault')+(details?' — '+details:'')+'.':''
+ const room=watch.roomIds?.length
+ const ids=last.jobIds||[]
+ const mismatch=room&&ids.length&&ids.join()!==watch.roomIds.join()
+ if(running&&last.dock==='charging'&&!watch.started&&!mismatch){
+  const text=deadline?'Start unconfirmed after 25 seconds.':'Checking for cleaning…'
+  return {text:text+' The Cube reports cleaning but is still on the dock.'+warning+' Check the Cube in person.',alert:true,done:deadline}
+ }
+ if(running||watch.started){
+  if(running)watch.started=true
+  const note=mismatch?' Different room order reported (room mismatch).':room&&!ids.length?' The Cube has not confirmed the rooms.':''
+  const alert=!!(fault||note)
+  return {text:'Cleaning started.'+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||!room||ids.length)}
+ }
+ if(!deadline)return {text:'Checking for cleaning…'+warning,alert:!!fault,done:false}
+ const paused=['paused','pause'].includes(last.clean),docked=last.dock==='charging'
+ const known=paused||last.clean==='idle'||last.clean==='error'||last.clean==='washing'
+ const detail=paused?(docked?' An earlier job is still paused on the dock.':' The job is still paused.'):
+  last.clean==='idle'?(docked?' It stayed idle on the dock.':' It stayed idle.'):
+  last.clean==='washing'?' It is washing the mop.':''
+ const step=active.some(n=>n===101||n===1024)?'Let the Cube charge.':
+  active.some(n=>n===108||n===109)?'With the Cube switched off, check the brush for tangles.':
+  fault?'Open '+(watch.checksLabel||'Checks')+' to review the fault.':paused?'Review the paused job before starting another one.':
+  docked&&known?'Check that the path off the dock is clear.':'Check the Cube in person.'
+ return {text:(known?'The Cube did not start.':'Start unconfirmed after 25 seconds.')+detail+warning+' '+step,alert:true,done:true}
+}

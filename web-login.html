@@ -191,7 +191,14 @@ header{background:#f0f4fb;border:none}
 #mapBackups button{min-height:44px;padding:10px 6px;font-size:15px;border-radius:13px}
 #mapBackups .secondary{color:#1740ac}
 #mapBackups .warn{color:#a62a27}
-#mapFileNote:empty,#imageNote:empty{display:none}
+#mapFileNote:empty,#imageNote:empty,#eraseNote:empty{display:none}
+#eraseData summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:600;color:#a3262a}
+#eraseData p{margin:0 0 10px;font-size:14px;line-height:1.45}
+#eraseData label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+#eraseData input{width:22px;height:22px;margin:0;flex:none;accent-color:#a3262a}
+#eraseNow{width:100%;min-height:44px;background:#a3262a;color:#fff;border-radius:12px;font-weight:600}
+#eraseNow:disabled{opacity:.45}
+#erasedNote{padding:12px 14px;background:#e4edfa;border-radius:12px}
 #offlineCopy summary,#offlineCopy label{cursor:pointer;min-height:44px;padding-block:12px;color:#1740ac}
 #offlineCopy label{display:flex;align-items:center;gap:10px;font-size:15px}
 #offlineCopy input{width:20px;height:20px;margin:0;accent-color:#2455db}
@@ -232,6 +239,7 @@ header{background:#f0f4fb;border:none}
 <circle cx="50" cy="32" r="7.5" fill="#323b40" stroke="#69747b"/><path d="M50 27v5m-3-3a4.4 4.4 0 1 0 6 0" stroke="#95f0ff" stroke-width="1.5" fill="none"/>
 <text x="50" y="69" text-anchor="middle" fill="#fff" font-size="10" letter-spacing="1">yeedi</text></svg>
 <h1 id="welcome">Opening Sweep…</h1>
+<p id="erasedNote" role="status" hidden></p>
 <form hidden id="signin">
 <p>Use the same account and region you use in Yeedi.</p>
 <label>Email<input name="email" type="email" required maxlength="254" autocomplete="username"></label>
@@ -239,7 +247,7 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps and edits in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps and edits in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -851,7 +859,13 @@ backups.innerHTML=`<h3>Map backups</h3>
 <button id="exportFloor" class="secondary">Save floor plan image</button>
 <p role="status" id="imageNote"></p></details>
 <p id="mapFileNote" role="status"></p>
-<div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>`
+<div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>
+<details id="eraseData"><summary>Delete my Sweep data</summary>
+<p>This deletes the maps, room names and edits that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
+<p>Your Cube, the map inside it and your Yeedi account stay as they are. Files you saved stay on your device. If you sign in again, Sweep starts a new map.</p>
+<label><input type="checkbox" id="eraseConfirm">I understand that this can’t be undone.</label>
+<button id="eraseNow" disabled>Delete my Sweep data</button>
+<p id="eraseNote" role="status"></p></details>`
 backups.querySelector('h3').after(summary.querySelector('#backupStatus'))
 $('checksView').append(summary.querySelector('#connection'),backups)
 function cloudText(state){
@@ -861,6 +875,7 @@ function cloudText(state){
   case 'saved':return 'Saved to Sweep cloud'
   case 'restored':return 'Restored from Sweep cloud'
   case 'pending':return 'Saving to Sweep cloud…'
+  case 'erased':return 'Your Sweep data was deleted on another device. Reload Sweep to start again.'
   case 'conflict':return 'Cloud copies differ. Save a file before making more edits.'
   case 'unavailable':return 'Cloud backup unavailable. Save a file for safekeeping.'
   default:return ''
@@ -885,7 +900,7 @@ function showCloud(state){
  const label=$('cloudMap')
  label.hidden=!cloudText(state)
  label.textContent=cloudText(state)
- label.classList.toggle('warn',state==='unavailable'||state==='conflict')
+ label.classList.toggle('warn',['unavailable','conflict','erased'].includes(state))
 }
 let fileScope,lastMap,importing=false,candidate=null,refreshImport=false,fileEpoch=0
 function clearFile(message=''){
@@ -973,6 +988,23 @@ $('exportFloor').onclick=()=>{
  }catch{note.textContent='Could not prepare the image.'}
 }
 $('cancelFile').onclick=()=>clearFile()
+$('eraseConfirm').onchange=()=>{$('eraseNow').disabled=!$('eraseConfirm').checked}
+$('eraseData').ontoggle=()=>{$('eraseConfirm').checked=false;$('eraseNow').disabled=true;$('eraseNote').textContent=''}
+$('eraseNow').onclick=async()=>{
+ if(!$('eraseConfirm').checked)return
+ $('eraseNow').disabled=$('eraseConfirm').disabled=true
+ $('eraseNote').textContent='Deleting…'
+ try{
+  const result=await api({op:'erase',confirm:true})
+  // A late answer must not write this browser's copy again.
+  cacheKey=undefined
+  for(const id of result.cacheIds)try{localStorage.removeItem(backupKey(id))}catch{}
+  history.replaceState(null,'','/#deleted');location.reload()
+ }catch(e){
+  $('eraseNote').textContent=e.name==='Error'?e.message:'Connection lost. Sweep could not confirm the deletion. Try again.'
+  $('eraseConfirm').checked=$('eraseConfirm').disabled=false
+ }
+}
 $('pickMapFile').onclick=()=>{clearFile();$('mapFile').click()}
 $('mapFile').onchange=async()=>{
  const file=$('mapFile').files[0],session=fwSession
@@ -1137,7 +1169,12 @@ function expireControls(){
  if(!$('routine').hidden)runReady()
  const now=Date.now()
  if(expect&&now-expect.time>=25000){
-  feedback(expect.roomIds?'Room cleaning unconfirmed. Check the Cube before trying again.':'No matching status in 25 seconds. Check the Cube before trying again.',true)
+  if(expect.start){
+   // An early idle sample followed by silence cannot establish a failed start.
+   const stale=!(expect.sampleAt-expect.at>=15000)||now-expect.received>11000
+   const result=startResult(expect,stale?{clean:'unknown'}:null,true)
+   feedback(result.text,result.alert)
+  }else feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
   expect=null
   controlTicket=null
   disarm()
@@ -1181,16 +1218,19 @@ function updateRemote(result,sent){
  $('saveDrawing').hidden=!cover.survey
  $('surveyButton').textContent=cover.survey?'Remap home':'Set up mapping'
  if(expect){
-  if(result.at>expect.at&&result.state?.clean==='error'){
+  if(expect.start){
+   if(result.at>(expect.sampleAt??expect.at)){
+    expect.sampleAt=result.at;expect.received=Date.now()
+    const outcome=startResult(expect,result.state||{clean:'unknown'})
+    feedback(outcome.text,outcome.alert)
+    if(outcome.done)expect=null
+   }
+   expireControls()
+  }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
-   const ids=result.state.jobIds
-   if(expect.roomIds&&!ids?.length)feedback('Cleaning started. The Cube has not confirmed the rooms.',true)
-   else if(expect.roomIds&&ids.join()!==expect.roomIds.join())feedback('Different room order reported. Check the Cube and stop if needed.',true)
-   else feedback(statusLine(result.state))
-   if(!expect.roomIds||ids?.length)expect=null
-  }
-  else expireControls()
+   feedback(statusLine(result.state));expect=null
+  }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){
@@ -1219,9 +1259,10 @@ async function operate(e){
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={RoomRun:['clean','cleaning','working'],Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(states)expect={action,states,roomIds,at:response.at,time:Date.now()}
-  feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
+  const start=['Start','Resume','RoomRun'].includes(action)
+  const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
+  if(start||states)expect={action,start,states,roomIds,at:response.at,time:Date.now()}
+  feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
@@ -1348,7 +1389,7 @@ async function api(q){
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
- if(result.status===409)throw Error('The map changed. Cancel and reopen this room.')
+ if(result.status===409&&q.op!=='erase')throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
  if(binding!==tabBinding)throw Error('Session changed')
@@ -1400,6 +1441,11 @@ async function sync(){
  }catch{if(!main.hidden&&!recovering){if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
+if(location.hash==='#deleted'){
+ history.replaceState(null,'','/')
+ $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'
+ $('erasedNote').hidden=false
+}
 async function boot(q={op:'session'}){
  if(q.op==='session'){
   $('retrySession').hidden=login.hidden=true

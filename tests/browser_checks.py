@@ -255,6 +255,9 @@ def check_preview(t):
     def stub(r):
         if r.request.url == 'https://test.invalid/':
             return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        # WebKit sends the page's own worker script through this handler too.
+        if r.request.url.startswith('blob:https://test.invalid/'):
+            return r.continue_()
         if r.request.url != 'https://test.invalid/floor':
             return r.abort()
         op = r.request.post_data_json['op']
@@ -377,6 +380,125 @@ def check_routine(t):
     t.evaluate('sync()')
     assert 'Different room order' in t.inner_text('#feedback')
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+
+def check_start_result(t):
+    """Use real buttons with synthetic timestamps. No device or live transport."""
+    actions = []
+    frame = dict(at=100, ticket='test', state=dict(clean='idle',dock='charging',battery=80),
+                 coverage=dict(revision=1,rooms=[]),floor=dict(revision=1,rooms=[],walls=[],edits={}))
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html',body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op']=='control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True,at=frame['at']+1))
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+    def report(clean,delta,**extra):
+        frame['at'] += delta
+        frame['state'] = dict(clean=clean,dock='charging',battery=80) | extra
+        t.evaluate('async()=>{while(reading)await new Promise(r=>setTimeout(r,10));await sync()}')
+    def finish():
+        t.evaluate('expect.time-=25001;expireControls()')
+        return t.inner_text('#feedback')
+    t.set_default_timeout(6000)
+    t.route('**/*',stub)
+    t.goto('https://test.invalid/')
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('cleaning',0)
+    assert 'Cleaning started' not in t.inner_text('#feedback')
+    report('idle',21000)
+    note = finish()
+    assert 'The Cube did not start' in note and 'dock' in note, note
+    report('paused',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('paused',21000)
+    assert 'paused' in finish()
+    report('idle',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('error',2000,faults=[109])
+    assert 'main brush' in t.inner_text('#feedback').lower()
+    report('idle',19000,faults=[])
+    note = finish().lower()
+    assert 'cleared' in note and '109' in note and 'did not start' in note
+    report('idle',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('working',3000,dock='not charging',startFaults=[101],faults=[])
+    note = t.inner_text('#feedback').lower()
+    assert 'cleaning started' in note and 'battery' in note and 'cleared' in note
+    assert actions == ['Start','Resume','Start','Start'], actions
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+
+def check_erase(t):
+    """Deleting stored data needs an explicit yes, clears this browser and never hides a failure."""
+    errors, sent = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    mine, other = 'sweep.map.v1.mine', 'sweep.map.v1.other'
+    signed = dict(value=True)
+    answer = dict(status=409, json=dict(error='Your Cube is busy. Wait until it has finished. Nothing was deleted.'))
+    frame = dict(state=dict(clean='idle', dock='charging', battery=80), ticket='mock', at=100, cloud='saved',
+                 floor=dict(revision=1, rooms=[], walls=[], edits={}, at=120), coverage=dict(revision=1, rooms=[]),
+                 backup=dict(version='v1', value='A'*60))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'erase':
+            sent.append(q)
+            if answer['status'] == 200:
+                signed['value'] = False
+            return r.fulfill(**answer)
+        if q['op'] == 'session' and not signed['value']:
+            return r.fulfill(json=dict(login=True))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='mine'), read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#go')
+    t.evaluate("key=>localStorage.setItem(key,'other account')", other)
+    t.evaluate('sync()')
+    t.wait_for_function('key=>localStorage.getItem(key)', arg=mine)
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
+    assert t.is_disabled('#eraseNow')
+    t.check('#eraseConfirm')
+    # Closing the section takes the confirmation back.
+    t.click('#eraseData summary')
+    t.click('#eraseData summary')
+    assert not t.is_checked('#eraseConfirm') and t.is_disabled('#eraseNow') and not sent
+    t.check('#eraseConfirm')
+    heights = t.eval_on_selector_all('#eraseNow, #eraseData summary, #eraseData label', 'all => all.map(e => e.getBoundingClientRect().height)')
+    assert min(heights) >= 44, heights
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('#eraseNow')
+    t.get_by_text('Nothing was deleted').wait_for()
+    assert len(sent) == 1 and sent[0]['confirm'] is True
+    assert t.is_disabled('#eraseNow') and not t.is_checked('#eraseConfirm')
+    assert t.evaluate('key=>localStorage.getItem(key)', mine) and t.is_visible('#go')
+    answer.update(status=200, json=dict(erased=True, cacheIds=['mine']))
+    t.check('#eraseConfirm')
+    t.click('#eraseNow')
+    t.get_by_text('Your Sweep data was deleted').wait_for()
+    t.wait_for_selector('#signin')
+    assert t.evaluate('key=>localStorage.getItem(key)', mine) is None
+    assert t.evaluate('key=>localStorage.getItem(key)', other) == 'other account'
+    assert t.evaluate('location.hash') == '' and len(sent) == 2
+    t.reload()
+    t.wait_for_selector('#signin')
+    assert t.is_hidden('#erasedNote')
+    assert not errors, errors
 
 
 def check_controls(t):
@@ -643,10 +765,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

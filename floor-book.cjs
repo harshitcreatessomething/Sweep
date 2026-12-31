@@ -25,7 +25,8 @@ function privateStore(robot,base,externalKey){
    const enc=Buffer.concat([c.update(JSON.stringify(value)),c.final()])
    fs.writeFileSync(file+'.tmp',Buffer.concat([iv,c.getAuthTag(),enc]),{mode:0o600})
    fs.renameSync(file+'.tmp',file)
-  }
+  },
+  remove(mid){fs.rmSync(name(mid),{force:true})}
  }
 }
 // Only combine observed paths with exactly coincident endpoints. Reject forks,
