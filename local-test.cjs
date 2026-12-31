@@ -203,3 +203,6 @@ test('local counts reflect accepted messages only and reset position evidence on
  await push('2',now)
  assert.equal(count(),1)
 })
+
+// The offline setup rehearsal also runs under npm test and npm run local:test.
+require('./tests/setup-once.cjs')
