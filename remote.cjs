@@ -25,6 +25,7 @@ async function control(r,q,current,now){
   try{await client.remote(action)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
+ if(halt)r.halt={id,action:a==='Brake'?'Stop':a}
  // An interrupt may finish first. Keep the gate closed until all earlier
  // operations (including the independent steering brake) settle as well.
  r.pending=(r.pending||0)+1
@@ -63,6 +64,9 @@ async function control(r,q,current,now){
   // The drive tab shows Brake from its last status. That can be older than a
   // cleaning started elsewhere, which only Stop ends.
   const results=await Promise.allSettled((a==='Brake'?['Brake','Stop']:[a]).map(send))
+  // Stop or Pause may have overtaken this command on its way to the Cube. The
+  // gate is still closed, so no newer job can exist. Halt once more.
+  if(['Start','Resume','Dock'].includes(a)&&r.halt?.id>id)await send(r.halt.action)
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
   if((a==='Pause'||a==='Stop')&&valid())r.startUntil=0

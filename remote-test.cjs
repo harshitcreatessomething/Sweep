@@ -121,7 +121,7 @@ test('an interrupt cannot release the gate or confirm the old start before it se
  await assert.rejects(run('Start'),{userMessage:/Wait/})
  clock+=701
  await run('Start')
- assert.deepEqual(sent,['Start','Stop','Start'])
+ assert.deepEqual(sent,['Start','Stop','Stop','Start'])
 })
 test('a superseded steering request always brakes, even after its browser goes away',async t=>{
  t.mock.timers.enable({apis:['setTimeout']})
@@ -241,4 +241,23 @@ test('a drive tab brake also ends a cleaning that its old idle status did not sh
  assert.deepEqual(sent,['Brake','Stop'])
  await assert.rejects(control(r,{action:'Brake'},()=>true,()=>100),{userMessage:/No confirmation/})
  assert.deepEqual(sent,['Brake','Stop','Brake','Stop'])
+})
+
+test('a start, resume or dock that settles after Stop or Pause is halted once more',async()=>{
+ for(const [action,clean] of [['Start','idle'],['Resume','paused'],['Dock','idle']])for(const halt of ['Stop','Pause','Brake'])for(const lost of [false,true]){
+  const sent=[],started=Promise.withResolvers(),late=Promise.withResolvers()
+  const r={users:new Set(),client:{
+   async handle(){return {clean,dock:'not charging'}},
+   async remote(a){sent.push(a);if(a===action){started.resolve();await late.promise}}
+  }}
+  const run=a=>control(r,{action:a},()=>true,()=>100)
+  const old=run(action)
+  await started.promise
+  await run(halt)
+  const first=sent.length
+  if(lost)late.reject(Error());else late.resolve()
+  await assert.rejects(old)
+  assert.deepEqual(sent.slice(first),[halt==='Brake'?'Stop':halt])
+  assert.equal(sent.filter(a=>a===action).length,1)
+ }
 })
