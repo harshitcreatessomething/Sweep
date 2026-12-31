@@ -197,12 +197,13 @@ function readBackup(id){
  }catch{return undefined}
 }
 function saveBackup(packet){
+ // Save file already holds this copy. Do not download it again when storage fails.
+ if(packet?.value&&!packet.held)backupVersion=packet.version
  if(!packet||!cacheKey)return
  if(packet.held){$('backupStatus').textContent='Saved map protected · Waiting for a matching floor';return}
  try{
   if(!packet.value)throw Error()
   localStorage.setItem(cacheKey,packet.value)
-  backupVersion=packet.version
   $('backupStatus').textContent='Map saved on this device'
  }catch{$('backupStatus').textContent='Could not save a backup. Check browser storage.'}
 }
