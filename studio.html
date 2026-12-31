@@ -35,6 +35,9 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #edit .segments button{padding-inline:3px}
 #edit .segments{margin-top:5px}
 #edit #measure{margin-top:10px}
+#swapNames{float:right;margin-top:2px;display:flex;align-items:center;gap:5px}
+#swapNames svg{width:18px;height:18px}
+#swapNotice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #targetRow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:12px}
 #targetRow input{margin:0;min-width:0;padding:10px 8px;min-height:44px}
 #targetRow button{border-radius:13px;padding-inline:10px;background:#edf3ff;color:#1740ac;font-size:14px}
@@ -66,7 +69,10 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <output id="targetResult" for="targetArea" aria-live="polite"></output>
 <p id="splitIssue" role="status"></p>
 </div>
-<div id="measure"></div><label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
+<div id="measure"></div>
+<button id="swapNames" class="link" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Swap names</button>
+<output id="swapNotice" aria-live="polite"></output>
+<label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
 <p id="hint">Changes stay in Sweep. The Cube still treats this as one cleaning area.</p>
 <div class="actions"><button class="primary" id="save">Save changes</button></div><button class="link" id="reset">Restore original room</button></section>
 <p id="notice" role="status"></p>
@@ -130,18 +136,25 @@ function splitOptions(points){
  }
  return plan
 }
-// One undo step per drag, independent of room names and committed edits.
+// Record swaps as reversible actions, never as snapshots of text. Undoing
+// a swap still preserves names typed after it, even across divider changes.
 function cutHistory(initial){
  const list=[initial]
  let cursor=0
  return {
   record(step){
    const last=list[cursor]
-   if(last.direction===step.direction&&last.position===step.position)return
+   if(!step.swap&&last.direction===step.direction&&last.position===step.position)return
    list.splice(cursor+1,list.length,step)
    if(list.length>41)list.shift()
    cursor=list.length-1
   },
+  swap(){
+   const {direction,position}=list[cursor]
+   if(direction)this.record({direction,position,swap:true})
+  },
+  get undoSwap(){return cursor>0&&!!list[cursor].swap},
+  get redoSwap(){return !!list[cursor+1]?.swap},
   move(delta){cursor=Math.max(0,Math.min(list.length-1,cursor+delta));return list[cursor]},
   get canUndo(){return cursor>0},get canRedo(){return cursor<list.length-1}
  }
@@ -248,6 +261,9 @@ function draw(){
   knob.onpointerdown=e=>{e.preventDefault();drag=handle;$('plan').setPointerCapture(e.pointerId)}
  }
  if(selected){
+  $('swapNames').disabled=saving||!valid||$('first').value===$('second').value
+  $('undoCut').setAttribute('aria-label',cutSteps.undoSwap?'Undo name swap':'Undo divider change')
+  $('redoCut').setAttribute('aria-label',cutSteps.redoSwap?'Redo name swap':'Redo divider change')
   $('undoCut').disabled=saving||!cutSteps.canUndo
   $('redoCut').disabled=saving||!cutSteps.canRedo
   $('ratio').setAttribute('aria-invalid',String(!valid))
@@ -330,7 +346,8 @@ function mode(value){
   $(key).setAttribute('aria-label','Move divider '+directions[i]+' by 1%')
  }
  for(const k of ['one','x','y'])$(k).setAttribute('aria-pressed',String(k===(axis||'one')))
- $('slide').hidden=$('secondLabel').hidden=!axis
+ $('slide').hidden=$('secondLabel').hidden=$('swapNames').hidden=!axis
+ $('swapNotice').textContent=''
  $('firstLabel').firstElementChild.textContent=axis==='x'?'Left area':axis==='y'?'Top area':'Room name'
  $('secondLabel').firstElementChild.textContent=axis==='x'?'Right area':'Bottom area'
  draw()
@@ -367,8 +384,28 @@ $('suggestCut').onclick=()=>{
  applyCut(splitPlan.best)
  if(axis)$('ratio').focus({preventScroll:true})
 }
-$('undoCut').onclick=()=>applyCut(cutSteps.move(-1),false)
-$('redoCut').onclick=()=>applyCut(cutSteps.move(1),false)
+function swapNames(){
+ const first=$('first'),second=$('second')
+ const previous=first.value
+ first.value=second.value
+ second.value=previous
+ $('swapNotice').textContent=(axis==='x'?'Left: ':'Top: ')+first.value+(axis==='x'?'. Right: ':'. Bottom: ')+second.value
+ draw()
+}
+$('swapNames').onclick=()=>{
+ if(!selected||saving||!axis||drag||$('swapNames').disabled)return
+ cutSteps.swap()
+ swapNames()
+}
+function moveDraft(delta){
+ if(!selected||saving||drag)return
+ const swap=delta<0?cutSteps.undoSwap:cutSteps.redoSwap
+ const step=cutSteps.move(delta)
+ if(swap)swapNames()
+ else applyCut(step,false)
+}
+$('undoCut').onclick=()=>moveDraft(-1)
+$('redoCut').onclick=()=>moveDraft(1)
 for(const k of ['one','x','y'])$(k).onclick=()=>applyCut({direction:k==='one'?'':k,position:Number($('ratio').value)})
 $('ratio').oninput=()=>{resetTarget();draw()}
 for(const k of ['first','second'])$(k).oninput=draw

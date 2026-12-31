@@ -92,13 +92,19 @@ async function rooms(read,preview=false){
  return response
 }
 // Minimum doorway crossings, including the return to the chosen base room.
-function optimize(rooms,ids,base,focus=[],last){
+function optimize(rooms,ids,base,focus=[],last,avoid=[]){
  if(last!==undefined&&(typeof last!=='string'||!ids.includes(last)))reject('Choose a final room from this route.')
  if(!Array.isArray(focus)||focus.length>12||focus.some(id=>!ids.includes(id)))reject('Choose priority rooms from this route.')
  const targets=new Set(focus)
  const near=new Map(rooms.map(r=>[r.id,new Set()]))
  if(!near.has(base)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(i=>!near.has(i)))reject('Select a base and 1–12 rooms.')
- for(const r of rooms)for(const t of r.links)if(near.has(t)&&t!==r.id){near.get(r.id).add(t);near.get(t).add(r.id)}
+ // Exclude rooms before building either direction of each doorway. These
+ // restrictions apply to every preview leg, including the return to base.
+ if(!Array.isArray(avoid)||avoid.length>near.size)reject('Choose rooms to avoid from this map.')
+ for(const id of avoid){
+  if(typeof id!=='string'||id===base||ids.includes(id)||!near.delete(id))reject('Only unselected rooms other than the base can be avoided. Choose each room once.')
+ }
+ for(const r of rooms)if(near.has(r.id))for(const t of r.links)if(near.has(t)&&t!==r.id){near.get(r.id).add(t);near.get(t).add(r.id)}
  // Doorways have equal cost. Search only from possible stops, retaining the
  // predecessor of each room so every leg can show the reported connections.
  // Stable neighbor order keeps equal-length alternatives from flickering.
@@ -115,7 +121,7 @@ function optimize(rooms,ids,base,focus=[],last){
   dist.set(start,hops);parents.set(start,parent)
  }
  const d=(i,j)=>dist.get(i).get(j)??Infinity
- if(ids.some(i=>!Number.isFinite(d(i,base))))reject('Incomplete doorway connections. Use your manual order instead.')
+ if(ids.some(i=>!Number.isFinite(d(i,base))))reject(avoid.length?'No route connects all selected rooms while avoiding those rooms. Allow a passage or change the selection.':'Incomplete doorway connections. Use your manual order instead.')
  // Compute the unconstrained minimum in the same subset search. The final
  // stop constraint applies to cleaning order, never to transit or return.
  const lastBit=last===undefined?0:1<<ids.indexOf(last)
@@ -158,7 +164,7 @@ function optimize(rooms,ids,base,focus=[],last){
   arrival+=crossings
   return {from,to,via:via.reverse(),crossings,arrival,kind:k===order.length?'return':'stop'}
  })
- return {before,after:best.cost,ids:order,legs,arrivalBefore:delay,arrivalAfter:best.delay,...(lastBit?{last,unconstrained:best.free}:{}),...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
+ return {before,after:best.cost,ids:order,legs,arrivalBefore:delay,arrivalAfter:best.delay,...(avoid.length?{avoid:[...avoid]}:{}),...(lastBit?{last,unconstrained:best.free}:{}),...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
 }
 const profiles={
  Thorough:[['WorkMode','mode',0],['WaterInfo','amount',2],['Speed','speed',1],['AdvancedMode','enable',1],['CleanCount','count',2]],

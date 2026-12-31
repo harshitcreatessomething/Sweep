@@ -28,6 +28,21 @@ struct TrackingChecks {
         precondition(latest.recent(at: latest.received.addingTimeInterval(1)).isEmpty)
         let bad = try read(sample.replacingOccurrences(of: "[5,5]", with: "[5]"))
         precondition(!bad.isValid)
+        let layout = FloorProjection(frame: old, size: CGSize(width: 356, height: 356),
+                                     zoom: 2, focus: CGPoint(x: 2.25, y: 2.75),
+                                     offset: CGSize(width: 20, height: -6),
+                                     drag: CGSize(width: 5, height: 4))!
+        let touch = CGPoint(x: 173, y: 146)
+        precondition(layout.project(2, 3) == touch)
+        precondition(layout.floorPoint(touch) == CGPoint(x: 2, y: 3))
+        precondition(old.room(containing: layout.floorPoint(touch))?.name == "Study")
+        precondition(old.room(containing: layout.floorPoint(layout.project(5, 2))) == nil)
+        let overlap = try read(sample.replacingOccurrences(of: #""rooms":["#, with: """
+        "rooms":[{"name":"Tiny","anchor":{"x":2,"y":3,"width":1},"area":0.7,
+                  "points":[[1,2],[3,2],[3,4],[1,4]]},
+        """))
+        precondition(overlap.room(containing: CGPoint(x: 2, y: 3)) == nil)
+        precondition(overlap.room(containing: CGPoint(x: 4, y: 4))?.name == "Study")
         print("Tracking checks passed")
     }
 }

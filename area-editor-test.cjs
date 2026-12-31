@@ -29,3 +29,32 @@ for(const view of ['studio','web-page']){
   assert.deepEqual(room,before)
  })
 }
+test('name swaps undo in order with divider changes without restoring stale text',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('function cutHistory('),html.indexOf('let splitPlan,cutSteps'))
+ const actions=html.slice(html.indexOf('function swapNames('),html.indexOf("for(const k of ['one','x','y'])$(k).onclick"))
+ const fields={first:{value:'Study'},second:{value:'Hall'},swapNames:{},swapNotice:{},undoCut:{},redoCut:{}}
+ const cuts=[]
+ const history=new Function('$','applyCut',source+`
+ const axis='y',selected=true,saving=false,drag=null,draw=()=>{}
+ const cutSteps=cutHistory({direction:axis,position:30})
+ `+actions+';return cutSteps')(id=>fields[id],step=>cuts.push(step.position))
+ fields.swapNames.onclick()
+ assert.equal(fields.first.value,'Hall')
+ assert.equal(history.undoSwap,true)
+ fields.second.value='Kitchen'
+ history.record({direction:'y',position:35})
+ fields.undoCut.onclick()
+ assert.deepEqual(cuts,[30])
+ assert.equal(fields.first.value,'Hall')
+ fields.undoCut.onclick()
+ assert.equal(fields.first.value,'Kitchen')
+ assert.equal(fields.second.value,'Hall')
+ assert.equal(history.redoSwap,true)
+ fields.redoCut.onclick()
+ assert.equal(fields.second.value,'Kitchen')
+ fields.swapNames.onclick()
+ assert.equal(history.canRedo,false)
+ assert.equal(fields.first.value,'Kitchen')
+ assert.equal(history.undoSwap,true)
+})

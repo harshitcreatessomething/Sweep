@@ -72,6 +72,45 @@ test('coverage accepts a final room only with the current graph, using fake map 
  const graph=c.snapshot().graph
  const q={base:'0',ids:['0','1'],last:'0',graph}
  assert.deepEqual(c.route(q).ids,['1','0'])
+ assert.throws(()=>c.route({...q,avoid:['0']}),/unselected rooms/)
  assert.throws(()=>c.route({...q,graph:graph-1}))
  assert.deepEqual(reads,['getMapInfo_V2','getMapSet_V2'])
+})
+test('preview excludes shortcuts on every leg, including the manual comparison and return',()=>{
+ const rooms=['0','1','2','3','4','5'].map((id,i)=>({id,links:[String((i+1)%6)]}))
+ const plan=avoid=>optimize(rooms,['2','3'],'0',['3'],'2',avoid)
+ const r=plan(['1'])
+ assert.deepEqual(r.avoid,['1'])
+ assert.deepEqual(r.ids,['3','2'])
+ assert.deepEqual([r.before,r.after,r.unconstrained],[8,8,8])
+ assert.deepEqual(r.legs.map(l=>l.via),[['5','4'],[],['3','4','5']])
+ assert.deepEqual(plan([]),plan())
+ assert.equal(plan().after,6)
+ assert.ok(!('avoid' in plan()))
+ assert.throws(()=>plan(['1','4']),e=>e.userMessage.startsWith('No route'))
+ for(const invalid of [null,{},'1',[1],['999'],['0'],['2'],['3'],['1','1']])assert.throws(()=>plan(invalid),e=>!!e.userMessage)
+})
+test('all 64 passage combinations match an independent search with a required final stop',()=>{
+ // The three stops sit on a loop with two alternative passages per side.
+ const rooms=Array.from({length:9},(_,i)=>({id:String(i),links:[]}))
+ for(let i=0;i<3;i++){
+  rooms[3+2*i].links.push(String(i),String((i+1)%3))
+  rooms[4+2*i].links.push(String(i),String((i+1)%3))
+ }
+ for(let mask=0;mask<64;mask++){
+  const avoid=rooms.slice(3).filter((_,i)=>mask&(1<<i)).map(r=>r.id)
+  const d=Array.from({length:3},(_,i)=>Array.from({length:3},(_,j)=>i===j?0:Infinity))
+  for(const r of rooms.slice(3))if(!avoid.includes(r.id)){
+   const [a,b]=r.links
+   d[a][b]=d[b][a]=2
+  }
+  for(let k=0;k<3;k++)for(let i=0;i<3;i++)for(let j=0;j<3;j++)d[i][j]=Math.min(d[i][j],d[i][k]+d[k][j])
+  const expected=d[0][1]+d[1][2]+d[2][0]
+  const run=()=>optimize(rooms,['2','1'],'0',[],'2',avoid)
+  if(!Number.isFinite(expected)){assert.throws(run,/No route/);continue}
+  const r=run()
+  assert.deepEqual(r.ids,['1','2'])
+  assert.equal(r.after,expected)
+  assert.ok(r.legs.every(leg=>leg.via.every(id=>!avoid.includes(id))))
+ }
 })

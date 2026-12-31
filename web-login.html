@@ -163,7 +163,7 @@ header{background:#f0f4fb;border:none}
 #mapFileNote:empty{display:none}
 #coverageHint{display:block;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
 #routeView #leastCovered{text-align:left;padding:0;font-size:15px;overflow-wrap:anywhere}
-#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
+#avoidPanel summary,#trip summary{color:#1740ac;min-height:44px;padding:11px 0;cursor:pointer;font-weight:600;font-size:15px}
 #legList{padding:0;margin:0 0 12px;counter-reset:stops;list-style:none}
 #legList li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e1e7f2;font-size:15px}
 #legList li:before{counter-increment:stops;content:counter(stops);border-radius:50%;line-height:28px;text-align:center;background:#edf3ff;color:#1740ac;font-weight:600}
@@ -172,6 +172,11 @@ header{background:#f0f4fb;border:none}
 #legList span,#legList small{font-size:13px;color:#52627a}
 #legList small{grid-column:2/-1;margin-top:4px}
 #useOrder{width:100%}
+#avoidList label{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;overflow-wrap:anywhere;font-size:16px}
+#avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:#2455db}
+#avoidPanel small{display:block;line-height:1.45;margin-bottom:6px}
+#plan polygon.avoided[role=button][data-room]{fill:#9ba7bb;fill-opacity:.65}
+#targets button:disabled{color:#52627a;opacity:1}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -235,6 +240,9 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <label>Start and finish<select id="baseRoom"></select></label>
 <div class="between"><span id="routeCount"></span><button class="link" id="routeAll">Select all</button></div>
 <div id="targets"></div>
+<details id="avoidPanel" hidden><summary id="avoidTitle">Avoid rooms</summary>
+<small>Keep the preview out of these rooms, even on the way back. Your Cube’s no-go zones stay unchanged.</small>
+<div id="avoidList"></div></details>
 <label id="priorityRow" hidden>Priority room<select id="priorityRoom" aria-describedby="priorityHelp"></select></label>
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
 <small id="coverageHint" hidden></small>
@@ -251,6 +259,7 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 $('overview').prepend(toolsPanel)
 const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0
+const avoided=new Set()
 let comparison=0,activeView=0
 function view(i,fromTab=false){
  if(i!==4)disarm()
@@ -270,6 +279,7 @@ function highlightRoute(){
  for(const shape of $('plan').querySelectorAll('polygon[data-room]')){
   const planning=activeView===1&&!selected&&!floor?.previous
   const index=chosen.indexOf(shape.dataset.room)
+  shape.classList.toggle('avoided',planning&&avoided.has(shape.dataset.room))
   shape.classList.toggle('included',planning&&index>=0)
   shape.classList.toggle('excluded',planning&&index<0&&chosen.length>0)
   if(planning)shape.setAttribute('aria-pressed',String(index>=0))
@@ -281,6 +291,11 @@ pickRoom=function(room){
  if(activeView!==1)return edit(room)
  const i=cover.rooms?.findIndex(r=>String(r.id)===String(room.room))
  if(floor.previous||!(i>=0)){$('result').textContent='This room has no confirmed connection yet.';return}
+ if(avoided.has(cover.rooms[i].id)){
+  $('avoidPanel').open=true
+  $('avoidList').querySelectorAll('input').forEach(box=>{if(box.value===cover.rooms[i].id)box.focus()})
+  return
+ }
  $('targets').children[i]?.click()
 }
 new MutationObserver(highlightRoute).observe($('plan'),{childList:true})
@@ -375,7 +390,7 @@ function clearPlan(){
 }
 $('routeAll').onclick=()=>{
  const rooms=cover.rooms||[]
- chosen=chosen.length?[]:rooms.slice(0,12).map(r=>r.id)
+ chosen=chosen.length?[]:rooms.filter(r=>!avoided.has(r.id)).slice(0,12).map(r=>r.id)
  clearPlan();routes(false)
 }
 $('useOrder').onclick=()=>{
@@ -389,9 +404,33 @@ $('useOrder').onclick=()=>{
  $('useOrder').hidden=false
  $('result').textContent=chosen.map(names).join(' → ')
 }
+function resetAvoidance(){
+ avoided.clear()
+ $('avoidPanel').open=false
+ $('avoidList').replaceChildren()
+ $('avoidTitle').textContent='Avoid rooms'
+}
+function avoidance(rooms,base){
+ const list=$('avoidList')
+ list.replaceChildren()
+ for(const {id} of rooms){
+  if(id===base||chosen.includes(id))continue
+  const label=document.createElement('label'),box=document.createElement('input')
+  box.type='checkbox';box.value=id;box.checked=avoided.has(id)
+  box.onchange=()=>{
+   if(box.checked)avoided.add(id)
+   else avoided.delete(id)
+   clearPlan();routes(false)
+   Array.from(list.querySelectorAll('input')).find(el=>el.value===id)?.focus({preventScroll:true})
+  }
+  label.append(box,document.createTextNode(names(id)));list.append(label)
+ }
+ $('avoidPanel').hidden=!list.childElementCount||(!base&&!avoided.size)
+ $('avoidTitle').textContent=avoided.size?'Avoid rooms · '+avoided.size:'Avoid rooms'
+}
 function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
- if(reset){chosen=[];clearPlan()}
+ if(reset){chosen=[];clearPlan();resetAvoidance()}
  const priority=$('priorityRoom'),previous=reset?'':priority.value
  const last=$('lastRoom'),previousLast=reset?'':last.value
  last.replaceChildren(new Option('No preference',''))
@@ -405,16 +444,20 @@ function routes(reset){
  $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2
  suggestRoom()
  $('routeCount').textContent=chosen.length+' selected'
- $('routeAll').hidden=!rooms.length||(!chosen.length&&rooms.length>12)
- $('routeAll').textContent=chosen.length?'Clear':'Select all'
+ avoidance(rooms,base)
+ $('routeAll').hidden=!rooms.length||(!chosen.length&&rooms.length-avoided.size>12)
+ $('routeAll').textContent=chosen.length?'Clear':avoided.size?'Select available':'Select all'
  $('baseRoom').replaceChildren(new Option('Choose a room',''));$('targets').replaceChildren()
  for(const r of rooms){
-  $('baseRoom').add(new Option(names(r.id),r.id))
+  const option=new Option(names(r.id),r.id)
+  option.disabled=avoided.has(r.id)
+  $('baseRoom').add(option)
   const b=document.createElement('button');b.className='room'
+  b.disabled=option.disabled
   const i=chosen.indexOf(r.id)
   b.setAttribute('aria-pressed',String(i>=0))
-  const order=document.createElement('span');order.className='swatch';order.textContent=i<0?'+':i+1
-  b.append(order,document.createTextNode(names(r.id)))
+  const order=document.createElement('span');order.className='swatch';order.textContent=b.disabled?'−':i<0?'+':i+1
+  b.append(order,document.createTextNode(names(r.id)+(b.disabled?' · Avoid':'')))
   b.onclick=()=>{
    if(i>=0)chosen.splice(i,1)
    else if(chosen.length<12)chosen.push(r.id)
@@ -430,22 +473,24 @@ function routes(reset){
 }
 $('lastRoom').onchange=()=>{clearPlan();routes(false)}
 $('priorityRoom').onchange=()=>{clearPlan();suggestRoom()}
-$('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;clearPlan()}
+$('baseRoom').onchange=()=>{clearPlan();routes(false)}
 $('compare').onclick=async()=>{
  clearPlan()
  const attempt=comparison,priority=$('priorityRoom').value
  const last=$('lastRoom').value
- const request={op:'route',...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
+ const request={op:'route',...(avoided.size?{avoid:[...avoided]}:{}),...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
  $('result').textContent='Comparing routes…'
  try{
   const r=await api(request)
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
+  if(request.avoid?.length&&(!Array.isArray(r.avoid)||request.avoid.some(id=>!r.avoid.includes(id))||r.legs.some(leg=>[leg.to,...leg.via].some(id=>avoided.has(id)))))throw Error('Could not verify this detour. Refresh the map and try again.')
   const path=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')
   const changed=r.ids.join()!==chosen.join()
-  const extra=r.after-r.unconstrained
+  const extra=last?r.after-r.unconstrained:0
   const summary=last?names(last)+' last · '+(r.before===r.after?'':r.before+' → ')+r.after+' doorway crossings\n'+(extra?extra+' extra '+(extra===1?'crossing':'crossings')+' to finish there.':'No extra crossings.'):r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Shortest route')
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
-  $('result').textContent=summary+'\n'+path+earlier
+  const detour=request.avoid?'\nAvoiding '+request.avoid.map(names).join(', '):''
+  $('result').textContent=summary+'\n'+path+earlier+detour
   shownRoute=r;itinerary(r.legs)
   if(changed){
    suggestedOrder=[...r.ids]
@@ -856,7 +901,7 @@ $('fwCheck').onclick=async()=>{
 }
 function promptUser(){
  resetFiles()
- clearPlan();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()
+ clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
@@ -921,7 +966,7 @@ async function sync(){
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
-   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()}
+   if(reset){chosen=[];resetAvoidance();showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()}
    cover=result.coverage
    if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }

@@ -88,6 +88,7 @@ struct Plan: View {
     let date: Date
     let showTrail: Bool
     private var age: Int { frame.age(date) }
+    @State private var inspected: FloorFrame.Room?
     @State private var following = false
     @State private var focus: CGPoint?
     private var target: CGPoint? {
@@ -101,6 +102,7 @@ struct Plan: View {
         }.joined(separator: ", ")
     }
     private func fit() {
+        inspected = nil
         following = false
         scale = 1
         offset = .zero
@@ -112,98 +114,122 @@ struct Plan: View {
     @GestureState private var pinch: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var drag: CGSize = .zero
+    private func projection(_ size: CGSize) -> FloorProjection? {
+        FloorProjection(frame: frame, size: size, zoom: scale * pinch,
+                        focus: focus, offset: offset, drag: drag)
+    }
+
+    private func map(size viewport: CGSize) -> some View {
+        Canvas { context, size in
+            guard let layout = projection(size) else { return }
+            let project = layout.project
+            let unit = layout.unit
+            func line(_ points: [[Double]]) -> Path {
+                var path = Path()
+                path.addLines(points.map { project($0[0], $0[1]) })
+                return path
+            }
+            if rooms {
+                let palette = finish.rooms
+                for (index, room) in frame.rooms.enumerated() {
+                    let colour = inspected == room ? finish.accent.opacity(0.46) : palette[index % palette.count]
+                    context.fill(line(room.points), with: .color(colour))
+                }
+            }
+            if showTrail {
+                for sample in frame.recent(at: date) {
+                    let p = project(sample.x, sample.y)
+                    let dot = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
+                    let elapsed = max(0, date.timeIntervalSince(frame.received))
+                    let opacity = 1 - 0.72 * (sample.age / 1000 + elapsed) / 300
+                    context.fill(dot, with: .color(finish.accent.opacity(opacity)))
+                    context.stroke(dot, with: .color(.white.opacity(opacity)), lineWidth: 1)
+                }
+            }
+            // Each reported wall is an open path. No closing strokes across doors.
+            for wall in frame.walls {
+                context.stroke(line(wall), with: .color(finish.ink),
+                               style: StrokeStyle(lineWidth: 2.6, lineCap: .butt, lineJoin: .round))
+            }
+            if rooms {
+                var occupied: [CGRect] = []
+                if let fix = frame.location, age < 120 {
+                    let p = project(fix.x, fix.y)
+                    occupied.append(CGRect(x:p.x-18,y:p.y-18,width:36,height:36))
+                }
+                for room in frame.rooms {
+                    let center = project(room.anchor.x,room.anchor.y)
+                    let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(finish.ink))
+                    let box = label.measure(in: CGSize(width: 500, height: 100))
+                    let rect = CGRect(x:center.x-box.width/2, y:center.y-box.height/2,
+                                      width:box.width, height:box.height).insetBy(dx:-3,dy:-2)
+                    if rect.width < room.anchor.width * unit && !occupied.contains(where:{ $0.intersects(rect) }) {
+                        occupied.append(rect)
+                        context.draw(label, at:center)
+                    }
+                }
+            }
+            if let fix = frame.location, age < 120 {
+                let p = project(fix.x,fix.y)
+                let shade = age < 15 ? finish.accent : finish.muted
+                func disk(_ r: CGFloat) -> Path {
+                    Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
+                }
+                context.fill(disk(21), with:.color(shade.opacity(0.18)))
+                context.fill(disk(12), with:.color(.white))
+                context.stroke(disk(12), with:.color(shade),lineWidth:2)
+                context.fill(disk(4), with:.color(shade))
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
+            state = value.magnification
+        }.onEnded { scale = min(5,max(1,scale * $0.magnification)) })
+        .simultaneousGesture(DragGesture().updating($drag) { value, state, _ in
+            state = value.translation
+        }.onEnded {
+            following = false
+            offset.width += $0.translation.width
+            offset.height += $0.translation.height
+        })
+        .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+            guard rooms, let layout = projection(viewport) else { return }
+            let hit = frame.room(containing: layout.floorPoint(tap.location))
+            inspected = hit == inspected ? nil : hit
+        })
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rooms ? "Floor plan, " + roomSummary : "Reported walls")
+        .accessibilityValue("Zoom \(Int(scale * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: scale = min(5, scale + 0.5)
+            case .decrement: scale = max(1, scale - 0.5)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func detail(_ room: FloorFrame.Room) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.name).font(.subheadline.bold()).lineLimit(2)
+                if let area = room.area, area > 0 {
+                    Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
+                        .font(.caption).foregroundStyle(finish.muted)
+                }
+            }.accessibilityElement(children: .combine)
+            Button { inspected = nil } label: {
+                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+            }.accessibilityLabel("Close room details")
+        }
+        .padding(.leading, 14).padding(.vertical, 4)
+        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+    }
+
     var body: some View {
         ZStack {
-            Canvas { context, size in
-                let points = (frame.walls + frame.rooms.map(\.points)).flatMap { $0 }
-                let xs = points.map { $0[0] }, ys = points.map { $0[1] }
-                guard let left = xs.min(), let right = xs.max(),
-                      let top = ys.max(), let bottom = ys.min() else { return }
-                let unit = max(0.000001, min((size.width - 56) / max(1, right-left),
-                                         (size.height - 56) / max(1, top-bottom))) * min(5, max(1, scale * pinch))
-                let centre = focus ?? CGPoint(x:(left+right)/2, y:(top+bottom)/2)
-                func project(_ x: Double, _ y: Double) -> CGPoint {
-                    CGPoint(x: size.width/2 + offset.width + drag.width + (x-centre.x)*unit,
-                            y: size.height/2 + offset.height + drag.height - (y-centre.y)*unit)
-                }
-                func line(_ points: [[Double]]) -> Path {
-                    var path = Path()
-                    path.addLines(points.map { project($0[0], $0[1]) })
-                    return path
-                }
-                if rooms {
-                    let palette = finish.rooms
-                    for (index, room) in frame.rooms.enumerated() {
-                        context.fill(line(room.points), with: .color(palette[index % palette.count]))
-                    }
-                }
-                if showTrail {
-                    for sample in frame.recent(at: date) {
-                        let p = project(sample.x, sample.y)
-                        let dot = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
-                        let elapsed = max(0, date.timeIntervalSince(frame.received))
-                        let opacity = 1 - 0.72 * (sample.age / 1000 + elapsed) / 300
-                        context.fill(dot, with: .color(finish.accent.opacity(opacity)))
-                        context.stroke(dot, with: .color(.white.opacity(opacity)), lineWidth: 1)
-                    }
-                }
-                // Each reported wall is an open path. No closing strokes across doors.
-                for wall in frame.walls {
-                    context.stroke(line(wall), with: .color(finish.ink),
-                                   style: StrokeStyle(lineWidth: 2.6, lineCap: .butt, lineJoin: .round))
-                }
-                if rooms {
-                    var occupied: [CGRect] = []
-                    if let fix = frame.location, age < 120 {
-                        let p = project(fix.x, fix.y)
-                        occupied.append(CGRect(x:p.x-18,y:p.y-18,width:36,height:36))
-                    }
-                    for room in frame.rooms {
-                        let center = project(room.anchor.x,room.anchor.y)
-                        let label = context.resolve(Text(room.name).font(.caption.weight(.semibold)).foregroundColor(finish.ink))
-                        let box = label.measure(in: CGSize(width: 500, height: 100))
-                        let rect = CGRect(x:center.x-box.width/2, y:center.y-box.height/2,
-                                          width:box.width, height:box.height).insetBy(dx:-3,dy:-2)
-                        if rect.width < room.anchor.width * unit && !occupied.contains(where:{ $0.intersects(rect) }) {
-                            occupied.append(rect)
-                            context.draw(label, at:center)
-                        }
-                    }
-                }
-                if let fix = frame.location, age < 120 {
-                    let p = project(fix.x,fix.y)
-                    let shade = age < 15 ? finish.accent : finish.muted
-                    func disk(_ r: CGFloat) -> Path {
-                        Path(ellipseIn: CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2))
-                    }
-                    context.fill(disk(21), with:.color(shade.opacity(0.18)))
-                    context.fill(disk(12), with:.color(.white))
-                    context.stroke(disk(12), with:.color(shade),lineWidth:2)
-                    context.fill(disk(4), with:.color(shade))
-                }
-            }
-            .contentShape(Rectangle())
-            .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
-                state = value.magnification
-            }.onEnded { scale = min(5,max(1,scale * $0.magnification)) })
-            .simultaneousGesture(DragGesture().updating($drag) { value, state, _ in
-                state = value.translation
-            }.onEnded {
-                following = false
-                offset.width += $0.translation.width
-                offset.height += $0.translation.height
-            })
-            .clipped()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(rooms ? "Floor plan, " + roomSummary : "Reported walls")
-            .accessibilityValue("Zoom \(Int(scale * 100)) percent")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: scale = min(5, scale + 0.5)
-                case .decrement: scale = max(1, scale - 0.5)
-                @unknown default: break
-                }
-            }
+            GeometryReader { proxy in map(size: proxy.size) }
             if frame.walls.isEmpty && (!rooms || frame.rooms.isEmpty) {
                 VStack(spacing:12) {
                     Image(systemName:"square.dashed").font(.system(size:36, weight:.medium))
@@ -216,12 +242,22 @@ struct Plan: View {
                 }.allowsHitTesting(false)
             }
         }
+        .onChange(of: rooms) { _, visible in
+            if !visible { inspected = nil }
+        }
+        .onChange(of: frame.rooms) { _, updated in
+            if let inspected, !updated.contains(inspected) { self.inspected = nil }
+        }
         .onChange(of: target) { _, next in
             guard following else { return }
             if let next { focus = next } else { following = false }
         }
         .overlay(alignment: .bottomTrailing) {
             HStack(spacing: 8) {
+                if rooms, let inspected, frame.rooms.contains(inspected) {
+                    detail(inspected)
+                    Spacer(minLength: 0)
+                }
                 Button(action: fit) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .frame(width: 46, height: 46).background(.white, in: Circle())
@@ -230,6 +266,7 @@ struct Plan: View {
                     guard let target else { return }
                     following.toggle()
                     if following {
+                        inspected = nil
                         focus = target
                         scale = max(2, scale)
                         offset = .zero

@@ -32,3 +32,7 @@ Run the offline checks on a machine with Swift 5.9 or newer from the repository 
 swiftc ios/Sweep.swiftpm/FloorFrame.swift ios/Tests/TrackingChecks.swift -o /tmp/sweep-checks
 /tmp/sweep-checks
 ```
+
+## Inspect a room
+
+Tap the coloured area, including a small room with no visible label, to see its name and approximate floor area when available. Zoom in first for a more precise tap. Shared edges and overlapping shapes are deliberately left unselected. Tap again, tap outside or use Fit floor to dismiss. Changing floors or hiding room colours clears the selection. Inspecting a room only changes the view on this device.
