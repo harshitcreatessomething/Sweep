@@ -275,10 +275,11 @@ const zoneSwatches={
  'No-go area':'<path d="M2 9l7-7M2 15L15 2M8 15L21 2M14 15l10-10M20 15l4-4" stroke="var(--zone-no)" stroke-width="2" opacity=".55"/><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="var(--zone-no)" stroke-width="2"/>',
  'No-mop area':'<g fill="var(--zone-mop)"><circle cx="7" cy="6" r="1.7"/><circle cx="13" cy="10" r="1.7"/><circle cx="19" cy="6" r="1.7"/></g><rect x="1.5" y="1.5" width="23" height="13" fill="none" stroke="var(--zone-mop)" stroke-width="2" stroke-dasharray="5 3"/>'
 }
-let zoneKeyShown=''
+// Only the live page of the owner can change zones, see web-zone-edit.js.
+let zoneKeyShown='',zonesEditable=false
 // The legend appears only when there are zones, or when they could not be read.
 function zoneKey(){
- const zones=zoneMarks.list(floor),failed=zoneMarks.failed(floor),key=JSON.stringify([zoneMarks.words(zones),failed])
+ const zones=zoneMarks.list(floor),failed=zoneMarks.failed(floor),key=JSON.stringify([zoneMarks.words(zones),failed,zonesEditable])
  $('mapZones').hidden=!zones.length&&!failed
  if(key===zoneKeyShown)return
  zoneKeyShown=key
@@ -291,7 +292,7 @@ function zoneKey(){
   return [li]
  }))
  $('mapZoneNote').textContent=(failed?(zones.length?'Zones could not be read just now. These were read earlier. ':'Zones could not be read. Open Checks and run them to try again. '):'')+
-  (zones.length?'Set in the Yeedi app. Sweep can’t change them yet.':'')
+  (zones.length&&!zonesEditable?'Set in the Yeedi app. Sweep can’t change them yet.':'')
 }
 function draw(){
  projectPoint=null

@@ -362,6 +362,30 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubeAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
 #cubeAsk[hidden],#cubeJobs[hidden],#cubeParts[hidden],#cubeRows[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.flip::after{transition:none}}
+/* Zones on the Cube. The panel takes the place of the tabs. Stop stays above it. */
+#zoneTools button{min-height:44px;padding:0;font-size:15px}
+.stage:has(#plan[style*="display: none"]) #zoneTools,.stage:has(+aside :is(#zoneEdit:not([hidden]),#nearby:checked)) #zoneTools,
+.stage:has(+aside #zoneEdit:not([hidden])) #mapZones,aside:has(#zoneEdit:not([hidden])) #overview{display:none}
+.stage:has(+aside #zoneEdit:not([hidden])) #plan{pointer-events:none}
+#zoneEdit h2{font-size:20px;letter-spacing:-.5px}
+#zoneEdit h3{font-size:16px;margin:14px 0 6px}
+#zoneEdit p{font-size:14px;line-height:1.45;margin:6px 0}
+#zoneEdit button{min-height:44px}
+#zoneEditNote:empty{display:none}
+#zoneEdit #zoneEditNote{padding:10px 14px;background:var(--tint);border-radius:12px;color:var(--info)}
+#zoneEdit #zoneEditNote[data-bad=true]{color:var(--bad)}
+#zoneEdit .room svg{width:34px;height:21px;flex:none}
+#zoneEdit .choices{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#zoneEdit .choices button{flex:1 1 auto;padding:8px 14px;border-radius:13px}
+#zoneEdit .choices [aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
+#zonePad{display:grid;grid-template-columns:repeat(3,56px);gap:6px;justify-content:center;margin:10px 0}
+#zonePad button{min-height:48px;border-radius:13px;background:var(--tint);color:var(--link);font-size:21px}
+#zonePad :is([data-x="0"]){grid-column:2}
+#zonePad [data-x="-1"]{grid-column:1;grid-row:2}
+#zonePad [data-x="1"]{grid-column:3;grid-row:2}
+#zoneShapeSize{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+#zoneDelete{color:var(--bad)}
+#zoneAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
 #newVersion{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:10px 16px;padding:8px 14px;background:var(--tint);border-radius:14px;font-size:15px}
 #newVersion[hidden]{display:none}
 #newVersion span{flex:1 1 200px}
@@ -441,6 +465,8 @@ html:not(:lang(en)) #deck #go{flex-direction:column;gap:2px}
 html:not(:lang(en)) #badge{white-space:normal}
 /* Long legends and accessible labels must not collapse the room editing surface. */
 @media(max-width:760px){
+ .stage:has(#zoneTools:not([hidden])){height:auto;min-height:calc(50dvh + 72px)}
+ .stage:has(#zoneTools:not([hidden])) #canvas{flex:1 0 auto;height:clamp(160px,30dvh,300px)}
  .stage:has(#mapZones:not([hidden])){height:auto;min-height:calc(50dvh + 72px)}
  .stage:has(#mapZones:not([hidden])) #canvas{flex:1 0 auto;height:clamp(160px,30dvh,300px)}
  /* Editing and steering use a short drawing. The rest grows with the legend, so that the
@@ -1269,12 +1295,13 @@ nearStop.id='nearStop';nearStop.hidden=true
 nearStop.innerHTML='<span></span><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
 document.body.append(nearStop)
 let stopSeen=true
+const editingZones=()=>$('zoneEdit')?.hidden===false
 function placeStop(){
  const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
  // Viewers have no Drive tab or ticket. Keep their only action in reach.
  const stopOnly=$('go').hidden
- nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&(!!quiet||activeView===4&&!selected)
+ nearStop.hidden=main.hidden||panel.hidden||stopSeen||!stopOnly&&!editingZones()&&(!!quiet||activeView===4&&!selected)
 }
 if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
@@ -1798,7 +1825,7 @@ function buttons(){
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':st==='error'?$('feedback').textContent?'':'The Cube reported a fault. Open Checks for details.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  const drawingSpot=$('zoneCancel').hidden===false
  // Nothing may start next to a route review or an unsaved room edit. Stop and Pause stay.
- const reviewing=activeView===1||!!selected
+ const reviewing=activeView===1||!!selected||editingZones()
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
@@ -2180,6 +2207,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 /*CUBE_PANEL*/
+/*ZONE_EDIT*/
 /*LIVE_ONLY*/
 function promptUser(){
  shortcutSample=null
@@ -2191,7 +2219,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- newVersion.hidden=true;cubePanel.reset()
+ newVersion.hidden=true;cubePanel.reset();zoneEditor.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
@@ -2241,7 +2269,7 @@ async function api(q){
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
- if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
+ if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){
@@ -2270,7 +2298,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result)/*END_LIVE*/
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result);zoneEditor.read(result)/*END_LIVE*/
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')

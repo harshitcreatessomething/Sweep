@@ -625,8 +625,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- // Settings on the Cube itself. The rules are in cube-settings.cjs.
- const settingsClient=hosted?.cubeSettings?require('./cube-settings.cjs').cube({
+ // Settings and zones on the Cube itself. The rules are in cube-settings.cjs and zone-edit.cjs.
+ const cubeWire={
   read(name,args={}){
    if(!bot||!verified)fail('Select your Cube first.')
    return request(bot,name,args,AbortSignal.timeout(6500))
@@ -635,8 +635,11 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(!bot||!verified)fail('Select your Cube first.')
    return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
   }
- }):null
- return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ }
+ const settingsClient=hosted?.cubeSettings?require('./cube-settings.cjs').cube(cubeWire):null
+ const zoneClient=hosted?.cubeSettings?require('./zone-edit.cjs').editor({...cubeWire,map:planner.activeMap,refresh:readZones,
+  floor:()=>{const now=book?.snapshot();return {mid:book?.active(),lines:now?[...now.rooms,...now.walls]:[]}}}):null
+ return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient,cubeZones:zoneClient}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

@@ -42,6 +42,8 @@
 !web-zone.js
 !web-cube.js
 !cube-settings.cjs
+!web-zone-edit.js
+!zone-edit.cjs
 !insights.cjs
 !web-insights.js
 !web-shortcuts.js
