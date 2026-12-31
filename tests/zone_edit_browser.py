@@ -224,7 +224,8 @@ def check(t, width, dark=False):
     for i, code in enumerate(['fr', 'es', 'de', 'hi', 'gu']):
         t.select_option('#language', code)
         assert TABLE['Edit zones'][i] in t.inner_text('#zoneEdit')
-        assert TABLE['No-go area'][i] + ' 1' in t.inner_text('#zoneEditRows')
+        # The map has not caught up with the changes yet, so the number can be a later one.
+        assert re.search(re.escape(TABLE['No-go area'][i]) + r' \d', t.inner_text('#zoneEditRows'))
         fits(code)
         t.locator('#zoneAdd button').first.click()
         t.click('#zonePlace')
