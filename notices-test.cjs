@@ -207,6 +207,19 @@ test('a sign-out counts even when the server restarted and knows only the cookie
  await h.proc.stop();h.proc=await h.start();await b.call(h.proc,{op:'session'});await b.call(h.proc,{op:'select',index:0});await wait(40)
  await h.run();assert.deepEqual(h.net.log.map(n=>n.to),['laptop']);assert.equal(h.rows().length,2)
 })
+test('signing out while the switch is off also counts, with an archive and without one',async t=>{
+ for(const archive of [true,false]){
+  const disk=archive?undefined:fs.mkdtempSync(path.join(os.tmpdir(),'sweep-disk-'))
+  if(disk)t.after(()=>fs.rmSync(disk,{recursive:true,force:true}))
+  const h=await home(t,{archive,disk}),a=await h.device('shared',{remember:true}),b=await h.device('mine',{remember:true})
+  await h.proc.stop();h.proc=await h.start({options:{notices:null}})
+  await a.call(h.proc,{op:'session'});assert.equal((await a.call(h.proc,{op:'logout'})).status,200)
+  await h.proc.stop();h.proc=await h.start()
+  await b.call(h.proc,{op:'session'});await b.call(h.proc,{op:'select',index:0});await wait(40)
+  await h.run();assert.deepEqual(h.net.log.map(n=>n.to),['mine'],'archive '+archive)
+  await h.proc.stop()
+ }
+})
 test('Delete my Sweep data removes every device, also while the switch is off, and nothing brings them back',async t=>{
  const h=await home(t),a=await h.device('phone'),b=await h.device('laptop');await h.run();assert.equal(h.rows().length,3)
  h.net.log.length=0;h.time+=1000

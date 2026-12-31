@@ -53,6 +53,15 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  const alerts=notices?notifier.create({origin,aliases,key,hash,boxes,archive,ledger,erasedAt,now,...(notices===true?{}:notices)}):null
  const html=alerts?alerts.page(plain):plain
+ // With notices off and no archive, only the disk knows this device. Signing out must still
+ // remove it, or it would be told again once they are on. An archive keeps the sign-out.
+ function dropNotices(s){
+  if(archive||!s.client.identity())return
+  try{
+   const own=ledger(s.country,s.client.identity()),device=notifier.deviceId(hash,s.family)
+   for(const name of notifier.ledgerNames)if(own.read(name)?.device===device)own.remove(name)
+  }catch{} // An unreadable disk must not hold up a sign-out.
+ }
  const filed=(country,uid)=>{try{return ledger(country,uid).read('floors')||[]}catch{return []}}
  function floorStore(country,uid,alias){
   const store=disk(alias),known=new Set()
@@ -504,6 +513,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      await revoke(family,until)
     }else if(s)forget(s)
     if(alerts&&(s||t))await alerts.leave(s?.family||t.family||t.token,s)
+    else if(s)dropNotices(s)
     issue('',0);return send(200)
    }
    const unavailable=()=>send(503,{error:'Unable to confirm household access.'})
@@ -634,9 +644,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
          Object.keys(q).some(k=>!['op','action','binding','ticket','plan','confirm'].includes(k)))||
         q.confirm!==true||!sameView())return send(400,{error:zoneRun?'Review the rectangle again.':'Compare your route again.'})
     }
-    // A Stop ends the same job for all accounts on this Cube. Share only
-    // that fact, never the other account's notices, readings or recipients.
-    if(q.action==='Stop'||q.action==='StopAll'){
+    // A Stop ends the same job for all accounts on this Cube, and a Pause holds a start
+    // that one of them still checks. Share only that fact, never the other account's
+    // notices, readings or recipients.
+    if(['Stop','StopAll','Pause'].includes(q.action)){
      for(const peer of r.gate.peers){
       peer.startWatch=null
       alerts?.ordered(peer,q.action)

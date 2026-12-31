@@ -1437,3 +1437,31 @@ test('a viewer Stop suppresses a misleading cleaning-ended notice for the same C
  assert.deepEqual(net.titles(),['Cleaning ended'])
  assert.deepEqual(cloud.writes(),['clean_V2'])
 })
+
+test('a family member’s Pause just after a start does not tell the owner that the cleaning did not start',async t=>{
+ cloud.reset();t.after(()=>cloud.reset())
+ let time=1700000000000,tick
+ const email='controller@example.com',net=require('./notice-fixture.cjs').service()
+ const every=global.setInterval
+ const timer=t.mock.method(global,'setInterval',(fn,ms,...args)=>{
+  if(ms===60000)tick=fn
+  return every(fn,ms,...args)
+ })
+ const {a,b,read,login}=await remotePair(t,()=>time,{controllers:[email],notices:{send:net.send}})
+ timer.mock.restore()
+ await login(a)
+ await a({op:'notices',do:'on',subscription:net.browser('owner')})
+ await b({op:'login',country:'ca',email,password:'fake'})
+ await b({op:'select',index:0})
+ const see=async()=>{time+=30000;tick();await new Promise(resolve=>setTimeout(resolve,100))}
+ await see()
+ await a({op:'control',action:'Start',ticket:(await a(read)).ticket})
+ // Paused before the owner's own account saw it clean.
+ time+=5000
+ cloud.data.getCleanInfo_V2={state:'clean',cleanState:{motionState:'pause'}}
+ cloud.data.getChargeState={isCharging:0}
+ await b({op:'control',action:'Pause'})
+ for(let i=0;i<3;i++)await see()
+ assert.deepEqual(net.titles(),[])
+ assert.deepEqual(cloud.writes(),['clean_V2','clean_V2'])
+})

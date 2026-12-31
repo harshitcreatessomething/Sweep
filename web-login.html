@@ -1747,7 +1747,7 @@ function intended(e,button,action){
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,beginPress,true)
 for(const type of ['pointerup','keyup'])document.addEventListener(type,endPress,true)
 document.addEventListener('pointercancel',()=>{press=null},true)
-let holdUntil=0
+let holdUntil=0,stopShown='Stop'
 function buttons(){
  notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
@@ -1775,8 +1775,9 @@ function buttons(){
  $('controlNote').textContent=go.hidden?'You can still stop the Cube.':note||(drawingSpot?($('zoneReview').hidden?'Drag or tap opposite corners inside one room.':'Review your spot below the map.'):'')
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=go.hidden||!running&&(drawingSpot||performance.now()<holdUntil||reviewing||locked||!dockKnown||!idle&&!paused)
- const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
- if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
+ // The page may show this label in another language, so never compare with its text.
+ const stopLabel=activeView===4?'Stop all':'Stop'
+ if(stopShown!==stopLabel)panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=stopShown=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=go.hidden||reviewing||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
@@ -1830,8 +1831,9 @@ $('saveDrawing').onclick=()=>{
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
 /*END_LIVE*/
-function feedback(text,alert=false){
- for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert)}
+// The label is the part before any room names. Only that part may be translated.
+function feedback(text,alert=false,label=''){
+ for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert);el.dataset.label=label}
 }
 function updateRemote(result,sent){
  rememberShortcutSample(result,sent)
@@ -1876,7 +1878,7 @@ function updateRemote(result,sent){
   }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
-   feedback(statusLine(result.state));expect=null
+   feedback(statusLine(result.state),false,statusLine({...result.state,jobIds:[]}));expect=null
   }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
@@ -2178,6 +2180,8 @@ async function api(q){
   // A restarted server refused this command before it reached the Cube. Bring the
   // controls back and ask for a new press. Never repeat a command by itself.
   if(!main.hidden)feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+  // No session came back, so the sign-in form covers the controls. Say it there.
+  else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
   throw Error('Nothing was sent.')
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
