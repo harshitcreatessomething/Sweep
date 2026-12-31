@@ -43,6 +43,10 @@ Only the invited Render tester can use the optional remote. Set SWEEP_REMOTE_ENA
 
 Under **Clean**, choose **Set up first run** and review the preparation steps. **Start mapping clean** starts a real auto clean. Keep the browser open and awake. The new Sweep map starts with fresh positions, then grows over later cleans. Use **Save SVG** for an unencrypted drawing you can view offline. Keep it private. Remapping replaces the position drawing once new points arrive. Rooms and dividers stay on the separate room map. The Cube still uses its own navigation. Sweep needs cloud access, a floor ID and valid positions. It cannot force a visit to every space.
 
+**Clean → Cleaning settings → Check settings on Cube** reads the mode, suction, water flow and pass count. Acknowledged setting changes trigger one readback. Sweep only marks reported values and warns about mismatches. Unknown values stay unselected. The summary clears after one minute, on disconnect, or when you leave the page. Room overrides may differ. The water setting describes mop flow, not the tank level.
+
+Readback is for the signed-in owner with remote controls enabled. It allows up to 24 checks per Cube every ten minutes across tabs. Each check uses the existing read operations and may refresh battery status. It grants no control ticket. A command supersedes pending results. No setting is sent again automatically.
+
 **Drive** is experimental. Supervise next to the idle robot on a level floor clear of hazards. Each directional tap schedules a separate stop request after 350 ms on the server. Delivery, order, stopping distance and model support are unverified. Be ready to stop the Cube physically. The direction pad locks after 30 seconds or when leaving the tab.
 
 Open **Rooms** to rename or divide a complete outline. Splits only affect Sweep. The number in each pin matches the room list. If the Cube sends valid positions during an existing cleaning job, **Travelled floor** estimates the area it reached. This layer can also appear without outlines. Blank space means insufficient observations. The estimate cannot establish dirt removal, exact walls or cleaning quality.
@@ -86,8 +90,10 @@ Each account, robot and floor has a separate opaque key. The Worker stores seale
 **Checks → Delete my Sweep data** erases every floor that Sweep saved for the signed-in Yeedi account: its rows in sweep_floors, sweep_previous and sweep_history, the files on this server and this browser's copy. It ends every session of that account and refuses older remembered logins. It never touches the Cube, its own map or the Yeedi account.
 
 - **Update the Worker first.** Deploy the current `cloud/worker.mjs` to the existing Worker. It needs no schema change and no new secret. With an older Worker, Sweep reports that it could not confirm the deletion and changes nothing.
-- One sealed index row per Cube names its saved floors, so that a deletion also finds floors the Cube no longer reports. It is written with the first save after this update. A floor saved only by an earlier version is found while it is the active floor.
+- One sealed index row per account names its saved floors, so that a deletion also finds Cubes that left the account and floors a Cube no longer reports. A floor is listed when it is saved, or when an existing row is first opened after this update. A floor saved by an earlier version that was never opened again needs an operator.
 - One sealed row with the time of the deletion stays. It keeps older browser copies and remembered logins from bringing the data back. It holds no account or home data.
+- While the archive is unreachable, nobody can tell whether a browser copy is from before a deletion. Sweep then holds that copy back, shows the map without its names and edits, and merges it once the archive answers.
+- A second server that still has the account open ends its sessions at its next save, and does not save.
 - Cloudflare's own point-in-time recovery (Time Travel) can still restore the database for 7 days on the Workers Free plan and 30 days on the paid plan. An operator must not restore a point from before a deletion without deleting again.
 - A deletion is refused while the Cube is cleaning or returning, because signing out would take Stop away.
 
@@ -141,3 +147,9 @@ A room preview uses an isolated browser worker bundled in the page. The service 
 ### Check a cleaning start
 
 After an acknowledged Start, Resume or room request, Sweep checks for up to 25 seconds. It reports active cleaning, a Cube still idle on its dock, or an earlier paused job. Missing or contradictory readings leave the start unconfirmed. Keep the page open. If a fault clears between page refreshes, Sweep keeps any code it sampled during this check. The code descriptions come from the adapter’s cross-model list and may differ by model. A fault between samples can be missed. Sweep never repeats a start automatically.
+
+### Cleaning history
+
+Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
+
+Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place. **Delete my Sweep data** removes the history with the maps.

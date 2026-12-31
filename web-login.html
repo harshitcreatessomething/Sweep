@@ -24,6 +24,12 @@ body{background:#f0f4fb}
 #reports [data-kind=attention] span{color:#9b390c;font-weight:650}
 #reports [data-kind=missing] span{color:#52627a}
 #reports section>div>*{min-width:0;overflow-wrap:anywhere}
+#cleaningHistory summary{font-weight:650;padding:12px 0;cursor:pointer}
+#cleaningHistory small{display:block;line-height:1.45;color:#52627a}
+#runHistory{list-style:none;margin:8px 0;padding:0}
+#runHistory li{padding:12px 0;border-top:1px solid #dbe3f0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#runHistory time{font-weight:650}
+#runHistory span{display:block;font-variant-numeric:tabular-nums}
 #feedback:empty,#steerNote:empty{display:none}
 #feedback,#steerNote,#driveReady{color:#19366b}
 #feedback[data-alert=true],#steerNote[data-alert=true]{color:#a62a27}
@@ -35,6 +41,10 @@ body{background:#f0f4fb}
 .options{display:flex;align-items:center;gap:4px;margin:9px 0;font-size:14px}
 .options b{width:58px}
 .options button{flex:1;background:#f0f4fb;border-radius:10px;font-size:13px}
+.options button[aria-pressed=true]{background:#2455db;color:white;font-weight:700}
+#currentSettings{display:block;font-size:14px;font-weight:400;line-height:1.45;padding-top:5px;color:#52627a}
+#settingsNote:empty{display:none}
+#settingsNote[data-alert=true]{color:#a61d2a;font-weight:600}
 #arm{display:flex;align-items:center;font-size:14px;gap:10px;margin:14px 0}
 #nearby{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
 #pad{margin:16px auto;display:grid;max-width:236px;grid-template-columns:repeat(3,1fr);gap:5px}
@@ -100,9 +110,9 @@ header{background:#f0f4fb;border:none}
 #overview h2{font-size:19px;letter-spacing:-.65px}
 #cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
 #cleanPane #preferences{grid-row:1;margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
-#preferences summary{padding:0 0 16px;font-size:16px;list-style:none}
+#preferences summary{position:relative;padding:0 0 16px;font-size:16px;list-style:none}
 #preferences summary::-webkit-details-marker{display:none}
-#preferences summary:after{content:"⌄";float:right;transform:translateY(-4px);font-size:19px}
+#preferences summary:after{content:"⌄";position:absolute;top:5px;right:0;transform:translateY(-4px);font-size:19px}
 #preferences[open] summary:after{transform:rotate(180deg)}
 #preferences summary{min-height:44px;padding-top:6px}
 #preferences button{min-height:44px}
@@ -247,7 +257,7 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps and edits in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -327,6 +337,7 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small>Assumes a 34 cm robot and a 20 cm brush. Furniture and rugs may be missing.</small>
 </details>
 <details id="reviewRun" hidden><summary>Review room cleaning</summary>
+<small id="roomSettings">Settings unknown. Check Cleaning settings in Clean before starting.</small>
 <p>Starts a real cleaning from the dock. The Cube may choose a different path or order. Split rooms are cleaned as one original room.</p>
 <label><input type="checkbox" id="runConsent"> I’m here to supervise these rooms.</label>
 <button class="primary" id="runNow" data-cmd="RoomRun" disabled>Start room cleaning</button>
@@ -336,7 +347,11 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <label>First reminder<input type="datetime-local" id="runWhen"></label>
 <button class="secondary" id="addReminder">Save calendar reminder</button>
 <small role="status" id="calendarNote"></small></details></section></section>
-<section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
+<section id="checksView" hidden>
+<details id="cleaningHistory" hidden><summary>Cleaning history</summary>
+<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw.</small>
+<p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
+<div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
@@ -844,7 +859,7 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Dock">${glyph('M3 11L12 3 21 11V20H3ZM13 10L10 14H14L12 17')}Dock</button>
 <button id="go"></button>
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
-</div><p id="controlNote"></p><p id="feedback" role="status"></p>`
+</div><p id="controlNote"></p><p id="feedback" role="status"></p><p id="settingsNote" role="status"></p>`
 summary.append(panel)
 const backups=document.createElement('section')
 backups.id='mapBackups'
@@ -861,7 +876,7 @@ backups.innerHTML=`<h3>Map backups</h3>
 <p id="mapFileNote" role="status"></p>
 <div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>
 <details id="eraseData"><summary>Delete my Sweep data</summary>
-<p>This deletes the maps, room names and edits that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
+<p>This deletes the maps, room names, edits and cleaning history that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
 <p>Your Cube, the map inside it and your Yeedi account stay as they are. Files you saved stay on your device. If you sign in again, Sweep starts a new map.</p>
 <label><input type="checkbox" id="eraseConfirm">I understand that this can’t be undone.</label>
 <button id="eraseNow" disabled>Delete my Sweep data</button>
@@ -875,7 +890,6 @@ function cloudText(state){
   case 'saved':return 'Saved to Sweep cloud'
   case 'restored':return 'Restored from Sweep cloud'
   case 'pending':return 'Saving to Sweep cloud…'
-  case 'erased':return 'Your Sweep data was deleted on another device. Reload Sweep to start again.'
   case 'conflict':return 'Cloud copies differ. Save a file before making more edits.'
   case 'unavailable':return 'Cloud backup unavailable. Save a file for safekeeping.'
   default:return ''
@@ -900,7 +914,7 @@ function showCloud(state){
  const label=$('cloudMap')
  label.hidden=!cloudText(state)
  label.textContent=cloudText(state)
- label.classList.toggle('warn',['unavailable','conflict','erased'].includes(state))
+ label.classList.toggle('warn',state==='unavailable'||state==='conflict')
 }
 let fileScope,lastMap,importing=false,candidate=null,refreshImport=false,fileEpoch=0
 function clearFile(message=''){
@@ -988,18 +1002,26 @@ $('exportFloor').onclick=()=>{
  }catch{note.textContent='Could not prepare the image.'}
 }
 $('cancelFile').onclick=()=>clearFile()
-$('eraseConfirm').onchange=()=>{$('eraseNow').disabled=!$('eraseConfirm').checked}
-$('eraseData').ontoggle=()=>{$('eraseConfirm').checked=false;$('eraseNow').disabled=true;$('eraseNote').textContent=''}
+// A yes belongs to the session it was given in. Another account may be signed in next.
+let eraseFor=null
+function resetErase(){eraseFor=null;$('eraseConfirm').checked=$('eraseConfirm').disabled=false;$('eraseNow').disabled=true;$('eraseNote').textContent=''}
+$('eraseConfirm').onchange=()=>{eraseFor=$('eraseConfirm').checked?tabBinding:null;$('eraseNow').disabled=!eraseFor}
+$('eraseData').ontoggle=resetErase
 $('eraseNow').onclick=async()=>{
- if(!$('eraseConfirm').checked)return
+ if(!eraseFor||eraseFor!==tabBinding||!$('eraseConfirm').checked)return resetErase()
+ eraseFor=null
  $('eraseNow').disabled=$('eraseConfirm').disabled=true
  $('eraseNote').textContent='Deleting…'
  try{
   const result=await api({op:'erase',confirm:true})
   // A late answer must not write this browser's copy again.
   cacheKey=undefined
-  for(const id of result.cacheIds)try{localStorage.removeItem(backupKey(id))}catch{}
-  history.replaceState(null,'','/#deleted');location.reload()
+  let kept=false
+  for(const id of result.cacheIds)try{
+   localStorage.removeItem(backupKey(id))
+   if(localStorage.getItem(backupKey(id))!==null)kept=true
+  }catch{kept=true}
+  history.replaceState(null,'',kept?'/#deleted-except-browser':'/#deleted');location.reload()
  }catch(e){
   $('eraseNote').textContent=e.name==='Error'?e.message:'Connection lost. Sweep could not confirm the deletion. Try again.'
   $('eraseConfirm').checked=$('eraseConfirm').disabled=false
@@ -1066,20 +1088,79 @@ cleanPane.innerHTML=`<div class="between"><h2 id="surveyTitle">Map your home</h2
 <p>Start at the dock. Open room doors, clear cords and block hazards. Keep Sweep open and the screen awake.</p>
 <p>This starts a real whole-home clean with your current settings. Sweep starts a fresh drawing from reported positions. This replaces your previous Sweep drawing when new positions arrive. Your room edits stay in place.</p>
 <div class="actions"><button id="dismiss">Cancel</button><button class="primary" data-cmd="Start" id="begin">Start mapping clean</button></div></section>
-<details id="preferences"><summary>Cleaning settings</summary><p>Tap to apply one setting while idle. Check the robot for confirmation.</p></details>`
+<details id="preferences"><summary>Cleaning settings<span id="currentSettings">Settings unknown</span></summary>
+<button class="secondary" type="button" id="readSettings">Check settings on Cube</button>
+<p>Tap a setting to change it while idle. Water controls mop flow.</p></details>`
 drivePane.innerHTML=`<h2>Manual steering</h2><p>Experimental. Use only while idle, off the dock and away from stairs. Each tap sends a move and then a brake. A delayed connection can leave the Cube moving. Brake stops steering only. Stop all also ends cleaning.</p>
 <p id="driveReady"></p><label id="arm"><input type="checkbox" id="nearby">I’m beside the Cube on a clear, level floor. I allow one extra brake if a move is still unconfirmed when braking starts.</label>
 <div id="pad">${['Forward','Left','Brake','Right','Back'].map((a,i)=>'<button aria-label="'+a+'" data-cmd="'+a+'">'+(i===2?'Brake':glyph('M12 20V4M5 11L12 4 19 11'))+'</button>').join('')}</div>
 <p id="steerNote" role="status"></p><p>Use the button on the Cube if it keeps moving.</p>`
 cleanPane.prepend(cleanPane.querySelector('#preferences'))
 toolsPanel.append(cleanPane,drivePane)
-for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet','Normal','Max'],['Water','Low','Mid','High'],['Passes','Once','Twice']]){
+const settingsRows=[
+ ['Mode','mode',[[1,'Vacuum'],[0,'Vac + mop']]],
+ ['Suction','speed',[[1000,'Quiet'],[0,'Normal'],[1,'Max']]],
+ ['Water','amount',[[0,'Low'],[1,'Mid'],[2,'High']]],
+ ['Passes','count',[[1,'Once'],[2,'Twice']]]
+]
+for(const [title,field,options] of settingsRows){
  const row=document.createElement('div')
  row.className='options'
- row.innerHTML='<b>'+title+'</b>'+options.map(x=>'<button data-cmd="'+x+'">'+x+'</button>').join('')
+ row.setAttribute('role','group');row.setAttribute('aria-label',title)
+ row.innerHTML='<b>'+title+'</b>'+options.map(([,x])=>'<button data-setting="'+title+'" data-cmd="'+x+'">'+x+'</button>').join('')
  $('preferences').append(row)
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
+let settingsEpoch=0,settingsUntil=0
+function settingsNote(text,alert=false){
+ $('settingsNote').textContent=text
+ $('settingsNote').dataset.alert=String(alert)
+}
+function resetSettings(){
+ settingsEpoch++;settingsUntil=0
+ $('readSettings').disabled=false
+ for(const button of $('preferences').querySelectorAll('[data-setting]'))button.removeAttribute('aria-pressed')
+ $('currentSettings').textContent='Settings unknown'
+ $('roomSettings').textContent='Settings unknown. Check Cleaning settings in Clean before starting.'
+ settingsNote('')
+}
+async function readSettings(title,requested){
+ if(panel.hidden||document.hidden||main.hidden)return
+ resetSettings()
+ const epoch=settingsEpoch
+ $('readSettings').disabled=true
+ settingsNote('Checking settings on the Cube…')
+ try{
+  const data=await api({op:'settings'})
+  if(epoch!==settingsEpoch)return
+  const labels={}
+  for(const [key,field,options] of settingsRows){
+   const value=data[key]?.[field]
+   labels[key]=options.find(([n])=>value===n||value===String(n))?.[1]
+  }
+  if(!Object.values(labels).some(Boolean))throw Error('No settings reported.')
+  for(const button of $('preferences').querySelectorAll('[data-setting]')){
+   const actual=labels[button.dataset.setting]
+   if(actual)button.setAttribute('aria-pressed',String(button.dataset.cmd===actual))
+  }
+  const summary='Cube reported '+(labels.Mode||'mode unknown')+' · '+
+   ['Suction','Water','Passes'].map(key=>key.toLowerCase()+' '+(labels[key]||'unknown').toLowerCase()).join(' · ')
+  $('currentSettings').textContent=summary
+  $('roomSettings').textContent=summary+'. Room settings may differ.'
+  settingsUntil=Date.now()+60000
+  if(!requested)settingsNote(Object.values(labels).every(Boolean)?'Settings checked.':'Some settings weren’t reported.')
+  else if(!labels[title])settingsNote(requested+' unconfirmed. Check the Cube before starting.',true)
+  else if(requested===labels[title])settingsNote(requested+' confirmed by the Cube.')
+  else settingsNote('Asked for '+requested+'. Cube reports '+labels[title]+'. Check before starting.',true)
+ }catch(err){
+  if(epoch===settingsEpoch)settingsNote((requested?requested+' unconfirmed. ':'')+
+   (err.name==='Error'?err.message:'Couldn’t read settings.')+' Check the Cube before starting.',true)
+ }finally{if(epoch===settingsEpoch)$('readSettings').disabled=false}
+}
+$('readSettings').onclick=()=>{
+ if(busy)settingsNote('Wait for the current command to finish.')
+ else readSettings()
+}
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
 // A press belongs to the action and robot state it started with. The label can
 // change under a finger or a held key, so check both again on release.
@@ -1165,6 +1246,7 @@ $('nearby').onchange=()=>{
  buttons()
 }
 function expireControls(){
+ if(settingsUntil&&Date.now()>=settingsUntil)resetSettings()
  if(panel.hidden)return
  if(!$('routine').hidden)runReady()
  const now=Date.now()
@@ -1182,7 +1264,7 @@ function expireControls(){
  else if($('nearby').checked)buttons()
 }
 setInterval(expireControls,1000)
-function suspendControls(){$('runConsent').checked=false;controlTicket=null;disarm()}
+function suspendControls(){resetSettings();$('runConsent').checked=false;controlTicket=null;disarm()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendControls()})
 window.addEventListener('pagehide',suspendControls)
 window.addEventListener('blur',disarm)
@@ -1209,7 +1291,7 @@ function updateRemote(result,sent){
  ticketUntil=sent+15000
  controlTicket=!document.hidden&&Date.now()<ticketUntil?result.ticket:null;remoteState=result.state
  panel.hidden=cleanTab.hidden=driveTab.hidden=!(result.remoteEnabled||result.ticket)
- if(panel.hidden){disarm();if(activeView>=3)view(0);return}
+ if(panel.hidden){resetSettings();disarm();if(activeView>=3)view(0);return}
  if(first)view(3)
  if(activeView===4&&result.state?.clean!=='idle')disarm()
  if(preferMap&&cover.survey&&!cover.waiting){showTravel=true;preferMap=false;paint()}
@@ -1250,6 +1332,9 @@ async function operate(e){
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
  const survey=button.id==='begin',id=++serial
+ const setting=button.dataset.setting
+ if(setting||$('readSettings').disabled)resetSettings()
+ const epoch=settingsEpoch
  const request={op:'control',ticket:controlTicket,action,survey,nearby:$('nearby').checked,
   allowLateBrake:drivePane.contains(button)&&$('nearby').checked&&Date.now()<armedUntil}
  const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
@@ -1262,7 +1347,10 @@ async function operate(e){
   const start=['Start','Resume','RoomRun'].includes(action)
   const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
   if(start||states)expect={action,start,states,roomIds,at:response.at,time:Date.now()}
-  feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
+  if(setting){
+   feedback('')
+   if(epoch===settingsEpoch)void readSettings(setting,action)
+  }else feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
@@ -1301,7 +1389,42 @@ function positionView(){
  marker.classList.toggle('stale',age>=15)
  marker.hidden=false
 }
+let renderedHistory
+function showHistory(rows){
+ const panel=$('cleaningHistory'),list=$('runHistory')
+ const key=JSON.stringify(rows)
+ if(key===renderedHistory)return
+ renderedHistory=key
+ panel.hidden=!rows
+ if(!rows)panel.open=false
+ list.replaceChildren()
+ $('noRuns').hidden=!!rows?.length
+ for(const run of rows||[]){
+  const item=document.createElement('li'),time=document.createElement('time')
+  const details=document.createElement('span'),rooms=document.createElement('small')
+  const date=new Date(run.at)
+  time.dateTime=date.toISOString()
+  time.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+  const minutes=run.seconds===null?'Time unknown':
+   (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported')
+  details.textContent=minutes+' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+  rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):'Rooms unknown'
+  item.append(time,run.partial?' · Partial':'',details,rooms)
+  list.append(item)
+ }
+}
+// Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
+function historyRows(rows){
+ if(!Array.isArray(rows)||floor?.previous||cover.waiting)return null
+ const quantity=n=>Number.isFinite(n)&&n>=0&&n<1e12?n:null
+ return rows.slice(0,30).filter(r=>Number.isSafeInteger(r?.at)&&r.at>0&&r.at<=253402300799999).map(r=>({
+  at:r.at,seconds:quantity(r.seconds),area:quantity(r.area),partial:r.partial===true,observed:r.observed===true,
+  rooms:Array.isArray(r.rooms)?r.rooms.slice(0,80).filter(id=>typeof id==='string'&&/^\d{1,8}$/.test(id)):[]
+ }))
+}
 function publishFrame(result,sent=Date.now()){
+ const history=historyRows(result?.history)
+ showHistory(history)
  const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
@@ -1312,8 +1435,9 @@ function publishFrame(result,sent=Date.now()){
   mapState:selected?'editing':floor?.previous?'saved':cover.waiting?'waiting':
    (floor?.rooms?.some(r=>r.closed)||floor?.walls?.length)?'ready':
    (cover.survey||cover.learning)?'coverage':'waiting',
-  floorVersion,trail:floorVersion?trail:[],
+  floorVersion,trail:floorVersion?trail:[],history,
   state:result.state?statusLine(result.state,true):'Status unavailable',
+  statusAgeMs:Number.isFinite(result.statusAgeMs)&&result.statusAgeMs>=0?result.statusAgeMs+Math.max(0,Date.now()-sent):null,
   battery:result.state?.battery??null,
   location:valid&&fix?{x:fix.x,y:fix.y,age:Math.max(0,Date.now()-fix.time)}:null,
   walls:valid?floor.walls.map(w=>w.points):[],
@@ -1347,6 +1471,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ resetSettings()
  resetFiles()
  clearPlan();resetAvoidance();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren();$('firstRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
@@ -1360,7 +1485,7 @@ function promptUser(){
  $('badge').textContent='Cube'
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
- cacheKey=backupVersion=undefined;$('backupStatus').textContent=''
+ cacheKey=backupVersion=undefined;$('backupStatus').textContent='';resetErase();$('eraseData').open=false
  floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
@@ -1388,8 +1513,9 @@ async function api(q){
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
  if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
+ if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
- if(result.status===409&&q.op!=='erase')throw Error('The map changed. Cancel and reopen this room.')
+ if(result.status===409&&!['erase','control'].includes(q.op))throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
  if(binding!==tabBinding)throw Error('Session changed')
@@ -1438,12 +1564,14 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){resetSettings();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
-if(location.hash==='#deleted'){
+if(['#deleted','#deleted-except-browser'].includes(location.hash)){
+ const kept=location.hash!=='#deleted'
  history.replaceState(null,'','/')
- $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'
+ $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'+
+  (kept?' This browser did not let Sweep remove its own encrypted copy. Clear this site’s data in your browser settings.':'')
  $('erasedNote').hidden=false
 }
 async function boot(q={op:'session'}){
@@ -1454,7 +1582,10 @@ async function boot(q={op:'session'}){
  $('error').textContent=''
  try{
   const result=await api(q)
-  if(result.binding)tabBinding=result.binding
+  if(result.binding){
+   if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
+   tabBinding=result.binding
+  }
   if(result.login){promptUser();if(result.expired)$('error').textContent='Yeedi could not resume this session. Sign in again to reopen your map.';return}
   login.hidden=true;$('back').hidden=false
   if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
@@ -1493,5 +1624,5 @@ for(const form of [login,verification])form.onsubmit=async e=>{
  try{await boot({...data,op:form===login?'login':'verify'})}finally{form.querySelector('button').disabled=false}
 }
 out.onclick=$('back').onclick=async()=>{
- try{await api({op:'logout'});location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
+ try{await api({op:'logout'});promptUser();location.replace('/')}catch{$('badge').textContent=$('error').textContent='Sign out failed. Retry.'}
 }

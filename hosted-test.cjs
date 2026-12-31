@@ -79,6 +79,7 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  await A({op:'act',action:'Start'},400)
  await A({op:'control',action:'Stop'},403)
  await A({op:'logout'});await A(read,401);await C(read)
+ time+=76000;assert.equal((await C(read)).statusAgeMs,76000)
  time+=604801000;await C(read,401)
  await login(A,'one@example.com')
  assert.equal((await A(read)).floor.edits['1'].names[0],'Dining')
@@ -172,4 +173,19 @@ test('start checks distinguish missing evidence, contradictory charging and acti
  const rooms={roomIds:['1']}
  assert.equal(start(rooms,{clean:'cleaning'}).done,false)
  assert.match(start(rooms,null,true).text,/Cleaning started.*not confirmed the rooms/)
+})
+
+test('late room IDs cannot override charging or hide an interrupted run',()=>{
+ const start=new Function(require('node:fs').readFileSync('start-result.js','utf8')+';return startResult')()
+ const watch={roomIds:['1']}
+ const other=start(watch,{clean:'clean',dock:'charging',jobIds:['2']})
+ assert.equal(other.done,false)
+ assert.match(other.text,/dock.*Different room order/)
+ assert.doesNotMatch(start(watch,null,true).text,/Cleaning started/)
+ const running={roomIds:['1']}
+ assert.equal(start(running,{clean:'working',dock:'not charging'}).done,false)
+ const paused=start(running,{clean:'paused',dock:'charging',jobIds:['1']})
+ assert.equal(paused.alert,true)
+ assert.match(paused.text,/Cleaning started.*paused.*dock/)
+ assert.equal(paused.done,true)
 })

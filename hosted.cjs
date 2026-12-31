@@ -6,6 +6,7 @@ const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
+const {mergeHistory}=require('./cleaning-history.cjs')
 function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,enableRemote=false,archive=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
@@ -28,7 +29,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    mapStore=boxes.cache(alias,disk(alias))
-   return book(mapStore)
+   return book(mapStore,Date.now)
   }}
   return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
@@ -39,17 +40,63 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const alias=hash('map',s.country,r.client.identity(),r.client.device())
   s.pending=boxes.unpack(alias,value)
   s.hold=!s.pending
-  // A copy from before the owner deleted everything must not bring it back.
-  if(s.pending&&newest(s.pending)<=(s.erasedAt||0))s.pending=null
+  sift(s)
+ }
+ // A copy from before the owner deleted everything must not bring it back.
+ function sift(s){if(s.pending&&s.erasedAt&&newest(s.pending)<=s.erasedAt)s.pending=null}
+ // While the archive is down, nobody knows whether the owner deleted everything. Hold
+ // the copy instead of merging it, and ask again. Nothing is lost by waiting.
+ async function askErased(s,first){
+  if(s.erasedAt!==undefined||!first&&(!s.pending||s.askAgain>now()))return
+  s.askAgain=now()+30000
+  s.erasedAt=await erasedAt(s.country,s.client.identity()).catch(()=>undefined)
+  sift(s)
  }
  function settle(s){
   const old=s.pending,r=s.robot
   if(!old)return !s.hold
+  if(s.erasedAt===undefined)return false
   const book=r.client.floor()
   if(!book?.active()||old.mid!==book.active())return false
   if(!book.reconcile(old.floor)||!r.client.coverage()?.reconcile(old.mid,old.grid))return false
   s.pending=null
   return true
+ }
+ // A floor switch may finish a run after the last save. Merge summaries into
+ // that floor's own latest encrypted row, never the new floor's live packet.
+ async function flushHistory(r,client,last){
+  const queue=client.floor()?.departedHistory
+  if(!queue?.size)return true
+  const alias=hash('map',r.country,client.identity(),client.device())
+  const ready=[...queue].filter(([mid,item])=>mid!==client.floor().active()&&(last||!(item.retry>now())))
+  await Promise.all(ready.slice(0,last?8:1).map(async([mid,item])=>{
+   const id=hash('archive-v1',alias,mid)
+   const current=()=>active.get(r.id)===r&&r.client===client&&client.floor()?.active()!==mid&&queue.get(mid)===item&&!r.erasing
+   item.retry=now()+60000
+   try{
+    for(let attempt=0;attempt<2&&current();attempt++){
+     const row=await archive.get(id),old=row&&boxes.unpack(alias,row.value)
+     if(!current()||row&&old?.mid!==mid)return
+     const floor=old?.floor||{at:0,edits:{},runs:0,walls:[],rooms:[]}
+     const history=mergeHistory(floor.history,item.rows)
+     if(JSON.stringify(history)!==JSON.stringify(floor.history)){
+      const value=boxes.pack(alias,mid,{...floor,history},old?.grid??null)
+      // The same rules as for the active floor: known to a deletion, and never after one.
+      if(!row&&await deleted(r,client))return void retire(r)
+      if(!row)await listFloor(r,client,alias,mid)
+      if(!current())return
+      if(!await archive.put(id,value,row?.version??null,crypto.randomUUID()))continue
+      if(!row&&await deleted(r,client)){
+       await archive.erase([id,indexId(r.country,client.identity())])
+       return void retire(r)
+      }
+     }
+     if(current())queue.delete(mid)
+     return
+    }
+   }catch{} // Retry at the next minute or shutdown, without changing the active floor.
+  }))
+  return ![...queue.keys()].some(mid=>mid!==client.floor()?.active())
  }
  // Never read a cloud map until Yeedi has confirmed the active floor. One
  // writer per live Cube. The archive only sees HMAC keys and sealed map blobs.
@@ -57,7 +104,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(!archive)return 'off'
   if(r.erasing)return 'pending'
   const client=r.client,mid=client.floor()?.active()
-  if(!mid||mid==='0')return 'waiting'
+  if((!mid||mid==='0')&&!client.floor()?.departedHistory?.size)return 'waiting'
   const current=()=>r.client===client&&client.floor()?.active()===mid&&active.get(r.id)===r&&!r.erasing
   if(r.syncing){
    if(!urgent)return 'pending'
@@ -66,12 +113,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(!current()||r.syncing)return 'pending'
   }
   const task=async again=>{
+   if(!mid||mid==='0')return 'waiting'
    const alias=hash('map',r.country,client.identity(),client.device())
    const id=hash('archive-v1',alias,mid)
    if(r.cloud?.id!==id)r.cloud={id,mid}
    const c=r.cloud
    // The last chance before shutdown does not wait for the retry time.
    if(!last&&c.retry>now())return c.status
+   // Deleted since this server opened the Cube. Neither save nor hand out what it still holds.
+   if((c.expected??null)===null&&await deleted(r,client))return retire(r)
+   if(!current())return 'waiting'
    if(c.expected===undefined){
     const row=await archive.get(id)
     if(!current())return 'waiting'
@@ -82,7 +133,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       c.saved=c.expected=packet.version
      }else{
      const old=boxes.unpack(alias,row.value),empty=!packet
-     if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
+     if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old,erasedAt:0})){
       c.retry=now()+60000
       // A full or missing disk is not a difference between copies.
       return c.status=packet?.failed?'unavailable':'conflict'
@@ -92,9 +143,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      }
     }else if(c.saved){
      // It was there and is gone: deleted by another process. Do not write it back.
-     c.retry=Infinity
-     return c.status='erased'
+     return retire(r)
     }else c.expected=null
+   }
+   // Before the first save, and for every row that is already there.
+   if(!c.indexed&&(c.expected||r.archive()?.value)){
+    await listFloor(r,client,alias,mid)
+    c.indexed=true
+    if(!current())return 'waiting'
    }
    const packet=r.archive()
    if(!packet)return 'waiting'
@@ -102,11 +158,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(packet.version===c.saved)return 'saved'
    // Coalesce position samples. A room edit bypasses this delay.
    if(!urgent&&c.next>now())return 'pending'
-   if(!c.indexed){
-    await update(indexId(alias),old=>old?.mids?.includes(mid)?null:{mids:[...(old?.mids||[]),mid]})
-    c.indexed=true
-    if(!current())return 'waiting'
-   }
+   const first=c.expected===null
    if(!await archive.put(id,packet.value,c.expected,packet.version)){
     // Another process saved first. Merge its row and try once more now, because
     // this process may be the one that a deploy is about to end.
@@ -114,12 +166,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     c.expected=undefined;c.next=0
     return again?'conflict':task(true)
    }
+   if(first&&await deleted(r,client)){
+    // The deletion overtook this first save.
+    await archive.erase([id,indexId(r.country,client.identity())])
+    return retire(r)
+   }
    c.saved=c.expected=packet.version
    c.next=now()+60000
    if(!current())return 'waiting'
    return r.archive()?.version===packet.version?'saved':'pending'
   }
-  r.syncing=task().catch(()=>{
+  r.syncing=task().then(async status=>{
+   if(status==='saved'&&current())client.floor().departedHistory?.delete(mid)
+   const done=await flushHistory(r,client,last)
+   return !done&&status==='saved'?'pending':status
+  }).catch(()=>{
    // A timeout may have occurred after a successful commit. Re-read before
    // attempting another conditional write. Never replace unknown ciphertext.
    r.cloud={id:r.cloud?.id,mid:r.cloud?.mid,retry:now()+30000,status:'unavailable'}
@@ -140,10 +201,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    unsent.delete(family)
   }catch{} // The minute timer and shutdown try again.
  }
- // Deleting stored data. The index names every floor saved for one Cube, so that a
- // deletion also reaches floors the Cube no longer reports. The marker keeps older
- // remembered logins and browser copies from bringing the data back.
- const indexId=alias=>hash('archive-index-v1',alias),markerId=(country,uid)=>hash('erased-v1',country,uid)
+ // Deleting stored data. The index names every floor saved for one account, so that a
+ // deletion also reaches Cubes that left the account and floors a Cube no longer
+ // reports. The marker keeps older remembered logins and browser copies from
+ // bringing the data back.
+ const indexId=(country,uid)=>hash('archive-index-v1',country,uid),markerId=(country,uid)=>hash('erased-v1',country,uid)
  const erasures=new Map()
  async function update(id,change){
   for(let i=0;i<3;i++){
@@ -158,14 +220,24 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const id=markerId(country,uid),row=archive&&await archive.get(id)
   return Math.max(erasures.get(id)||0,row&&boxes.open(id,row.value)?.at||0)
  }
- const newest=copy=>Math.max(copy.floor?.at||0,copy.floor?.wallsAt||0,copy.grid?.last||0,...Object.values(copy.floor?.editTimes||{}))
+ // Has the owner deleted everything since this server opened the Cube?
+ const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
+ const listFloor=(r,client,alias,mid)=>update(indexId(r.country,client.identity()),old=>
+  old?.floors?.some(f=>f.alias===alias&&f.mid===mid)?null:{floors:[...(old?.floors||[]),{alias,mid}]})
+ // Another server deleted this account's data. End its sessions here as well.
+ function retire(r){
+  r.erasing=true
+  for(const s of [...r.users])forget(s)
+  return 'erased'
+ }
+ const newest=copy=>Math.max(copy.floor?.at||0,copy.floor?.wallsAt||0,copy.grid?.last||0,...Object.values(copy.floor?.editTimes||{}),...(copy.floor?.history||[]).map(run=>run.at))
  const moving=['clean','cleaning','working','goCharging','goCharge','washing']
  async function erase(s){
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
   const mine=x=>x.country===country&&x.client.identity()===uid
   const robots=[...active.values()].filter(mine)
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
-  if(robots.some(r=>r.pending||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
+  if(robots.some(r=>r.pending||r.startUntil>now()||moving.includes(r.state?.clean)))return {error:'Your Cube is busy. Wait until it has finished. Nothing was deleted.'}
   const cubes=s.devices.map(d=>hash('map',country,uid,s.client.deviceIdAt(d.index)))
   const floors=new Map(cubes.map(alias=>[alias,new Set()]))
   for(const r of robots){
@@ -180,13 +252,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(archive){
     await archive.erase([])
     await update(marker,()=>({at}))
-    const ids=[]
-    for(const [alias,mids] of floors){
-     const row=await archive.get(indexId(alias))
-     for(const mid of row&&boxes.open(indexId(alias),row.value)?.mids||[])mids.add(mid)
-     ids.push(indexId(alias),...[...mids].map(mid=>hash('archive-v1',alias,mid)))
+    const index=indexId(country,uid),row=await archive.get(index),list=row&&boxes.open(index,row.value)
+    // Without a readable list, nobody can say that everything is gone.
+    if(row&&!list)throw Error('Unreadable index')
+    for(const {alias,mid} of list?.floors||[]){
+     if(!floors.has(alias))floors.set(alias,new Set())
+     floors.get(alias).add(mid)
     }
-    await archive.erase(ids)
+    await archive.erase([index,...[...floors].flatMap(([alias,mids])=>[...mids].map(mid=>hash('archive-v1',alias,mid)))])
    }
   }catch{
    for(const r of robots)r.erasing=false
@@ -207,6 +280,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(s.robot){
    const r=s.robot
    r.users.delete(s)
+   if(!r.users.size)r.client.floor()?.finishHistory()
    const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
@@ -355,6 +429,24 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     return send(200,{...result,devices:s.devices,binding:s.binding,resumable:s.resumable})
    }
    if(!s||q.binding!==s.binding)return send(401)
+   if(q.op==='settings'){
+    const r=s.robot
+    if(!remote||s.guest||s.verify||!r||!r.users.has(s))return send(403)
+    if(Object.keys(q).some(k=>k!=='op'&&k!=='binding'))return send(400)
+    // Serialize only these reads. A slow reply must never hold up controls.
+    if(r.pending||r.readingSettings)return send(409)
+    if(!limit(hash('settings',r.id),24))return send(429)
+    const client=r.client,epoch=r.epoch
+    const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.epoch===epoch
+    r.readingSettings=true
+    try{
+     const result=await client.handle({op:'settings',current})
+     if(s.closed||s.until<=now())return send(401)
+     if(!current())return send(409)
+     return send(200,result)
+    }catch{return send(503,{error:'Settings unavailable. Check your Cube.'})}
+    finally{r.readingSettings=false}
+   }
    if(q.op==='control'){
     const r=s.robot
     if(!remote||s.guest||!r||s.verify||!r.users.has(s))return send(403)
@@ -363,6 +455,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
      if(!limit(hash('controls',r.id),160))return send(429)
+     // A start now would leave a moving Cube without anyone signed in to stop it.
+     if(r.erasing)return send(409,{error:'Your Sweep data is being deleted. Nothing was sent.'})
     }
     let plan
     // Edits and backup reconciliation can race the final Yeedi reads in another tab.
@@ -398,10 +492,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    if(q.op==='select'&&!s.robot){
     if(!s.devices.some(d=>d.index===q.index&&d.allowed))return send(400)
-    // Only a browser copy needs this answer, so opening the Cube never waits for the
-    // archive without one. While the archive is down that copy is the only one: keep it.
-    const erased=q.backup?erasedAt(s.country,s.client.identity()).catch(()=>0):0
-    const state=await s.client.handle({op:'select',index:q.index})
+    // Only a browser copy needs this answer. Without one, opening the Cube never waits
+    // for the archive.
+    const asked=q.backup?askErased(s,true):null
+    const since=now(),state=await s.client.handle({op:'select',index:q.index})
     if(s.closed){s.client.disconnect();return send(401)}
     const id=hash('live',s.country,s.client.identity(),s.client.device())
     let robot=active.get(id)
@@ -413,12 +507,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
-     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now()}
+     robot={id,country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
      active.set(id,robot)
     }
     robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
     if(q.backup){
-     s.erasedAt=await erased
+     await asked
      if(s.closed)return send(401)
      offer(s,q.backup)
     }
@@ -432,29 +526,30 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(q.file===true){
      const alias=hash('map',s.country,r.client.identity(),r.client.device())
      const old=boxes.unpack(alias,q.backup)
-     if(!old||s.pending||old.mid!==r.client.floor()?.active()||!settle({robot:r,pending:old}))return send(200,{accepted:false})
+     if(!old||s.pending||old.mid!==r.client.floor()?.active()||!settle({robot:r,pending:old,erasedAt:0}))return send(200,{accepted:false})
      s.hold=false
      const cloud=await syncCloud(r,true)
      return send(200,{accepted:true,cloud})
     }
-    s.erasedAt??=await erasedAt(s.country,s.client.identity()).catch(()=>0)
+    await askErased(s,true)
     if(s.closed)return send(401)
     offer(s,q.backup)
     return send(200,{accepted:!!s.pending})
    }
    if(q.op==='read'){
     const feed=await r.client.handle({op:'mapFeed',since:-1})
+    await askErased(s)
     const ready=settle(s)
     const cloud=await syncCloud(r)
     const location=await r.client.coverage()?.currentPosition(r.client.floor()?.active())??null
-    if(r.erasing)return send(409)
     // Never leave a renewal header on a read that raced with sign-out.
     if(s.closed||s.until<=now())return send(401)
+    if(r.erasing)return send(409)
     renew()
     const cached=s.pending?.floor
-    const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
+    const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,history:undefined,revision:'previous',saved:true,previous:true}:null)
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
-    const info={cloud,location,trail,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const info={cloud,location,trail,history:r.client.floor()?.history()??null,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
@@ -511,7 +606,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true,true))])
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>{
+  r.client.floor()?.finishHistory()
+  return syncCloud(r,true,true)
+ })])
  server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }

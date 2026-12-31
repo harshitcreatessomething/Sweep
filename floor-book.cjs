@@ -1,6 +1,7 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {splitRoom}=require('./model.cjs')
+const {history,mergeHistory}=require('./cleaning-history.cjs')
 function privateStore(robot,base,externalKey){
  const windows=process.platform==='win32'
  const dir=base||path.join(windows?process.env.LOCALAPPDATA:path.join(require('node:os').homedir(),'Library','Application Support'),'Sweep','Floors')
@@ -83,29 +84,62 @@ const trim=(rooms,data)=>{
 }
 // A copy stamped by a clock that ran ahead must not outrank live readings.
 const when=at=>at<=Date.now()+300000?at:0
-function book(store){
+function book(store,clock){
  let floor,data,rev=0,warning=false,run=false
+ let runs,sample=0,changed=false
+ // Hand off only bounded summaries. A different floor's geometry and track
+ // must never be borrowed from the active cache during an archive flush.
+ const departedHistory=new Map()
+ function finishHistory(){
+  sample++
+  runs?.close()
+ }
  function load(mid){
   if(mid===floor)return
+  finishHistory()
+  if(changed&&floor&&floor!=='0'){
+   departedHistory.set(floor,{rows:data.history})
+   if(departedHistory.size>8)departedHistory.delete(departedHistory.keys().next().value)
+  }
+  changed=false
   floor=mid;rev++;warning=false;run=false
   try{data=store?.read(mid)}catch{warning=true;data=null}
   if(!data)data={rooms:[],walls:[],edits:{},runs:0,at:0}
+  if(data.history)data.history=mergeHistory([],data.history)
+  if(clock)runs=history(row=>{
+   data.history=mergeHistory(data.history,[row]);changed=true
+   // History changes the encrypted backup, never the geometry or edit revision.
+   save(false)
+  },clock)
  }
- function save(){
-  rev++
+ function save(revise=true){
+  if(revise)rev++
   if(!store||warning)return
   try{store.write(floor,data)}catch{warning=true}
  }
  function snapshot(){
   if(!data?.at)return null
-  return {...data,revision:rev,saved:!!store&&!warning}
+  const {history:_,...drawing}=data
+  return {...drawing,revision:rev,saved:!!store&&!warning}
  }
  return {
-  load,snapshot,
+  load,snapshot,finishHistory,departedHistory,
+  history:()=>floor&&floor!=='0'?data?.history||[]:null,
+  captureJob(){
+   if(!runs)return
+   const current=runs,order=++sample
+   return job=>{if(current===runs&&sample===order)current.sample(job)}
+  },
+  captureStats:()=>runs?.captureStats(),
   active:()=>floor,
   reconcile(saved){
-   if(!data||!saved?.at)return true
+   if(!data||!saved)return true
    const merged=structuredClone(data)
+   if(saved.history?.length)merged.history=mergeHistory(data.history,saved.history)
+   if(!saved.at){
+    if(JSON.stringify(merged.history)!==JSON.stringify(data.history)){data=merged;save(false)}
+    return !warning
+   }
    const indexed=new Map(merged.rooms.map(r=>[r.room,r]))
    merged.editTimes??={}
    for(const old of saved.rooms){

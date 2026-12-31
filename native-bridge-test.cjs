@@ -16,11 +16,32 @@ function capture(overrides={}){
   ${slice('function pieces(r,edit)','function svg(')}
   ${slice('const lifetime=300000','const bar=')}
   ${slice('window.sweepTrail=','// The base maps')}
-  ${slice('function publishFrame','setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()')}
+  const showHistory=()=>{}
+  ${slice('function historyRows','setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()')}
   return (result,selection=selected)=>{selected=selection;publishFrame(result,499900)}`)(...Object.values(env))
  return (result,selection)=>{send(result,selection);return posted}
 }
 const frame={state:{clean:'clean'},ticket:'synthetic',trail:[{x:1,y:2,age:299900},{x:2,y:3,age:50,other:1}]}
+test('history uses original IDs even without outlines, and clears with an unverified floor or session',()=>{
+ const row={at:499000,seconds:15,area:null,rooms:['0','113'],partial:true,observed:true}
+ const read={...frame,history:[{...row,ticket:'synthetic',rooms:[...row.rooms,'draft',3]}]}
+ const send=capture({floor:null})
+ assert.deepEqual(send(read).history,[row])
+ assert.deepEqual(send({...frame,history:[]}).history,[])
+ assert.equal(send(frame).history,null)
+ assert.equal(send(null),null)
+ for(const options of [{cover:{waiting:true}},{floor:{previous:true}}]){
+  assert.equal(capture(options)(read).history,null)
+ }
+})
+test('bounded history cannot send extra fields or invalid measurements to the native page',()=>{
+ const row={at:499000,seconds:0,area:0,rooms:Array.from({length:100},(_,i)=>String(i)),partial:false,observed:false}
+ const {history}=capture()({...frame,history:Array(35).fill({...row,debug:'private'})})
+ assert.equal(history.length,30)
+ assert.deepEqual(history[0],{...row,rooms:row.rooms.slice(0,80)})
+ const [unknown]=capture()({...frame,history:[{...row,area:-1,seconds:Infinity,rooms:null}]}).history
+ assert.deepEqual(unknown,{...row,area:null,seconds:null,rooms:[]})
+})
 test('native map keeps split names, sizes and reported walls separate',()=>{
  const data=capture()(frame)
  assert.equal(data.mapState,'ready')
@@ -67,4 +88,30 @@ test('native frame clears on sign out, hides unconfirmed maps and drops paused t
   assert.equal(data.floorVersion,null)
   assert.deepEqual([data.rooms,data.walls,data.trail],[[],[],[]])
  }
+})
+
+test('a native frame carries the status age, not just a fresh page timestamp',()=>{
+ const send=capture()
+ assert.equal(send({...frame,statusAgeMs:75000}).statusAgeMs,75100)
+ assert.equal(send({...frame,statusAgeMs:-1}).statusAgeMs,null)
+ assert.equal(send({...frame,statusAgeMs:'42'}).statusAgeMs,null)
+ assert.equal(send(frame).statusAgeMs,null)
+})
+
+test('a failed read signals reconnection without signing out or repeating a command',async()=>{
+ const events=[],requests=[]
+ const window={webkit:{messageHandlers:{sweepFrame:{postMessage:v=>events.push(v)}}}}
+ const code=html.slice(html.indexOf('async function sync(){'),html.indexOf("$('retrySession').onclick"))
+ const run=new Function('window','api',`
+ let main={hidden:false},saving=false,reading=false,importing=false,document={hidden:false},
+     fwSession=1,fileEpoch=1,floor=null,cover={},backupVersion,controlTicket='old',recovering=false
+ let settingsKnown=true
+ const $=()=>({hidden:true}),disarm=()=>{},resetSettings=()=>{settingsKnown=false}
+ ${code}
+ return async()=>{await sync();return {controlTicket,settingsKnown}}
+ `)(window,async q=>{requests.push(q.op);throw Error('offline')})
+ // Neither an old ticket nor old settings may look current while the Cube is out of reach.
+ assert.deepEqual(await run(),{controlTicket:null,settingsKnown:false})
+ assert.deepEqual(events,['reconnecting'])
+ assert.deepEqual(requests,['read'])
 })

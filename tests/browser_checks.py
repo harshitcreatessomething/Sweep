@@ -239,6 +239,15 @@ def check_route(t):
     assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
     assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
     assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def until(t, expression):
+    """Poll from here. Playwright's own polling needs eval, which the hosted policy blocks."""
+    for _ in range(170):
+        if t.evaluate(expression):
+            return
+        t.wait_for_timeout(50)
+    raise AssertionError('Timed out: ' + expression)
+
+
 def check_preview(t):
     """Use the hosted worker policy and synthetic geometry. No robot transport."""
     errors, ops = [], []
@@ -283,7 +292,7 @@ def check_preview(t):
     assert t.is_hidden('#routine') and 'floor changed' in t.inner_text('#result')
     t.click('#compare')
     t.click('#lanePreview summary')
-    t.wait_for_function("document.querySelector('#laneNote').textContent.includes('complete room')")
+    until(t, "document.querySelector('#laneNote').textContent.includes('complete room')")
     assert not t.is_visible('#laneDrawing')
     t.select_option('#laneRoom','1')
     t.wait_for_selector('#laneDrawing .lanePath')
@@ -320,7 +329,7 @@ def check_preview(t):
     t.click('#list .room')
     frame.update(same=False, floor=dict(floor, revision=2, edits={'1':dict(names=['Study'])}))
     t.evaluate('sync()')
-    t.wait_for_function("document.querySelector('#badge').textContent=='Map changed'")
+    until(t, "document.querySelector('#badge').textContent=='Map changed'")
     assert t.evaluate('!shownRoute && !document.querySelector("#runList").textContent')
     assert not errors and set(ops) == {'session','read','route'}, (errors, ops)
 
@@ -379,6 +388,12 @@ def check_routine(t):
     frame.update(at=102)
     t.evaluate('sync()')
     assert 'Different room order' in t.inner_text('#feedback')
+    assert 'Cleaning started' not in t.inner_text('#feedback') and 'dock' in t.inner_text('#feedback')
+    state.update(dock='not charging')
+    frame.update(at=103)
+    t.evaluate('sync()')
+    assert 'Cleaning started' in t.inner_text('#feedback') and 'Different room order' in t.inner_text('#feedback')
+    assert len(actions) == 1
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 
@@ -437,13 +452,126 @@ def check_start_result(t):
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 
+def check_history(t):
+    """History arrives with status, even without room outlines. No extra reads."""
+    ops, errors = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(4500)
+    latest = dict(at=1704308400000, seconds=630, area=8.25, rooms=['1','17'], partial=False, observed=False)
+    missing = dict(at=1704200400000, seconds=120, area=None, rooms=[], partial=True, observed=True)
+    frame = dict(at=200, state=dict(clean='idle',battery=66), floor=None,
+                 coverage=dict(revision=1, floorVersion=1, rooms=[dict(id='1', name='Den')]),
+                 history=[latest,missing])
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        op = r.request.post_data_json['op']
+        ops.append(op)
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[op])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button',has_text='Checks').click()
+    t.click('#cleaningHistory summary')
+    assert 'asleep' in t.inner_text('#cleaningHistory')
+    rows = t.locator('#runHistory li')
+    assert rows.count() == 2
+    first, second = rows.all_inner_texts()
+    assert '10.5 min' in first and '8.25 m²' in first and '#1' in first and '#17' in first
+    assert rows.first.locator('time').get_attribute('datetime') == '2024-01-03T19:00:00.000Z'
+    assert 'Partial' in second and '2 min observed' in second
+    assert 'Area unknown' in second and 'Rooms unknown' in second
+    frame.update(same=True, history=[dict(latest,seconds=None,area=0,rooms=[str(i) for i in range(80)])])
+    t.evaluate('sync()')
+    assert rows.count() == 1 and 'Time unknown' in rows.first.inner_text() and '0 m²' in rows.first.inner_text()
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    frame.update(same=False, floor=dict(previous=True,revision=1,rooms=[],walls=[],edits={},at=12))
+    t.evaluate('sync()')
+    assert t.is_hidden('#cleaningHistory') and not t.text_content('#runHistory')
+    frame.update(floor=None)
+    t.evaluate('sync()')
+    assert rows.count() == 1
+    t.evaluate('promptUser()')
+    assert not t.text_content('#runHistory') and t.is_hidden('#cleaningHistory')
+    assert not errors and set(ops)=={'session','read'}, (errors,ops)
+
+
+def check_settings(t):
+    """A successful write response alone must never mark a setting as selected."""
+    t.set_default_timeout(5000)
+    errors, actions, reads = [], [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    frame = dict(state=dict(clean='idle', dock='charging', battery=80), ticket='fake', at=100,
+                 floor=dict(revision=1, rooms=[], walls=[], edits={}, at=99),
+                 coverage=dict(revision=1, rooms=[]))
+    settings = dict(Mode=dict(mode=0), Suction=dict(speed='1000'), Water=dict(amount=1), Passes=dict(count=2))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'settings':
+            reads.append(q)
+            return r.fulfill(json=settings)
+        if q['op'] == 'control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True, at=101))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.click('#preferences summary')
+    selected = t.locator('#preferences [aria-pressed=true]')
+    assert not reads and not actions and not selected.count()
+    t.click('#readSettings')
+    t.wait_for_function("document.querySelectorAll('#preferences [aria-pressed=true]').length===4")
+    assert selected.all_text_contents() == ['Vac + mop', 'Quiet', 'Mid', 'Twice']
+    assert reads == [dict(op='settings', binding='test')] and not actions
+    assert 'Vac + mop' in t.inner_text('#currentSettings') and 'Vac + mop' in t.text_content('#roomSettings')
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('[data-cmd=Vacuum]')
+    t.wait_for_function("document.getElementById('settingsNote').textContent.includes('Cube reports Vac + mop')")
+    assert 'Vacuum' in t.inner_text('#settingsNote') and len(reads) == 2 and actions == ['Vacuum']
+    assert 'Vacuum' not in selected.all_text_contents()
+    t.evaluate('sync()')
+    settings.clear()
+    settings.update(Mode=dict(mode='1'), Water=dict(amount=None), Passes=dict(count=8))
+    t.click('[data-cmd=Vacuum]')
+    t.wait_for_function("document.getElementById('settingsNote').textContent.includes('Vacuum confirmed')")
+    assert selected.all_text_contents() == ['Vacuum'] and actions == ['Vacuum', 'Vacuum']
+    assert 'unknown' in t.inner_text('#currentSettings').lower()
+    t.evaluate('settingsUntil=Date.now()-1;expireControls()')
+    assert not selected.count() and 'Vacuum' not in t.text_content('#roomSettings')
+    t.evaluate("""() => {
+        const original = api
+        window.pending = null
+        api = q => q.op==='settings' ? new Promise(resolve => {window.pending=resolve}) : original(q)
+    }""")
+    t.click('#readSettings')
+    t.wait_for_function('!!window.pending')
+    t.click('#deck [data-cmd=Stop]')
+    t.wait_for_function('!!expect')
+    t.evaluate('pending({Mode:{mode:1}})')
+    assert not selected.count() and actions == ['Vacuum', 'Vacuum', 'Stop']
+    t.evaluate('window.pending=null')
+    t.click('#readSettings')
+    t.wait_for_function('!!window.pending')
+    t.evaluate('promptUser();pending({Mode:{mode:1}})')
+    assert not selected.count() and not t.text_content('#settingsNote') and not errors, errors
+
+
 def check_erase(t):
     """Deleting stored data needs an explicit yes, clears this browser and never hides a failure."""
     errors, sent = [], []
     t.on('pageerror', lambda e: errors.append(str(e)))
     t.set_default_timeout(5000)
     mine, other = 'sweep.map.v1.mine', 'sweep.map.v1.other'
-    signed = dict(value=True)
+    signed, account, expired = dict(value=True), dict(name='test'), []
     answer = dict(status=409, json=dict(error='Your Cube is busy. Wait until it has finished. Nothing was deleted.'))
     frame = dict(state=dict(clean='idle', dock='charging', battery=80), ticket='mock', at=100, cloud='saved',
                  floor=dict(revision=1, rooms=[], walls=[], edits={}, at=120), coverage=dict(revision=1, rooms=[]),
@@ -460,9 +588,14 @@ def check_erase(t):
             if answer['status'] == 200:
                 signed['value'] = False
             return r.fulfill(**answer)
+        if q['op'] == 'read' and expired:
+            expired.clear()
+            account['name'] = 'someone else'
+            return r.fulfill(status=401, json={})
         if q['op'] == 'session' and not signed['value']:
             return r.fulfill(json=dict(login=True))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='mine'), read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding=account['name'], cacheId='mine'), read=frame,
+                                 restoreMap=dict(accepted=True))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -478,6 +611,19 @@ def check_erase(t):
     t.click('#eraseData summary')
     t.click('#eraseData summary')
     assert not t.is_checked('#eraseConfirm') and t.is_disabled('#eraseNow') and not sent
+    # A yes for one account never counts for the next one. Another tab may have signed in.
+    t.check('#eraseConfirm')
+    expired.append(True)
+    t.evaluate('sync()')
+    t.wait_for_function("tabBinding==='someone else'&&!main.hidden")
+    assert not t.is_checked('#eraseConfirm') and t.is_disabled('#eraseNow') and t.is_hidden('#eraseNow')
+    t.evaluate("$('eraseNow').disabled=false;$('eraseConfirm').checked=true;$('eraseNow').click()")
+    t.wait_for_timeout(100)
+    assert not sent
+    t.evaluate('sync()')
+    t.wait_for_selector('#go')
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
     t.check('#eraseConfirm')
     heights = t.eval_on_selector_all('#eraseNow, #eraseData summary, #eraseData label', 'all => all.map(e => e.getBoundingClientRect().height)')
     assert min(heights) >= 44, heights
@@ -498,6 +644,18 @@ def check_erase(t):
     t.reload()
     t.wait_for_selector('#signin')
     assert t.is_hidden('#erasedNote')
+    # A browser that keeps its own copy is reported, never passed off as clean.
+    signed['value'] = True
+    t.reload()
+    t.wait_for_selector('#go')
+    t.wait_for_function('key=>localStorage.getItem(key)', arg=mine)
+    t.evaluate("Storage.prototype.removeItem=()=>{throw Error('blocked')};void 0")
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
+    t.check('#eraseConfirm')
+    t.click('#eraseNow')
+    t.get_by_text('did not let Sweep remove its own encrypted copy').wait_for()
+    assert t.evaluate('location.hash') == '' and len(sent) == 3
     assert not errors, errors
 
 
@@ -765,10 +923,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

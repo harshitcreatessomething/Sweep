@@ -3,7 +3,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
 const {cloud,square,d1,boot,browser,id,hash,alias,boxes}=require('./archive-fixture.cjs')
 const rooms=[square('1'),square('2',2000)]
-const marker=hash('erased-v1','ca','fake'),index=hash('archive-index-v1',alias)
+const marker=hash('erased-v1','ca','fake'),index=hash('archive-index-v1','ca','fake')
 const erase={op:'erase',confirm:true}
 const everything=net=>['sweep_floors','sweep_previous','sweep_history'].flatMap(table=>net.db.prepare('SELECT id FROM '+table).all().map(r=>table+' '+r.id)).sort()
 const files=proc=>fs.readdirSync(proc.dir).filter(f=>f.endsWith('.floor'))
@@ -128,8 +128,9 @@ test('a save on its way and a second server cannot write the map back',async t=>
  assert.equal((await gone).erased,true)
  assert.ok([401,409].includes((await edit).status))
  assert.deepEqual(everything(net),['sweep_floors '+marker])
- const late=await other.name(second,'1',['Back again'])
- assert.equal(late.cloud,'erased')
+ // The next save finds its row gone. That ends the session instead of saving again.
+ assert.equal((await other.name(second,'1',['Back again'])).status,401)
+ assert.equal((await other.read(second)).status,401)
  await second.server.sync();await second.stop();await proc.server.sync()
  assert.deepEqual(everything(net),['sweep_floors '+marker])
 })
@@ -144,4 +145,123 @@ test('works without a cloud archive, for this server and this browser',async t=>
  assert.deepEqual(files(proc),[])
  b.cookie=cookie
  assert.equal((await b.call(proc,{op:'session'})).login,true)
+})
+test('an unknown deletion time holds an old browser copy back until it is known',async t=>{
+ const {net,proc,b,start}=await home(t),copy=b.backup
+ await new Promise(done=>setTimeout(done,5))
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await proc.stop()
+ let shift=0
+ const next=await start({now:()=>Date.now()+shift}),old=browser(undefined,copy)
+ // The archive does not answer while this browser signs in, and answers again later.
+ net.mode='down'
+ await old.open(next);next.draw(rooms)
+ const during=await old.read(next)
+ assert.deepEqual(during.backup,{held:true});assert.deepEqual(old.names(),{})
+ assert.equal((await old.name(next,'1',['Early'])).status,400)
+ net.mode=null;shift=61000
+ const after=await old.read(next)
+ assert.equal(after.backup?.held,undefined);assert.deepEqual(old.names(),{})
+ assert.equal((await old.name(next,'1',['Fresh'])).cloud,'saved')
+ assert.deepEqual(old.names(),{1:'Fresh'})
+})
+test('without a deletion, the same outage only delays the names in a browser copy',async t=>{
+ const {net,proc,b,start}=await home(t)
+ await proc.stop()
+ let shift=0
+ const next=await start({now:()=>Date.now()+shift})
+ net.mode='down'
+ await b.open(next);next.draw(rooms)
+ assert.deepEqual((await b.read(next)).backup,{held:true})
+ net.mode=null;shift=61000
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.deepEqual(b.names(),{1:'Den'})
+})
+test('a second server that has not saved yet cannot save after the deletion',async t=>{
+ const {net,proc,b,start}=await home(t),copy=b.backup
+ // This server holds the old map in memory, but its first save has not happened.
+ const second=await start(),other=browser(undefined,copy)
+ net.gate=body=>{if(body.op==='save')throw Error('offline')}
+ await other.open(second);second.draw(rooms);await other.read(second)
+ net.gate=null
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await second.server.sync()
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+ // Its session ends, so that it cannot hand out newer copies of the old map either.
+ for(let i=0;i<3&&(await other.read(second)).status!==401;i++);
+ assert.equal((await other.read(second)).status,401)
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('a first save that lands just after the deletion is removed again',async t=>{
+ const {net,proc,b,start}=await home(t)
+ await proc.floor('2');proc.draw([square('1')])
+ const second=await start({mid:'3'}),other=browser()
+ await other.open(second)
+ const slow=Promise.withResolvers(),entered=Promise.withResolvers()
+ net.gate=async body=>{if(body.op==='save'&&body.id===id('3')){net.gate=null;entered.resolve();await slow.promise}}
+ second.draw([square('1')]);const read=other.read(second)
+ await entered.promise
+ cloud.data.getMapInfo_V2={mid:'2',using:1}
+ assert.equal((await b.call(proc,erase)).erased,true)
+ slow.resolve();await read
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('also deletes the maps of a Cube that left the account, and rows from before the index',async t=>{
+ const {net,proc,b,start}=await home(t)
+ // Saved by an earlier version: a row, but no index yet. Opening it lists it.
+ net.db.prepare('DELETE FROM sweep_floors WHERE id=?').run(index)
+ await proc.stop()
+ const next=await start(),again=browser(undefined,b.backup)
+ await again.open(next);next.draw(rooms);assert.equal((await again.read(next)).cloud,'saved')
+ assert.deepEqual(boxes.open(index,net.rows().find(r=>r.id===index).value).floors,[{alias,mid:'1'}])
+ // Another Cube of this account that is no longer in its list of devices.
+ const sold='b'.repeat(64),row=hash('archive-v1',sold,'9')
+ net.db.prepare('INSERT INTO sweep_floors VALUES(?,?,?,?)').run(row,'v','sealed',1)
+ net.db.prepare('INSERT INTO sweep_history VALUES(?,?,?,?,?)').run(row,1,'v','sealed',1)
+ net.db.prepare('UPDATE sweep_floors SET value=? WHERE id=?').run(boxes.seal(index,{floors:[{alias,mid:'1'},{alias:sold,mid:'9'}]}),index)
+ assert.equal((await again.call(next,erase)).erased,true)
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('an index that cannot be read stops the deletion instead of leaving maps behind silently',async t=>{
+ const {net,proc,b}=await home(t)
+ net.db.prepare("UPDATE sweep_floors SET value='damaged' WHERE id=?").run(index)
+ const r=await b.call(proc,erase)
+ assert.equal(r.status,409);assert.match(r.error,/could not confirm/)
+ assert.ok(net.rows().some(r=>r.id===id('1')))
+})
+test('a start is refused during a deletion, a deletion is refused right after a start',async t=>{
+ let shift=0
+ const {net,proc,b}=await home(t,{now:()=>Date.now()+shift,app:o=>require('./hosted.cjs').create({...o,enableRemote:true,testEmail:'owner@example.invalid'})})
+ cloud.data.getChargeState={isCharging:1}
+ const acts=[]
+ cloud.data.clean_V2=body=>{acts.push(body.act);return {}}
+ const press=async action=>b.call(proc,{op:'control',action,ticket:(await b.read(proc)).ticket})
+ const {ticket}=await b.read(proc);assert.ok(ticket)
+ const slow=Promise.withResolvers(),entered=Promise.withResolvers()
+ net.gate=async body=>{if(body.op==='erase'&&!body.ids.length){net.gate=null;entered.resolve();await slow.promise;throw Error('offline')}}
+ const deleting=b.call(proc,erase);await entered.promise
+ const start=await b.call(proc,{op:'control',action:'Start',ticket})
+ assert.equal(start.status,409);assert.match(start.error,/Nothing was sent/)
+ const stop=await b.call(proc,{op:'control',action:'Stop'})
+ assert.equal(stop.status,200,stop.error)
+ slow.resolve();assert.equal((await deleting).status,409)
+ shift=5000 // The pause between two commands.
+ assert.deepEqual(acts,['stop'])
+ assert.equal((await press('Start')).status,200);assert.deepEqual(acts,['stop','start'])
+ // The Cube has said ok, but does not report that it is cleaning yet.
+ assert.equal((await b.read(proc)).state.clean,'idle')
+ const r=await b.call(proc,erase)
+ assert.equal(r.status,409);assert.match(r.error,/busy/)
+})
+test('history of a floor that was left behind is deleted too, also when another server still holds it',async t=>{
+ const {net,proc,b,start}=await home(t),second=await start(),other=browser()
+ const tick=async clean=>{cloud.data.getCleanInfo_V2={state:clean};second.tick();for(let i=0;i<60&&(await other.read(second)).state?.clean!==clean;i++)await new Promise(done=>setTimeout(done,20))}
+ await other.open(second);second.draw(rooms);await other.read(second)
+ // A run on this floor ends with the switch to another one, before its record is saved.
+ await tick('clean');net.gate=body=>{if(body.op==='save')throw Error('offline')}
+ cloud.data.getCleanInfo_V2={state:'idle'};await second.floor('4');second.draw([square('1')]);await other.read(second)
+ net.gate=null;cloud.data.getMapInfo_V2={mid:'1',using:1}
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await second.server.sync();await second.stop()
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
 })

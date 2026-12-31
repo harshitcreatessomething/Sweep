@@ -17,6 +17,8 @@ struct TrackingChecks {
         let empty = #"{"state":"Idle","walls":[],"rooms":[]}"#
         let legacy = try read(empty)
         precondition(legacy.mapNotice?.title == "Waiting for a map")
+        precondition(legacy.history == nil)
+        try checkCleaningHistory()
         for (state, action) in [
             ("editing", "Return to editor"), ("saved", "View saved map"),
             ("coverage", "View coverage"), ("waiting", "Open controls"),
@@ -29,6 +31,15 @@ struct TrackingChecks {
             precondition(notice.recentRooms(at: notice.received).isEmpty)
             precondition(notice.mapNotice?.detail.isEmpty == false)
         }
+        let stale = try read(#"{"statusAgeMs":76000,"# + String(sample.dropFirst()))
+        precondition(stale.statusIsStale(at: stale.received))
+        precondition(!old.statusIsStale(at: old.received))
+        precondition(old.statusIsStale(at: old.received.addingTimeInterval(15)))
+        precondition(PortalState.ready.notice(offline: true, heartbeatLost: false) == "Offline")
+        precondition(PortalState.ready.notice(offline: false, heartbeatLost: true) == "Reconnecting…")
+        precondition(PortalState.ready.notice(offline: false, heartbeatLost: false) == nil)
+        precondition(PortalState.retrying.notice(offline: false, heartbeatLost: false) == "Reconnecting…")
+        precondition(PortalState.failed.notice(offline: false, heartbeatLost: false) != nil)
         let restored = try read(#"{"mapState":"ready","# + String(sample.dropFirst()))
         precondition(restored.mapNotice == nil && restored.rooms == old.rooms)
         let wallsOnly = try read(#"{"state":"Idle","walls":[[[0,0],[0,2]]],"rooms":[]}"#)
@@ -103,5 +114,41 @@ struct TrackingChecks {
         """).dropFirst()))
         precondition(ambiguous.recentRooms(at: ambiguous.received).isEmpty)
         print("Tracking checks passed")
+    }
+
+    static func checkCleaningHistory() throws {
+        func frame(_ rows: String) throws -> FloorFrame {
+            let json = """
+            {"state":"Idle","walls":[],"rooms":[],"history":\(rows)}
+            """
+            return try JSONDecoder().decode(FloorFrame.self, from: Data(json.utf8))
+        }
+        let first = #"{"at":1700000000000,"seconds":120,"area":4.5,"rooms":["3","12"],"partial":false,"observed":false}"#
+        let next = #"{"at":1700000040000,"seconds":null,"area":null,"rooms":[],"partial":true,"observed":false}"#
+        let timed = #"{"at":1700000080000,"seconds":30,"area":0,"rooms":["0"],"partial":true,"observed":true}"#
+        let data = try frame("[\(first),\(next),\(timed)]")
+        guard let runs = data.history?.runs, runs.count == 3 else { preconditionFailure() }
+        precondition(data.isValid && data.mapNotice != nil)
+        precondition(runs[0].date.timeIntervalSince1970 == 1700000080)
+        precondition(runs[0].observed && runs[0].minutes == 0.5 && runs[0].area == 0)
+        precondition(runs[1].partial && runs[1].area == nil && runs[1].minutes == nil && runs[1].rooms.isEmpty)
+        precondition(!runs[2].observed && runs[2].minutes == 2 && runs[2].area == 4.5)
+        precondition(runs[2].rooms == ["3","12"])
+        let empty = try frame("[]")
+        precondition(empty.history?.runs?.isEmpty == true)
+        let tooManyRooms = (1...81).map { "\"\($0)\"" }.joined(separator: ",")
+        var invalidRows: [String] = ["null", "{}", "[{}]"]
+        func appendRow(_ row: String) { invalidRows.append("[\(row)]") }
+        appendRow(Array(repeating: first, count: 31).joined(separator: ","))
+        appendRow(first.replacingOccurrences(of: "120", with: "-1"))
+        appendRow(first.replacingOccurrences(of: "4.5", with: "-1"))
+        appendRow(timed.replacingOccurrences(of: #""seconds":30"#, with: #""seconds":null"#))
+        appendRow(timed.replacingOccurrences(of: "1700000080000", with: "-1"))
+        appendRow(first.replacingOccurrences(of: #""12""#, with: #""bad""#))
+        appendRow(first.replacingOccurrences(of: #""3","12""#, with: tooManyRooms))
+        for invalid in invalidRows {
+            let validFrame = try frame(invalid)
+            precondition(validFrame.isValid && validFrame.history?.runs == nil)
+        }
     }
 }

@@ -13,6 +13,7 @@ struct FloorFrame: Decodable {
         let points: [[Double]]
     }
     let trail: [Fix]?
+    let history: CleaningHistory?
     let floorVersion: Int?
     // Older hosts omit this field. Unknown values must not discard the whole frame.
     let mapState: String?
@@ -21,10 +22,12 @@ struct FloorFrame: Decodable {
     let location: Fix?
     let walls: [[[Double]]]
     let rooms: [Room]
+    let statusAgeMs: Double?
+    private var disconnected = false
     var received = Date()
-    enum CodingKeys: String, CodingKey { case trail, floorVersion, mapState, state, battery, location, walls, rooms }
+    enum CodingKeys: String, CodingKey { case trail, history, floorVersion, mapState, state, battery, location, walls, rooms, statusAgeMs }
     func age(_ now: Date) -> Int {
-        guard let location else { return 120 }
+        guard !disconnected, let location else { return 120 }
         return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
     }
 
@@ -121,6 +124,47 @@ struct FloorFrame: Decodable {
     }
 }
 
+// A history update is independent of the map. An older or malformed history
+// should leave the live frame usable without showing an invented empty list.
+struct CleaningHistory: Decodable {
+    struct Run: Decodable {
+        let at: Int64
+        let seconds, area: Double?
+        let rooms: [String]
+        let partial, observed: Bool
+        var date: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
+        var minutes: Double? { seconds.map { $0 / 60 } }
+
+        var isValid: Bool {
+            // Bound the calendar to years through 9999. Match the host's metric limits.
+            guard (1...253_402_300_799_999).contains(at), rooms.count <= 80,
+                  !observed || (seconds ?? 0) > 0,
+                  seconds.map({ $0 >= 0 && $0 < 1e12 }) ?? true,
+                  area.map({ $0 >= 0 && $0 < 1e12 }) ?? true else { return false }
+            return rooms.allSatisfy { id in
+                (1...8).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) }
+            }
+        }
+    }
+
+    let runs: [Run]?
+    init(from decoder: Decoder) throws {
+        guard var rows = try? decoder.unkeyedContainer(), let count = rows.count, count <= 30 else {
+            runs = nil
+            return
+        }
+        var valid: [Run] = []
+        while !rows.isAtEnd {
+            guard let row = try? rows.decode(Run.self), row.isValid else {
+                runs = nil
+                return
+            }
+            valid.append(row)
+        }
+        runs = valid.sorted { $0.at > $1.at }
+    }
+}
+
 extension FloorFrame {
     struct Sighting: Equatable {
         let index: Int
@@ -211,5 +255,34 @@ extension FloorFrame {
         let vertical = (size.height - 152) / bounds.height
         let zoom = min(5, max(1, min(horizontal, vertical) / floor.unit))
         return (CGPoint(x: bounds.midX, y: bounds.midY), zoom)
+    }
+}
+
+enum PortalState {
+    case loading, ready, interrupted, retrying, failed
+
+    func notice(offline: Bool, heartbeatLost: Bool) -> String? {
+        if offline { return "Offline" }
+        switch self {
+        case .loading: return "Connecting to Sweep…"
+        case .failed: return "Can’t reach Sweep"
+        case .interrupted, .retrying: return "Reconnecting…"
+        case .ready: return heartbeatLost ? "Reconnecting…" : nil
+        }
+    }
+}
+
+extension FloorFrame {
+    func displayed(disconnected: Bool) -> Self {
+        var copy = self
+        copy.disconnected = disconnected
+        return copy
+    }
+
+    func statusIsStale(at date: Date) -> Bool {
+        let elapsed = date.timeIntervalSince(received)
+        // The page refreshes every five seconds. The shared robot check may take a minute.
+        return disconnected || elapsed < 0 || elapsed >= 15 ||
+            (statusAgeMs ?? 0) + elapsed * 1000 >= 75_000
     }
 }
