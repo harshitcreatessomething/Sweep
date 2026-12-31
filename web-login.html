@@ -153,6 +153,14 @@ header{background:#f0f4fb;border:none}
 #plan polyline:not(.reportedWall){stroke-dasharray:3 5}
 #plan polygon.included[role=button][data-room],#plan polygon[role=button][data-room]:focus-visible{stroke:#2455db;stroke-dasharray:5 3}
 #plan .reportedWall{pointer-events:none}
+#mapBackups{border-top:1px solid #dbe3f0;padding:16px 0;margin-top:14px}
+#mapBackups h3{font-size:17px;margin:0 0 8px}
+#mapBackups small{display:block;color:#52627a;font-size:13px;line-height:1.4;margin:4px 0}
+#mapBackups .actions{margin:12px 0;gap:8px}
+#mapBackups button{min-height:44px;padding:10px 6px;font-size:15px;border-radius:13px}
+#mapBackups .secondary{color:#1740ac}
+#mapBackups .warn{color:#a62a27}
+#mapFileNote:empty{display:none}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -167,9 +175,9 @@ header{background:#f0f4fb;border:none}
 <label>Email<input name="email" type="email" required maxlength="254" autocomplete="username"></label>
 <label>Password<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
-<label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 7 days</label>
+<label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. Remembering you saves an encrypted session cookie. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps and edits in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor and edits, even after sign-out. Clear site data to remove it. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -448,7 +456,113 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
 </div><p id="feedback" role="status"></p>`
 summary.append(panel)
-$('checksView').append(summary.querySelector('#connection'),summary.querySelector('#backupStatus'))
+const backups=document.createElement('section')
+backups.id='mapBackups'
+backups.innerHTML=`<h3>Map backups</h3>
+<small id="cloudMap" role="status" hidden></small>
+<div class="actions"><button id="saveMapFile" class="secondary" disabled>Save file</button><button class="secondary" id="pickMapFile">Restore file</button></div>
+<input type="file" hidden id="mapFile" accept=".sweep,.json,application/json">
+<small>Encrypted for this account and Cube. Keep the file private. Restoring requires Sweep and a matching floor.</small>
+<p id="mapFileNote" role="status"></p>
+<div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>`
+backups.querySelector('h3').after(summary.querySelector('#backupStatus'))
+$('checksView').append(summary.querySelector('#connection'),backups)
+function cloudText(state){
+ switch(state){
+  case 'off':return 'Cloud backup is off. Save a file to keep another copy.'
+  case 'waiting':return 'Waiting for your Cube to confirm the floor.'
+  case 'saved':return 'Saved to Sweep cloud'
+  case 'restored':return 'Restored from Sweep cloud'
+  case 'pending':return 'Saving to Sweep cloud…'
+  case 'conflict':return 'Cloud copies differ. Save a file before making more edits.'
+  case 'unavailable':return 'Cloud backup unavailable. Save a file for safekeeping.'
+  default:return ''
+ }
+}
+function mapPayload(value){
+ return typeof value==='string'&&value.length>=40&&value.length<=1900000&&/^[A-Za-z0-9_-]+$/.test(value)
+}
+function mapExport(scope,value){
+ if(!scope||!mapPayload(value))throw Error('No map to export')
+ return JSON.stringify({format:'sweep-map-v1',scope,backup:value})
+}
+async function parseMapFile(file,scope){
+ if(!scope||!file||!file.size||file.size>1900500)return null
+ try{
+  const packet=JSON.parse(await file.text())
+  if(packet?.format==='sweep-map-v1'&&packet.scope===scope&&mapPayload(packet.backup))return packet.backup
+ }catch{}
+ return null
+}
+function showCloud(state){
+ const label=$('cloudMap')
+ label.hidden=!cloudText(state)
+ label.textContent=cloudText(state)
+ label.classList.toggle('warn',state==='unavailable'||state==='conflict')
+}
+let fileScope,lastMap,importing=false,candidate=null,refreshImport=false,fileEpoch=0
+function clearFile(message=''){
+ candidate=null;refreshImport=false;$('mapFile').value=''
+ $('fileChoice').hidden=true
+ $('mapFileNote').textContent=message
+}
+function setFileSource(scope,value){
+ fileScope=scope
+ lastMap=value
+ $('saveMapFile').disabled=!scope||!mapPayload(value)
+}
+function resetFiles(){
+ clearFile();showCloud();setFileSource()
+ importing=false;$('pickMapFile').disabled=false
+}
+$('saveMapFile').onclick=()=>{
+ try{
+  const data=mapExport(fileScope,lastMap)
+  const link=document.createElement('a')
+  link.download='Sweep-map-'+new Date().toISOString().slice(0,10)+'.sweep.json'
+  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
+  document.body.append(link);link.click();link.remove()
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ }catch{clearFile('Couldn’t prepare this file. Check your saved map and try again.')}
+}
+$('cancelFile').onclick=()=>clearFile()
+$('pickMapFile').onclick=()=>{clearFile();$('mapFile').click()}
+$('mapFile').onchange=async()=>{
+ const file=$('mapFile').files[0],session=fwSession
+ if(!file||importing)return
+ clearFile('Checking file…')
+ $('pickMapFile').disabled=true
+ const value=await parseMapFile(file,fileScope)
+ if(session!==fwSession)return
+ $('pickMapFile').disabled=false
+ if(!value){clearFile('Choose a Sweep map file saved for this account and Cube.');return}
+ candidate=value
+ $('mapFileNote').textContent='Merge this backup with the current floor? Newer room edits take precedence. This only changes Sweep.'
+ $('fileChoice').hidden=false
+}
+$('mergeFile').onclick=async()=>{
+ if(!candidate||importing||main.hidden)return
+ if(saving||selected){clearFile('Finish editing before restoring a map.');return}
+ const backup=candidate,session=fwSession
+ importing=true;fileEpoch++;$('pickMapFile').disabled=true
+ clearFile('Checking this backup against your Cube…')
+ try{
+  const response=await api({op:'restoreMap',file:true,backup})
+  if(session!==fwSession)return
+  if(!response.accepted){clearFile('Couldn’t merge this file. Check that the Cube has confirmed the same floor and the backup is valid.');return}
+  backupVersion=undefined
+  clearFile('Backup accepted. Refreshing the map…')
+  refreshImport=true
+ }catch{
+  if(session===fwSession)clearFile('Couldn’t confirm the restore. Check your map before trying again.')
+ }finally{
+  if(session===fwSession){
+   importing=false;$('pickMapFile').disabled=false
+   void sync()
+  }
+ }
+}
+
 const cleanTab=document.createElement('button'),driveTab=document.createElement('button')
 cleanTab.textContent='Clean';driveTab.textContent='Drive'
 cleanTab.hidden=driveTab.hidden=true
@@ -620,6 +734,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ resetFiles()
  clearPlan();$('priorityRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
@@ -650,7 +765,7 @@ async function requestFloor(q,binding){
  return post()
 }
 async function api(q){
- const binding=tabBinding
+ const binding=tabBinding,epoch=fileEpoch
  const result=await requestFloor(q,binding)
  if(result.status===401&&q.op==='read'&&!recovering&&binding===tabBinding){
   recovering=true
@@ -665,17 +780,23 @@ async function api(q){
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
  if(binding!==tabBinding)throw Error('Session changed')
- if(data.backup&&(q.op==='edit'||(q.op==='read'&&!saving&&q.revision===floor?.revision)))saveBackup(data.backup)
  if(!result.ok)throw Error(data.error||'Check the account details and try again.')
+ if(epoch===fileEpoch&&data.backup&&(q.op==='edit'||(q.op==='read'&&!saving&&q.revision===floor?.revision))){
+  if(q.op==='edit')showCloud(data.cloud)
+  if(data.backup.value)setFileSource(fileScope,data.backup.value)
+  saveBackup(data.backup)
+ }
  return data
 }
 async function sync(){
- if(main.hidden||saving||reading||document.hidden)return
+ if(main.hidden||saving||reading||importing||document.hidden)return
  reading=true
  try{
-  const sent=Date.now(),sessionAtRead=fwSession
+  const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
-  if(sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
+  if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
+  showCloud(result.cloud)
+  if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
@@ -702,7 +823,7 @@ async function sync(){
    $('charge').setAttribute('aria-label',power+'% battery')
   }
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
- }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
+ }catch{if(!main.hidden&&!recovering){if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
 $('retrySession').onclick=()=>boot()
 async function boot(q={op:'session'}){
@@ -721,6 +842,7 @@ async function boot(q={op:'session'}){
   if(result.selected){
    const prior=q.op==='session'?readBackup(result.cacheId):q.backup
    if(cacheKey!==backupKey(result.cacheId))cacheKey=undefined
+   setFileSource(result.cacheId,prior)
    if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
    $('backupStatus').textContent=!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''

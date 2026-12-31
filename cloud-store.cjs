@@ -1,0 +1,24 @@
+'use strict'
+// Only the sealed floor and its opaque ID leave Sweep. No Cloudflare API token.
+function storage(env,send=fetch){
+ const url=env.SWEEP_ARCHIVE_URL,token=env.SWEEP_ARCHIVE_TOKEN
+ if(!url&&!token)return null
+ if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(url||'')||!/^[a-f0-9]{64}$/.test(token||''))throw Error('Invalid Sweep archive configuration')
+ async function request(body){
+  const r=await send(url+'/v1/floor',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+   body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(3000)})
+  if(body.op==='save'&&r.status===409)return false
+  if(r.status!==200)throw Error('Archive unavailable')
+  const data=await r.json()
+  if(body.op==='save'){
+   if(data.version!==body.version)throw Error('Archive write not confirmed')
+   return true
+  }
+  const row=data.row
+  if(row===null)return null
+  if(!row||typeof row.value!=='string'||row.value.length>1900000||typeof row.version!=='string'||!row.version)throw Error('Invalid archive row')
+  return row
+ }
+ return {get:id=>request({op:'read',id}),put:(id,value,expected,version)=>request({op:'save',id,value,expected,version})}
+}
+module.exports={storage}

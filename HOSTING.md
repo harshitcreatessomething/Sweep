@@ -4,7 +4,7 @@ This is an operator test build for a single server. Once hosted, customers open 
 
 ## What is included
 
-A dedicated web endpoint supports login, optional verification, Cube selection, reported cleaning state, charging status, battery, map collection, and editing the Sweep copy. The browser uses a secure session cookie for up to seven days. Logging out ends that browser session. Server restart or upstream expiry can require another login. The last session ending stops collection. A running session can receive updates with every device asleep. Actual delivery depends on the broker, account and firmware.
+A dedicated web endpoint supports login, optional verification, Cube selection, reported cleaning state, charging status, battery, map collection, and editing the Sweep copy. The browser uses a secure session cookie for up to seven days per renewal, capped at 30 days for new remembered sessions. Logging out ends that browser session. Server restart or upstream expiry can require another login. The last session ending stops collection. A running session can receive updates with every device asleep. Actual delivery depends on the broker, account and firmware.
 
 The map uses room outlines supplied by the Cube. Tap a closed room, choose a divider direction, drag the dot and save. Estimates use millimetre coordinates, so overlapping or incomplete observations can skew the total. Undo and redo are scoped to the current view. A new map revision clears the history. Dividers are annotations and cannot independently target the vacuum. The default service is read-only. Firmware and saved Yeedi maps are never written.
 
@@ -25,7 +25,7 @@ Use one always-on Linux host with Docker Compose v2, persistent volumes, a dedic
 
 ## Review boundaries
 
-The service uses the password during sign-in. If enabled, a Secure HttpOnly cookie carries an encrypted Yeedi session for up to seven days. Map files use per-account and device derived keys and persist after sign-out. An operator with the server secret and data can decrypt them. Access controls, data retention and deletion, an independent security review, vendor permission for commercial use, real devices, Safari, normal cleanings and production load all need validation before customer rollout. Disabled debug logging is essential. A working health endpoint establishes process availability only. The demo uses fictional data and cannot accept credentials.
+The service uses the password during sign-in. If enabled, a Secure HttpOnly cookie carries an encrypted Yeedi session for up to seven days per renewal, capped at 30 days for new remembered sessions. Map files use per-account and device derived keys and persist after sign-out. An operator with the server secret and data can decrypt them. Access controls, data retention and deletion, an independent security review, vendor permission for commercial use, real devices, Safari, normal cleanings and production load all need validation before customer rollout. Disabled debug logging is essential. A working health endpoint establishes process availability only. The demo uses fictional data and cannot accept credentials.
 
 For offline review use Node 24 in the repository with npm ci --ignore-scripts and npm test. The dedicated hosted test uses synthetic accounts and a mock receiver. No Yeedi connection is required.
 
@@ -67,3 +67,16 @@ Sign in separately on the two sites in either order. Open the browser with the o
 - If the server is waking, Sweep retries a session check once after a network failure or gateway error. **Try again** repeats the check. Robot commands never use this retry. If the browser cannot read its backup, restore browser storage and reload before editing.
 
 For a synthetic check run `npm test` with Node 24. The hosted, travel, divider, trail and sleep tests cover these changes without contacting a robot.
+
+## Durable map storage on Cloudflare D1
+
+The hosted pilot runs without D1 until configured. **Checks → Map backups** reports cloud status. Export an encrypted file before switching hosts. The same Sweep key, canonical origin, account, Cube and confirmed floor are needed to restore it. Keep an independent private copy of the existing SWEEP_KEY in your password manager. Changing or losing it makes old encrypted backups unreadable.
+
+1. On the Workers Free plan create an empty D1 database dedicated to Sweep. Apply [the schema](cloud/schema.sql) in D1, or with Wrangler using `npx wrangler d1 execute sweep-maps --remote --file=cloud/schema.sql` from the repository root. Keep the table and trigger definitions together.
+2. Deploy [the standalone Worker](cloud/worker.mjs) on a dedicated workers.dev address. Bind the database as DB. Add a Worker secret ARCHIVE_TOKEN containing 32 random bytes encoded as 64 lowercase hex characters. Use a password manager. The Worker requires no account API token, Sweep key or Yeedi credentials. Keep request bodies and authorization headers out of logs.
+3. In Render set SWEEP_ARCHIVE_URL to the HTTPS workers.dev origin with no trailing slash, and SWEEP_ARCHIVE_TOKEN to the same random value. Keep SWEEP_KEY and the existing service hostname unchanged. Redeploy once. Never commit credentials.
+4. Open the browser with your latest map, wait for the Cube to confirm the floor and check for **Saved to Sweep cloud**. Verify in another browser with the same account after a cold start. A healthy website alone cannot confirm a cloud backup.
+
+Each account, robot and floor has a separate opaque key. The Worker stores sealed map data only. Conditional writes refuse stale versions. The first change on a later UTC day retains the prior active day's last row in sweep_previous for operator recovery. Only the current row is read automatically. Room edits request immediate sync. Track updates are coalesced for up to a minute while connected. During conflicts or outages use **Save file**. Revoke the Worker credential on both services if compromised. Signing out removes the browser session, while map backups persist. Deletion requires clearing browser copies and both D1 rows.
+
+Run `node --test cloud-store-test.cjs archive-test.cjs session-test.cjs backup-file-test.cjs` with Node 24 for a local SQLite-backed Worker simulation and synthetic restart tests. These tests do not access Cloudflare, Render or Yeedi.
