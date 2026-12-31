@@ -1150,12 +1150,174 @@ def check_press(t):
     assert not errors, errors
 
 
+def check_3d(t):
+    """Synthetic rooms under the hosted page policy. The 3D view may only read."""
+    errors, ops = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    t.set_default_timeout(8000)
+    ring = lambda a, c, b, d: [[a, c], [b, c], [b, d], [a, d], [a, c]]
+    plan = [('Lounge', ring(0, 0, 5000, 4000)), ('Kitchen', ring(5100, 0, 9000, 4000)), ('Hall', ring(0, 4100, 5000, 6500)),
+            ('Bedroom', ring(5100, 4100, 9000, 8000)), ('Office', ring(0, 6600, 5000, 9500)), ('Bath', ring(5100, 8100, 9000, 9500))]
+    rooms = [dict(id=str(i), name=n, links=[]) for i, (n, _) in enumerate(plan)]
+    floor = dict(revision=1, at=132, walls=[dict(points=[[5050, 0], [5050, 1500]]), dict(points=[[5050, 2500], [5050, 4000]])],
+                 edits={'0': dict(names=['Sofa', 'Table'], axis='x', percent=50)},
+                 rooms=[dict(room=str(i), closed=True, name=n, points=p) for i, (n, p) in enumerate(plan)])
+    frame = dict(state=dict(clean='idle', battery=80, dock='charging'), ticket='mock', at=100, floor=floor, trail=[],
+                 location=dict(x=7000, y=1000, age=500),
+                 coverage=dict(revision=1, floorVersion=1, graph=1, rooms=rooms, learning=dict(cell=100, loose=[[1, 1, 30]], rooms=[], area=3)))
+    policy = open('hosted.cjs', encoding='utf8').read().split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        op = r.request.post_data_json['op']
+        ops.append(op)
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[op])
+
+    read = lambda key: t.evaluate('sweepSolid.read()')[key]
+
+    def rest():
+        # A view that is scrolled away pauses, so bring it back first.
+        t.evaluate('scrollTo(0,0)')
+        until(t, '!sweepSolid.read().moving')
+
+    spot = lambda x, y: t.evaluate('p=>sweepSolid.locate(p)', [x, y])
+    tab = lambda name: t.locator('#tabs button', has_text=name).click()
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    toggle = t.locator('#solidToggle')
+    toggle.wait_for()
+    # The flat map stays the default.
+    assert toggle.get_attribute('aria-pressed') == 'false' and t.is_hidden('#solidView')
+    t.click('#plus')
+    toggle.click()
+    assert t.is_visible('#solidView') and t.evaluate('zoom') == 1
+    rest()
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert t.evaluate("localStorage.getItem('sweep.view3d')") == '1'
+    assert read('labels') == ['Sofa', 'Table', 'Kitchen', 'Hall', 'Bedroom', 'Office', 'Bath']
+    # Something is painted, and a home at rest costs no further frames.
+    assert t.evaluate("()=>solidView.getContext('2d').getImageData(0,0,solidView.width,solidView.height).data.some(v=>v)")
+    t.wait_for_timeout(300)
+    count = read('frames')
+    t.wait_for_timeout(1300)
+    assert read('frames') == count, 'Drew while nothing changed'
+    live = read('live')
+    assert live['dock']['x'] == 7000 and live['robot']['heading'] is None and not live['pulse']
+    # A tap does what it does on the flat map.
+    tab('Route')
+    for point in [(7000, 2000), (2500, 5300)]:
+        t.mouse.click(*spot(*point))
+        t.wait_for_timeout(450)
+    assert t.evaluate('chosen.join()') == '1,2'
+    assert read('live')['chosen'] == ['1', '2']
+    # A drag only turns the home. A double tap only resets it.
+    x, y = spot(4500, 4500)
+    t.mouse.move(x, y)
+    t.mouse.down()
+    t.mouse.move(x + 70, y + 30, steps=6)
+    t.wait_for_timeout(120)
+    t.mouse.up()
+    rest()
+    assert read('look')['yaw'] > 35 and t.evaluate('chosen.join()') == '1,2'
+    t.mouse.dblclick(*spot(7000, 6000))
+    t.wait_for_timeout(400)
+    rest()
+    assert abs(read('look')['yaw'] - 22) < .01 and t.evaluate('chosen.join()') == '1,2'
+    # Buttons, keys, wheel and shift-drag move the camera, not the hidden map.
+    t.click('#plus')
+    rest()
+    assert read('look')['zoom'] > 1.3 and t.evaluate('zoom') == 1
+    t.focus('#solidView')
+    t.keyboard.press('ArrowLeft')
+    rest()
+    assert read('look')['yaw'] < 11
+    t.keyboard.press('-')
+    rest()
+    t.mouse.move(x, y)
+    t.mouse.wheel(0, -300)
+    t.wait_for_timeout(200)
+    assert read('look')['zoom'] > 1.5
+    before = read('look')
+    t.keyboard.down('Shift')
+    t.mouse.down()
+    t.mouse.move(x - 40, y - 20, steps=5)
+    t.mouse.up()
+    t.keyboard.up('Shift')
+    t.wait_for_timeout(100)
+    after = read('look')
+    assert after['yaw'] == before['yaw'] and abs(after['x'] - before['x']) > 100
+    t.click('#fit')
+    rest()
+    assert read('look')['zoom'] == 1 and read('look')['x'] == 0
+    if t.context.browser.browser_type.name == 'chromium':
+        touch = t.context.new_cdp_session(t)
+        x, y = spot(4500, 4500)
+        for kind, gap in [('touchStart', 40), ('touchMove', 60), ('touchMove', 90), ('touchEnd', None)]:
+            points = [] if gap is None else [dict(x=x - gap, y=y, id=0), dict(x=x + gap, y=y, id=1)]
+            touch.send('Input.dispatchTouchEvent', dict(type=kind, touchPoints=points))
+        t.wait_for_timeout(200)
+        assert read('look')['zoom'] > 1.6 and abs(read('look')['yaw'] - 22) < .01
+        t.click('#fit')
+        rest()
+    # On Rooms a tap opens the editor. A new name shows in 3D. Setting a divider needs the flat map.
+    tab('Rooms')
+    t.mouse.click(*spot(7000, 6000))
+    until(t, "!document.querySelector('#edit').hidden")
+    t.fill('#first', 'Study')
+    until(t, "sweepSolid.read().labels.includes('Study')")
+    t.click('#x')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.locator('#plan .knob').count() == 1
+    t.click('#cancel')
+    until(t, "sweepSolid.read().shown&&!sweepSolid.read().labels.includes('Study')")
+    # Coverage has its own drawing. The 3D button leads back to the rooms.
+    t.click('#layer')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.is_visible('#travel') and toggle.get_attribute('aria-pressed') == 'false'
+    toggle.click()
+    assert t.is_visible('#solidView') and t.is_hidden('#travel')
+    rest()
+    # The pulse runs while the Cube cleans and stops with it. The dock stays where it charged.
+    frame.update(state=dict(clean='cleaning', battery=79, dock='not charging'), location=dict(x=2500, y=5000, age=300),
+                 trail=[dict(x=6000, y=5000, age=9000), dict(x=2500, y=5000, age=300)])
+    t.evaluate('sync()')
+    until(t, 'sweepSolid.read().live.pulse')
+    count = read('frames')
+    t.wait_for_timeout(600)
+    assert read('frames') > count + 3
+    assert len(read('live')['dots']) == 2 and read('live')['dock']['x'] == 7000
+    t.click('#trailToggle')
+    until(t, '!sweepSolid.read().live.dots.length')
+    t.emulate_media(reduced_motion='reduce')
+    t.wait_for_timeout(300)
+    count = read('frames')
+    t.wait_for_timeout(700)
+    assert read('frames') <= count + 1
+    # The choice survives a reload. Signing out leaves no picture behind.
+    t.reload()
+    t.wait_for_selector('#solidView')
+    assert toggle.get_attribute('aria-pressed') == 'true'
+    t.evaluate('promptUser()')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.evaluate('document.querySelector("#solidView").width') == 0
+    t.evaluate('boot()')
+    t.wait_for_selector('#solidView')
+    toggle.click()
+    assert t.is_hidden('#solidView') and t.evaluate("getComputedStyle(document.querySelector('#plan')).visibility") == 'visible'
+    assert t.evaluate("localStorage.getItem('sweep.view3d')") == '0'
+    assert not errors and set(ops) == {'session', 'read'}, (errors, ops)
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase, check_3d)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase, check_3d)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

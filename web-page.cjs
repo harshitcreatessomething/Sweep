@@ -31,6 +31,7 @@ function page(){
  .replace('/*ZONE_DRAWING*/',()=>source(path.join(__dirname,'web-zone.js')))
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
- source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+'</html>'
+ source(path.join(__dirname,'web-trail.html'))+source(path.join(__dirname,'web-replay.html'))+
+ source(path.join(__dirname,'web-view3d.html')).replace('/*GEOMETRY*/',()=>source(path.join(__dirname,'view3d.cjs')))+'</html>'
 }
 module.exports={page}

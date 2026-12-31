@@ -1778,7 +1778,7 @@ async function sync(){
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket)?'Cube':'Read only'
   updateRemote(result,sent)
   const point=result.location
-  fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age}:null
+  fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)
   if(result.state?.installed)showInstalled(result.state.installed)
   $('status').textContent=statusLine(result.state,true)
