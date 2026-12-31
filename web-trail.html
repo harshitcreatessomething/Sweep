@@ -105,6 +105,7 @@
   if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>n!==dots)))redraw()
  })
  for(const node of [plan,travel])observer.observe(node,{childList:true})
+ window.sweepTrail.dots=()=>enabled?points:[]
  window.addEventListener('resize',redraw)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)redraw()})
  setInterval(()=>{if(points.length&&!document.hidden)redraw()},5000)

@@ -64,3 +64,9 @@ On first launch, Sweep explains sign-in, the map and supervision before loading 
 **Offline** means iOS has no available network path. **Reconnecting** means the page lost a status read, stopped supplying frames for 15 seconds, or is loading after a manual retry. The last map can remain visible. Battery and status also age out if a fresh page contains a Cube reading older than 75 seconds. A temporary failure leaves the current web view in place so a draft survives and the Stop control remains reachable. If navigation fails or WebKit exits, **Try again** opens a new session view. It never replays a command. Use the physical button if the app cannot reach the Cube.
 
 The native map, welcome screen and connection notices follow system appearance and text size. The embedded sign-in and controls use the hosted page’s own styling. In VoiceOver, use **Rooms** to find an outline and swipe up or down on the map to zoom. The offline layout fixture checks both appearances with normal and accessibility text sizes. VoiceOver speech, network transitions on a device and real gestures need separate verification.
+
+## Store assets and privacy
+
+The app uses its own icon and a system launch screen. Privacy and support open as public pages outside the account web view. The Swift package includes a privacy manifest for the hosted companion and app-only preferences. Review the declarations whenever a data flow or SDK changes.
+
+Run `python3 ios/Tests/store_resources.py` for the source checks and `bash ios/check.sh` on a Mac to compile the catalog and simulator program. Also pass the path of a built Sweep.app to `python3 ios/Tests/store_resources.py` to check the merged launch settings, icon and bundled privacy file. Confirm the archive privacy report in Xcode before submitting. See [the listing draft and owner checklist](APP-STORE.md).

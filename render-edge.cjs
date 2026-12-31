@@ -4,6 +4,7 @@ const http=require('node:http'),fs=require('node:fs'),os=require('node:os')
 const path=require('node:path'),crypto=require('node:crypto')
 const {trustedCA}=require('./map-feed.cjs')
 const {create}=require('./hosted.cjs')
+const {publicPageRequest}=require('./public-pages.cjs')
 function customHost(value){
  if(value==null||value==='')return null
  if(typeof value!=='string'||value.length>253||!value.includes('.')||
@@ -32,12 +33,13 @@ function proxy(host,target,alias){
   const incoming=req.headers.host
   if(!incoming||(incoming!==host&&incoming!==extra)||req.headers['x-forwarded-proto']!=='https')return fail(403)
   const post=req.method==='POST'&&req.url==='/floor'
-  if(!post&&!(req.method==='GET'&&req.url==='/'))return fail(404)
+  const info=publicPageRequest(req.method,req.url)
+  if(!post&&!info&&!(req.method==='GET'&&req.url==='/'))return fail(404)
   if(post&&(req.headers.origin!=='https://'+incoming||req.headers['content-type']!=='application/json'))return fail(403)
   const headers={host,'x-forwarded-proto':'https','x-real-ip':req.socket.remoteAddress}
   // Keep one canonical internal origin after checking the external host and exact origin.
   if(post)headers.origin='https://'+host
-  for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
+  if(!info)for(const name of ['cookie','content-type'])if(req.headers[name])headers[name]=req.headers[name]
   const up=http.request({host:'127.0.0.1',port:target,path:req.url,method:req.method,headers,timeout:40000},r=>{
    res.writeHead(r.statusCode,r.headers);r.pipe(res)
   })
@@ -53,9 +55,10 @@ if(require.main===module){
  process.env.SWEEP_MQTT_CA=ca
  if(!/^[0-9a-f]{64}$/.test(process.env.SWEEP_KEY||''))throw Error('Configure SWEEP_KEY')
  const archive=require('./cloud-store.cjs').storage(process.env)
- const app=create({archive,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
+ const app=create({archive,supportEmail:process.env.SWEEP_SUPPORT_EMAIL,origin:'https://'+host,key:Buffer.from(process.env.SWEEP_KEY,'hex'),dir,testEmail:email,
   guests:(process.env.SWEEP_GUEST_EMAILS||'').split(',').map(v=>v.trim()).filter(Boolean),
-  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
+  roomRuns:process.env.SWEEP_ROOM_RUNS==='1',zoneRuns:process.env.SWEEP_ZONE_RUNS==='1',
+  enableRemote:process.env.SWEEP_REMOTE_ENABLED==='1'})
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
   edge.listen(port,'0.0.0.0')

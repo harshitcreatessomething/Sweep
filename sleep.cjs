@@ -28,10 +28,12 @@ function envelopes(key,origin){
  }
  function pack(alias,mid,floor,grid){
   const raw=Buffer.from(JSON.stringify({mid,floor,grid}))
-  if(raw.length>5000000)throw Error()
-  const value=seal('map-v1/'+alias,zlib.deflateSync(raw,{level:3}).toString('base64'))
-  if(value.length>1900000)throw Error()
-  return value
+  const value=raw.length<=5000000&&seal('map-v1/'+alias,zlib.deflateSync(raw,{level:3}).toString('base64'))
+  if(value&&value.length<=1900000)return value
+  // Replays are the only part that may go. Leave out the oldest one and try again.
+  const paths=grid?.paths
+  if(!paths?.length)throw Error()
+  return pack(alias,mid,floor,{...grid,paths:paths.slice(0,-1)})
  }
  function cache(alias,source,backup){
   const broken=new Set() // Never present an older stored part as the latest map.

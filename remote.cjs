@@ -31,13 +31,14 @@ async function sampleStatus(r,now,current){
 }
 async function control(r,q,current,now,plan){
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
- const roomRun=a==='RoomRun'
- if(roomRun&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>12||
+ const zoneRun=a==='ZoneRun',planned=a==='RoomRun'||zoneRun,starting=planned||a==='Start'||a==='Resume'
+ if(planned&&(!plan||!Array.isArray(plan.ids)||!plan.ids.length||plan.ids.length>12||
   new Set(plan.ids).size!==plan.ids.length||!plan.ids.every(i=>typeof i==='string'&&/^\d{1,8}$/.test(i))))reject('Compare your route again.')
- if(!roomRun&&!allowed.includes(a))reject('Unknown control.')
+ if(zoneRun&&(plan.action!==a||plan.ids.length!==1||require('./zone.cjs').hostedBox(plan.box).some((v,i)=>v!==plan.box[i])))reject('Review the rectangle again.')
+ if(!planned&&!allowed.includes(a))reject('Unknown control.')
  if(!halt){
   if(r.pending||r.cool>now())reject('Wait for the last command to finish.')
-  if(['RoomRun','Start','Resume'].includes(a)&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
+  if(starting&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
   // Older pages confirmed proximity only. Never start a move without the
   // operator also authorizing its conditional second brake.
   if(manual&&q.allowLateBrake!==true)reject('Confirm the extra brake for late moves. Reload Drive if needed.')
@@ -48,7 +49,7 @@ async function control(r,q,current,now,plan){
  const client=r.client
  const valid=()=>id===r.epoch&&current()&&r.client===client
  const send=async action=>{
-  try{await client.remote(action,roomRun?plan:undefined)}
+  try{await client.remote(action,planned?plan:undefined)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
  if(halt)r.halted=id
@@ -58,9 +59,9 @@ async function control(r,q,current,now,plan){
  try{
   if(!halt){
    let floor
-   if(roomRun){
+   if(planned){
     floor=await client.checkRooms(plan)
-    if(!valid()||plan.until<=now())reject('Plan expired. Compare again.')
+    if(!valid()||plan.until<=now()||zoneRun&&floor!==plan.mid)reject(zoneRun?'Plan expired. Review the rectangle again.':'Plan expired. Compare again.')
    }
    const start=now()
    if(a==='Start'&&q.survey===true){
@@ -72,11 +73,11 @@ async function control(r,q,current,now,plan){
    if(!valid()||elapsed<0||elapsed>4000||!state)reject('Command cancelled. Check robot status.')
    r.state=state;r.at=now()
    if(a==='Resume'?state.clean!=='paused':a!=='Dock'&&state.clean!=='idle')reject('Robot status changed. Check the current job.')
-   if(['RoomRun','Start','Resume'].includes(a)&&!['charging','not charging'].includes(state.dock))reject('Dock status unavailable. Refresh before starting.')
+   if(starting&&!['charging','not charging'].includes(state.dock))reject('Dock status unavailable. Refresh before starting.')
    if(a==='Dock'&&(state.dock!=='not charging'||!['paused','clean','cleaning','working','idle'].includes(state.clean)))reject('Check the dock and robot status first.')
-   if(roomRun){
-    if(plan.until<=now()||state.dock!=='charging'||state.jobIds?.length||state.pendingArea||state.battery<20||!Number.isFinite(state.battery))reject('Room cleaning requires an idle docked Cube with at least 20% battery and no pending room or zone job.')
-    await client.checkActiveFloor(floor)
+   if(planned){
+    if(plan.until<=now()||state.dock!=='charging'||state.jobIds?.length||state.zone||state.pendingArea||state.battery<20||!Number.isFinite(state.battery))reject((zoneRun?'Spot':'Room')+' cleaning requires an idle docked Cube with at least 20% battery and no pending room or zone job.')
+    await client.checkActiveFloor(floor,zoneRun?plan:undefined)
     const checked=now()
     if(!valid()||plan.until<=checked||checked<start||checked-start>4000)reject('Plan or status expired. Compare again.')
    }
@@ -101,19 +102,19 @@ async function control(r,q,current,now,plan){
   const began=now()
   // A fresh browser ticket cannot establish that a delayed start failed.
   // Hold across tabs even if the acknowledgement was lost.
-  if(roomRun||a==='Start'||a==='Resume')r.startUntil=began+25000
+  if(starting)r.startUntil=began+25000
   const results=await Promise.allSettled((parts[a]||[a]).map(send))
   // A stop overtook this command, which may still have reached the Cube last.
   // Never stop again automatically. Tell the owner instead.
-  const late=['RoomRun','Start','Resume','Dock'].includes(a)&&r.halted>id
+  const late=(starting||a==='Dock')&&r.halted>id
   if(late)r.late={action:a,at:now()}
   const failed=results.find(x=>x.status==='rejected')
   if(failed)throw failed.reason
   if(['Pause','Stop','StopAll'].includes(a)&&valid())r.startUntil=0
   // Only a confirmed newer stop, pause or start settles that question.
-  if(!late&&['Pause','Stop','StopAll','RoomRun','Start','Resume'].includes(a)&&r.late?.at<began)r.late=null
+  if(!late&&(starting||['Pause','Stop','StopAll'].includes(a))&&r.late?.at<began)r.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
-  if(roomRun||a==='Start'||a==='Resume')r.startWatch={until:now()+25000,codes:new Set()}
+  if(starting)r.startWatch={until:now()+25000,codes:new Set()}
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
  }finally{

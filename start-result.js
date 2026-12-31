@@ -27,19 +27,22 @@ function startResult(watch,state,deadline=false){
  const ids=last.jobIds||[]
  const mismatch=room&&ids.length&&ids.join()!==watch.roomIds.join()
  const paused=['paused','pause'].includes(last.clean),docked=last.dock==='charging'
- const order=mismatch?' Different room order reported (room mismatch).':''
+ const zone=watch.box,confirmedBox=Array.isArray(last.zone)&&last.zone.length===4
+ const other=zone&&(ids.length||confirmedBox&&zone.some((v,i)=>v!==last.zone[i]))
+ const order=mismatch?' Different room order reported (room mismatch).':other?' Different area reported.':''
  if(running&&docked&&!watch.started){
   const text=deadline?'Start unconfirmed after 25 seconds.':'Checking for cleaning…'
   return {text:text+' The Cube reports cleaning but is still on the dock.'+order+warning+' Check the Cube in person.',alert:true,done:deadline}
  }
  if(running||watch.started){
   if(running)watch.started=true
-  const note=order||(room&&!ids.length?' The Cube has not confirmed the rooms.':'')
+  const note=order||(room&&!ids.length?' The Cube has not confirmed the rooms.':zone&&!confirmedBox?' The Cube has not confirmed the spot.':'')
   // While waiting for room IDs the observed job can pause or end.
   const status=paused?(docked?' It is now paused on the dock.':' It is now paused.'):
    docked?' The Cube is now on the dock.':running?'':last.clean==='idle'?' The Cube is now idle.':' Current cleaning status unconfirmed.'
   const alert=!!(fault||note||status)
-  return {text:'Cleaning started.'+status+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||!room||ids.length)}
+  const confirmed=zone?confirmedBox||ids.length:!room||ids.length
+  return {text:'Cleaning started.'+status+note+warning+(alert?' Check the Cube now.':''),alert,done:!!(deadline||confirmed)}
  }
  if(!deadline)return {text:'Checking for cleaning…'+warning,alert:!!fault,done:false}
  const known=paused||last.clean==='idle'||last.clean==='error'||last.clean==='washing'

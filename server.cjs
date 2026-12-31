@@ -124,6 +124,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   if(!book)return
   coverage?.activate(mid,lastState)
   if(mid===currentMid)return
+  if(hosted?.zones)outline=null
   if(currentMid)editor?.revoke()
   currentMid=mid;book.load(mid);book.state(lastState)
  }
@@ -147,6 +148,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
       return data
      }catch(e){if(selected===bot&&coverage)accept?.(null);throw e}
     },hosted.track())
+    coverage.follow(()=>book?.running()??null)
    }
   }else if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')
@@ -176,8 +178,9 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }
   feed=listen(selected.ecovacs,async()=>(await resolveFloor()).mid,{readOutline,onDrawing:(drawing,info)=>{
    if(selected!==bot)return
-   outline={mid:drawing.mid,info}
-   setFloor(drawing.mid);book?.observe(drawing)
+   setFloor(drawing.mid)
+   outline={mid:drawing.mid,info,lines:hosted?.zones?drawing.lines:undefined}
+   book?.observe(drawing)
   }})
  }
  let lastState,lastDock,lastBattery,stats
@@ -203,6 +206,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   book?.state(lastState);coverage?.state(lastState)
   if(driving(lastState))follow()
   return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(currentJob.ids.length?{jobIds:currentJob.ids}:{}),
+   ...(hosted?.zones&&currentJob.zone?{zone:currentJob.zone}:{}),
    ...(['spotArea','customArea'].includes(c.value?.cleanState?.content?.type)&&!currentJob.ids.length?{pendingArea:true}:{}),
    ...(faults&&{faults}),dock:lastDock,monitor:lastCheck}
  }
@@ -559,6 +563,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const floor=await planner.activeMap((name,data)=>request(bot,name,data,limit))
   setFloor(String(floor.mid))
  }
+ // A stored drawing can survive a restart or a floor switch. Require this
+ // receiver to have seen the exact original room before arming a rectangle.
+ function hasLiveOutline(room){
+  return outline?.mid===currentMid&&outline?.lines?.some(line=>line.room===room.room&&line.closed===true&&
+   JSON.stringify(line.points)===JSON.stringify(room.points))
+ }
  async function checkRooms(plan){
   if(!bot||!verified||!hosted?.remote||!coverage)fail('Select the Cube again.')
   const selected=bot,signal=AbortSignal.timeout(5500)
@@ -569,11 +579,20 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  }
  // A cached catalog can outlive a floor switch. Once room and status reads
  // finish, require a direct reply for the active floor before dispatch.
- async function checkActiveFloor(mid){
+ async function checkActiveFloor(mid,zonePlan){
   const selected=bot,signal=AbortSignal.timeout(3000)
   const active=await request(selected,'getMapInfo_V2',{type:'0'},signal).catch(()=>null)
   if(signal.aborted||bot!==selected||!['string','number'].includes(typeof active?.mid)||
     String(active.mid)!==mid||(active.using!=null&&Number(active.using)!==1))fail('Active floor unconfirmed. Compare rooms again.')
+  // Some firmware includes a fresh drawing in the final floor response.
+  // Reject a changed outline even if the map ID has not changed.
+  if(zonePlan&&active.info!=null){
+   if(active.serial!=null&&String(active.serial)!=='1'||JSON.stringify(active.info).length>240000)fail('Incomplete drawing. Review the rectangle again.')
+   const drawing=await require('./geometry.cjs').isolated(active.info)
+   if(signal.aborted||bot!==selected||!drawing)fail('The floor changed. Review the rectangle again.')
+   const {room}=zone.hostedPlan(zonePlan.box,{rooms:drawing.lines,walls:[]})
+   if(room.room!==zonePlan.ids[0]||JSON.stringify(room.points)!==zonePlan.outline)fail('The floor changed. Review the rectangle again.')
+  }
  }
  async function remote(action,plan){
   const {wire,interrupt}=require('./remote.cjs')
@@ -583,10 +602,18 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(!plan||!coverage||coverage.snapshot().graph!==plan.graph)fail('Map changed.')
    return reply(await transport(bot,'clean_V2',{act:'start',content:{type:'spotArea',value:plan.ids.join(',')}},AbortSignal.timeout(6500)))
   }
+  if(action==='ZoneRun'){
+   const floor=book?.snapshot(),map=coverage?.snapshot()
+   if(!hosted.zones||plan?.action!=='ZoneRun'||!map||map.waiting||map.graph!==plan.graph||
+      !floor||book.active()!==plan.mid||floor.revision!==plan.revision)fail('Map changed. Review the rectangle again.')
+   const room=floor.rooms.find(line=>line.room===plan.ids[0])
+   if(!room?.closed||!hasLiveOutline(room)||JSON.stringify(room.points)!==plan.outline)fail('Room changed. Review the rectangle again.')
+   return reply(await transport(bot,...zone.command(plan.box),AbortSignal.timeout(6500)))
+  }
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ return {handle,secret,monitor,disconnect,...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 async function main(){

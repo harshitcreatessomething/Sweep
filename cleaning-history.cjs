@@ -17,10 +17,10 @@ function history(onFinish,now=Date.now){
  const recent=at=>timestamp(at)&&at>=last&&at-last<=maxGap
  function finish(partial){
   if(!run)return
-  const {at,seconds,area,rooms,elapsed,joinedLate}=run
+  const {at,seconds,area,rooms,elapsed,joinedLate,spot}=run
   run=null
   const observed=seconds===null&&elapsed>0
-  onFinish({at,seconds:observed?elapsed/1000:seconds,area,rooms:[...rooms],partial:partial||joinedLate,observed})
+  onFinish({at,seconds:observed?elapsed/1000:seconds,area,rooms:[...rooms],partial:partial||joinedLate,observed,...(spot&&{spot})})
  }
  function close(){
   previous=last=undefined
@@ -34,6 +34,8 @@ function history(onFinish,now=Date.now){
    if(!run)run={at,rooms:new Set(),seconds:null,area:null,elapsed:0,joinedLate:!terminal(previous)}
    if(moving(previous))run.elapsed+=at-last
    else segment++
+   // A drawn rectangle names no rooms. Without this mark it would read as a whole-home run.
+   if(job.zone)run.spot=true
    if(Array.isArray(job.ids))for(const id of job.ids){
     if(run.rooms.size>=maxRooms)break
     if(room(id))run.rooms.add(id)
@@ -56,7 +58,7 @@ function history(onFinish,now=Date.now){
    run.area=reading(values?.area)??run.area
   }
  }
- return {sample,captureStats,stats:values=>captureStats()(values),close}
+ return {sample,captureStats,running:()=>run?.at??null,stats:values=>captureStats()(values),close}
 }
 
 // Accept only this summary schema from encrypted backups. No room names,
@@ -69,11 +71,11 @@ function mergeHistory(local,other,now=Date.now()){
   if(!Array.isArray(source))continue
   for(const raw of source){
    if(!raw)continue
-   const {at,seconds,area,rooms,partial,observed}=raw
+   const {at,seconds,area,rooms,partial,observed,spot}=raw
    if(!timestamp(at)||at>now||typeof partial!=='boolean'||typeof observed!=='boolean'||
     !(seconds===null||metric(seconds))||observed&&!(seconds>0)||!(area===null||metric(area))||
     !Array.isArray(rooms)||rooms.length>maxRooms||!rooms.every(room))continue
-   const row={at,seconds,area,rooms:[...new Set(rooms)],partial,observed}
+   const row={at,seconds,area,rooms:[...new Set(rooms)],partial,observed,...(spot===true&&{spot})}
    const old=byTime.get(at)
    if(!old||rank(row)>rank(old)||rank(row)===rank(old)&&JSON.stringify(row)>JSON.stringify(old))byTime.set(at,row)
    if(byTime.size>limit)byTime.delete(Math.min(...byTime.keys()))

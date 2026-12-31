@@ -3,6 +3,7 @@ const {footprint,learn}=require('./map-engine.cjs')
 const {recorder}=require('./recorder.cjs')
 const {rooms,optimize}=require('./planner.cjs')
 const {job}=require('./readings.cjs')
+const {journal,mergePaths}=require('./replay.cjs')
 // Keep the drive count across gaps, but anchor interpolation at the first
 // actual position after the break instead of at the last point before it.
 function extend(base,points,separate){
@@ -10,18 +11,20 @@ function extend(base,points,separate){
  return footprint(first?{...base,tail:first}:base,points)
 }
 const moving=s=>['clean','cleaning','working'].includes(s)
+const terminal=s=>['idle','goCharge','goCharging'].includes(s)
 function coverage(read,store,clock={}){
  let survey,requested=0
  // Ephemeral, one reader per robot. Never add idle positions to the cleaning record.
  const now=clock.now||Date.now
  let latest=null,positionRead=null,requestedAt=-Infinity
- // In-memory only. Sample the existing shared position reader; never
- // persist a sequence of exact coordinates in map backups or request extras.
- let track=[],generation=0
+ // The live trail stays in memory. Sample the existing shared position reader and
+ // never request extras. Only the thinned path of a run is kept, see replay.cjs.
+ let track=[],generation=0,paths=journal(),running=()=>null
  function clearTrack(){track=[];generation++}
  function observe(p){
   const age=now()-p.at
   if(age<0||age>=15000)return
+  paths.mark(running(),p.at)
   const last=track.at(-1)
   if(last&&p.at<=last.at)return
   if(last&&p.x===last.x&&p.y===last.y)track.pop()
@@ -72,6 +75,7 @@ function coverage(read,store,clock={}){
   if(id===mid)return
   if(mid)requested=0
   latest=positionRead=null;requestedAt=-Infinity
+  paths=journal()
   graph++;floorVersion++;mid=id;grid=null;catalog=[];next=0;revision++
   try{grid=store?.read('track:'+mid)}catch{}
   recalc()
@@ -84,7 +88,9 @@ function coverage(read,store,clock={}){
    fresh={began:requested}
    requested=0
   }
+  const runs=paths.add(grid?.paths,points,separate)
   grid=extend(grid,points,separate)
+  grid.paths=runs
   if(fresh)grid.survey={...extend(fresh,points.filter(p=>p.at>=fresh.began),separate),began:fresh.began}
   try{store?.write('track:'+mid,grid)}catch{}
   recalc()
@@ -112,10 +118,12 @@ function coverage(read,store,clock={}){
   if(closed||!selected)return 'idle'
   const s=job(await read('getCleanInfo_V2',{})).state
   if(s==null||s==='unknown')return null
+  if(terminal(s))paths.end(now())
   return moving(s)?s:'idle'
  },timestamp:pos=>pos.observedAt,save:append,flushMs:12000})
  function state(s){
   const wasMoving=selected
+  if(terminal(s))paths.end(now())
   selected=moving(s)
   if(selected&&mid&&!closed){
    if(!tracker.active){
@@ -127,6 +135,14 @@ function coverage(read,store,clock={}){
  }
  return {
   location,trail,
+  // The history names each run. Without it a path keeps the time of its first position.
+  follow(read){running=read},
+  // Only the runs that can be replayed. The path itself leaves when a replay is opened.
+  replays:active=>closed||!mid||mid!==active?[]:(grid?.paths||[]).map(p=>p.run),
+  replay(active,run){
+   const path=!closed&&mid&&mid===active&&grid?.paths?.find(p=>p.run===run)
+   return path?structuredClone(path):null
+  },
   async currentPosition(active){
    // Share the in-flight poll. On fast connections the first frame can
    // already show the Cube, while an outage never stalls a frame for >450 ms.
@@ -163,6 +179,9 @@ function coverage(read,store,clock={}){
    const combined={...newer,cells}
    const best=[grid?.survey,other.survey].filter(Boolean).sort((a,b)=>b.began-a.began||b.last-a.last)[0]
    if(best)combined.survey=best
+   const runs=mergePaths(grid?.paths,other.paths,now())
+   delete combined.paths
+   if(runs.length)combined.paths=runs
    try{store.write('track:'+mid,combined)}catch{return false}
    grid=combined;recalc()
    return true

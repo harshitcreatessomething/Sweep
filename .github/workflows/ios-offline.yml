@@ -1,7 +1,7 @@
 name: Offline iOS checks
 on:
   push:
-    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch]
+    branches: [codex/ios-route-upgrade, codex/cleaning-history, codex/ios-launch, codex/store-readiness]
     paths: ['ios/**', '.github/workflows/ios-offline.yml']
 permissions:
   contents: read

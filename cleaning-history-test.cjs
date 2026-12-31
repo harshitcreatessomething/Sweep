@@ -113,3 +113,20 @@ test('restores converge, reject malformed records and keep at most 30 newest run
  rows[0].rooms.push('7')
  assert.deepEqual(row.rooms,['12'])
 })
+
+test('a drawn rectangle is recorded as a spot and stays one through backups',()=>{
+ let now=100000
+ const rows=[],tracker=history(row=>rows.push(row),()=>now)
+ const sample=job=>{now+=1000;tracker.sample(job)}
+ sample({state:'idle',ids:[]})
+ sample({state:'clean',ids:[],zone:[0,0,1000,1000]})
+ sample({state:'clean',ids:[]})
+ sample({state:'idle',ids:[]})
+ sample({state:'clean',ids:[]})
+ sample({state:'idle',ids:[]})
+ assert.deepEqual(rows.map(r=>r.spot),[true,undefined])
+ assert.equal('spot' in rows[1],false)
+ assert.deepEqual(mergeHistory(rows,[],now).map(r=>r.spot),[undefined,true])
+ // Only an exact mark survives. Anything else reads as a run of unknown kind.
+ for(const spot of ['yes',1,null,{}])assert.equal('spot' in mergeHistory([{...rows[0],spot}],[],now)[0],false)
+})
