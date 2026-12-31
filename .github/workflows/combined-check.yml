@@ -54,3 +54,13 @@ jobs:
         run: .venv/bin/python tests/browser_checks.py --webkit
       - if: always()
         run: .venv/bin/python tests/webkit_press.py
+  ios:
+    if: ${{ !contains(github.event.head_commit.message, 'webkit only') }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash ios/check.sh
+      - run: bash ios/layout-check.sh
