@@ -281,7 +281,8 @@ test('an unreadable row under our own version is checked once a minute, not on e
  net.db.exec("UPDATE sweep_floors SET value='"+'A'.repeat(500)+"'")
  later();const before=net.log.length
  for(let i=0;i<5;i++)assert.equal((await b.read(proc)).cloud,'conflict')
- assert.equal(net.log.length,before+1)
+ // One look: the row and the time of a deletion.
+ assert.equal(net.log.length,before+2)
 })
 
 test('two large recordings merge up to the limit and never block names or saving',async t=>{

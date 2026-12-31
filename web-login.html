@@ -742,7 +742,6 @@ function cloudText(state){
   case 'saved':return 'Saved to Sweep cloud'
   case 'restored':return 'Restored from Sweep cloud'
   case 'pending':return 'Saving to Sweep cloud…'
-  case 'erased':return 'Your Sweep data was deleted on another device. Reload Sweep to start again.'
   case 'conflict':return 'Cloud copies differ. Save a file before making more edits.'
   case 'unavailable':return 'Cloud backup unavailable. Save a file for safekeeping.'
   default:return ''
@@ -767,7 +766,7 @@ function showCloud(state){
  const label=$('cloudMap')
  label.hidden=!cloudText(state)
  label.textContent=cloudText(state)
- label.classList.toggle('warn',['unavailable','conflict','erased'].includes(state))
+ label.classList.toggle('warn',state==='unavailable'||state==='conflict')
 }
 let fileScope,lastMap,importing=false,candidate=null,refreshImport=false,fileEpoch=0
 function clearFile(message=''){
@@ -855,10 +854,14 @@ $('exportFloor').onclick=()=>{
  }catch{note.textContent='Could not prepare the image.'}
 }
 $('cancelFile').onclick=()=>clearFile()
-$('eraseConfirm').onchange=()=>{$('eraseNow').disabled=!$('eraseConfirm').checked}
-$('eraseData').ontoggle=()=>{$('eraseConfirm').checked=false;$('eraseNow').disabled=true;$('eraseNote').textContent=''}
+// A yes belongs to the session it was given in. Another account may be signed in next.
+let eraseFor=null
+function resetErase(){eraseFor=null;$('eraseConfirm').checked=$('eraseConfirm').disabled=false;$('eraseNow').disabled=true;$('eraseNote').textContent=''}
+$('eraseConfirm').onchange=()=>{eraseFor=$('eraseConfirm').checked?tabBinding:null;$('eraseNow').disabled=!eraseFor}
+$('eraseData').ontoggle=resetErase
 $('eraseNow').onclick=async()=>{
- if(!$('eraseConfirm').checked)return
+ if(!eraseFor||eraseFor!==tabBinding||!$('eraseConfirm').checked)return resetErase()
+ eraseFor=null
  $('eraseNow').disabled=$('eraseConfirm').disabled=true
  $('eraseNote').textContent='Deleting…'
  try{
@@ -1204,7 +1207,7 @@ function promptUser(){
  $('badge').textContent='Cube'
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
- cacheKey=backupVersion=undefined;$('backupStatus').textContent=''
+ cacheKey=backupVersion=undefined;$('backupStatus').textContent='';resetErase();$('eraseData').open=false
  floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }

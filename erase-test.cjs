@@ -128,8 +128,9 @@ test('a save on its way and a second server cannot write the map back',async t=>
  assert.equal((await gone).erased,true)
  assert.ok([401,409].includes((await edit).status))
  assert.deepEqual(everything(net),['sweep_floors '+marker])
- const late=await other.name(second,'1',['Back again'])
- assert.equal(late.cloud,'erased')
+ // The next save finds its row gone. That ends the session instead of saving again.
+ assert.equal((await other.name(second,'1',['Back again'])).status,401)
+ assert.equal((await other.read(second)).status,401)
  await second.server.sync();await second.stop();await proc.server.sync()
  assert.deepEqual(everything(net),['sweep_floors '+marker])
 })
@@ -144,4 +145,64 @@ test('works without a cloud archive, for this server and this browser',async t=>
  assert.deepEqual(files(proc),[])
  b.cookie=cookie
  assert.equal((await b.call(proc,{op:'session'})).login,true)
+})
+test('an unknown deletion time holds an old browser copy back until it is known',async t=>{
+ const {net,proc,b,start}=await home(t),copy=b.backup
+ await new Promise(done=>setTimeout(done,5))
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await proc.stop()
+ let shift=0
+ const next=await start({now:()=>Date.now()+shift}),old=browser(undefined,copy)
+ // The archive does not answer while this browser signs in, and answers again later.
+ net.mode='down'
+ await old.open(next);next.draw(rooms)
+ const during=await old.read(next)
+ assert.deepEqual(during.backup,{held:true});assert.deepEqual(old.names(),{})
+ assert.equal((await old.name(next,'1',['Early'])).status,400)
+ net.mode=null;shift=61000
+ const after=await old.read(next)
+ assert.equal(after.backup?.held,undefined);assert.deepEqual(old.names(),{})
+ assert.equal((await old.name(next,'1',['Fresh'])).cloud,'saved')
+ assert.deepEqual(old.names(),{1:'Fresh'})
+})
+test('without a deletion, the same outage only delays the names in a browser copy',async t=>{
+ const {net,proc,b,start}=await home(t)
+ await proc.stop()
+ let shift=0
+ const next=await start({now:()=>Date.now()+shift})
+ net.mode='down'
+ await b.open(next);next.draw(rooms)
+ assert.deepEqual((await b.read(next)).backup,{held:true})
+ net.mode=null;shift=61000
+ assert.equal((await b.read(next)).cloud,'saved')
+ assert.deepEqual(b.names(),{1:'Den'})
+})
+test('a second server that has not saved yet cannot save after the deletion',async t=>{
+ const {net,proc,b,start}=await home(t),copy=b.backup
+ // This server holds the old map in memory, but its first save has not happened.
+ const second=await start(),other=browser(undefined,copy)
+ net.gate=body=>{if(body.op==='save')throw Error('offline')}
+ await other.open(second);second.draw(rooms);await other.read(second)
+ net.gate=null
+ assert.equal((await b.call(proc,erase)).erased,true)
+ await second.server.sync()
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+ // Its session ends, so that it cannot hand out newer copies of the old map either.
+ for(let i=0;i<3&&(await other.read(second)).status!==401;i++);
+ assert.equal((await other.read(second)).status,401)
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
+})
+test('a first save that lands just after the deletion is removed again',async t=>{
+ const {net,proc,b,start}=await home(t)
+ await proc.floor('2');proc.draw([square('1')])
+ const second=await start({mid:'3'}),other=browser()
+ await other.open(second)
+ const slow=Promise.withResolvers(),entered=Promise.withResolvers()
+ net.gate=async body=>{if(body.op==='save'&&body.id===id('3')){net.gate=null;entered.resolve();await slow.promise}}
+ second.draw([square('1')]);const read=other.read(second)
+ await entered.promise
+ cloud.data.getMapInfo_V2={mid:'2',using:1}
+ assert.equal((await b.call(proc,erase)).erased,true)
+ slow.resolve();await read
+ assert.deepEqual(everything(net),['sweep_floors '+marker])
 })

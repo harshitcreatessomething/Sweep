@@ -88,6 +88,8 @@ Each account, robot and floor has a separate opaque key. The Worker stores seale
 - **Update the Worker first.** Deploy the current `cloud/worker.mjs` to the existing Worker. It needs no schema change and no new secret. With an older Worker, Sweep reports that it could not confirm the deletion and changes nothing.
 - One sealed index row per Cube names its saved floors, so that a deletion also finds floors the Cube no longer reports. It is written with the first save after this update. A floor saved only by an earlier version is found while it is the active floor.
 - One sealed row with the time of the deletion stays. It keeps older browser copies and remembered logins from bringing the data back. It holds no account or home data.
+- While the archive is unreachable, nobody can tell whether a browser copy is from before a deletion. Sweep then holds that copy back, shows the map without its names and edits, and merges it once the archive answers.
+- A second server that still has the account open ends its sessions at its next save, and does not save.
 - Cloudflare's own point-in-time recovery (Time Travel) can still restore the database for 7 days on the Workers Free plan and 30 days on the paid plan. An operator must not restore a point from before a deletion without deleting again.
 - A deletion is refused while the Cube is cleaning or returning, because signing out would take Stop away.
 

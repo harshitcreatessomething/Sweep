@@ -79,7 +79,9 @@ test('cloud map restores on a fresh disk without browser data, repeated reads do
  assert.equal(restored.floor.edits['1'].names[0],'Private room name')
  await b(read);await a(read)
  assert.equal(store.puts,3)
- assert.equal(store.gets,3)
+ // First server: deletion time, map, index, and the deletion time again after its first
+ // save. Second server: deletion time and map. Later reads and edits ask nothing.
+ assert.equal(store.gets,6)
 })
 test('map keys isolate countries and floors, mismatched archives cannot overwrite saved data',async t=>{
  const store=memory(),a=await launch(t,store)
