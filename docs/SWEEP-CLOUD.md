@@ -10,6 +10,7 @@ One setup. After that the Cube talks to Sweep's own server on the internet and r
 
 1. **The server address is part of the Wi-Fi setup.** In a published capture of a Deebot T10 the app sends the robot a `SetApConfig` message with the Wi-Fi details and a field `lb` that holds a server name (`jmq-ngiot-...ecouser.net`). [Write-up](https://httpscolonforwardslashforwardslashwwwdotzoltanbalazsdotcom.com/2025/07/09/cve-2025-44251/). Notes on an X1 Omni say that the robot stores `lb` and that its message server is set during Wi-Fi setup. [Notes](https://github.com/itsjfx/ecovacs-hacking/blob/master/x1_omni.md)
 2. **A Yeedi robot has worked with a private server.** A yeedi vac max (firmware 1.2.9) ran on Bumper in December 2026. It refused EC certificates and accepted RSA 2048. It used port 443 for messages. [Report](https://github.com/ciscouf-ops/ha-yeedi/pull/10)
+   An older project sends the same message without `lb` to Deebot 900 models, so the field may be optional and may not be read by every model. [Project](https://github.com/kushagharahi/ecovacs-privacy-control) A newer model (Neo 2.0) still has `SetApConfig`, but its firmware carries its own list of trusted authorities. [Report](https://github.com/orgs/home-assistant/discussions/4752) That would refuse our certificate, and the Cube may be the same. Only gate 1 can tell.
 3. If `lb` can hold **our own** name, the server can use an ordinary public certificate for that name. Then nothing has to pretend to be the vendor.
 
 ## What nobody has shown
