@@ -1,4 +1,5 @@
 """Edit the zones on the Cube. Synthetic home, hosted page policy, every request intercepted."""
+import re
 import json, os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
