@@ -45,12 +45,13 @@ const LATER='No confirmation. Read the settings again before you try again.'
 
 // `read(name,args)` gives the data of one answer. `send(name,data)` writes once. `current()`
 // turns false after a Stop, a sign-out or a newer command. `resting()` is a fresh check.
-async function verified({look,write,was,value,send,current,resting}){
+async function verified({look,write,was,value,send,current,resting,beforeWrite}){
  const before=await look().catch(()=>null)
  if(before===null)say('Your Cube does not report this setting. Nothing was sent.')
  if(!same(before,was))return {value:before,sent:false,changed:true}
  if(same(before,value))return {value:before,sent:false}
  if(resting&&!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
+ if(beforeWrite)await beforeWrite()
  if(!current())say('Cancelled. Nothing was sent.')
  try{await send(...write)}catch{say(LATER,true)}
  return {value:await look().catch(()=>null),sent:true}
@@ -67,14 +68,15 @@ function cube({read,send}){
    }))
    return Object.fromEntries(keys.map(key=>[key,values[key]??null]))
   },
-  change({key,value,was},{current,resting}){
+  change({key,value,was},{current,resting,beforeWrite}){
    if(!Object.hasOwn(settings,key)||!settings[key].ok(value))say('Unknown setting.')
    const rule=settings[key]
-   return verified({look:look(key),write:rule.write(value),was,value,send,current,resting:rule.rest?.(value)?resting:null})
+   return verified({look:look(key),write:rule.write(value),was,value,send,current,beforeWrite,resting:rule.rest?.(value)?resting:null})
   },
-  async job(name,{current,resting}){
+  async job(name,{current,resting,beforeWrite}){
    if(!Object.hasOwn(jobs,name))say('Unknown action.')
    if(jobs[name].rest&&!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
+   if(beforeWrite)await beforeWrite()
    if(!current())say('Cancelled. Nothing was sent.')
    try{await send(...jobs[name].send)}catch{say('No confirmation. Check the Cube before trying again.',true)}
    return {ack:true}
@@ -87,7 +89,7 @@ function cube({read,send}){
    }
    return out
   },
-  async renew(type,was,{current}){
+  async renew(type,was,{current,beforeWrite}){
    const find=async()=>(await this.parts()).find(p=>p.type===type)??null
    // Percentages are rounded. Only the Cube's own number tells whether the counter went up.
    const shown=part=>{if(!part)return null;const {raw,...rest}=part;return rest}
@@ -95,6 +97,7 @@ function cube({read,send}){
    const before=await find().catch(()=>null)
    if(!before)say('Your Cube does not report this part. Nothing was sent.')
    if(before.left!==was)return {part:shown(before),sent:false,changed:true}
+   if(beforeWrite)await beforeWrite()
    if(!current())say('Cancelled. Nothing was sent.')
    try{await send('resetLifeSpan',{type})}catch{say(LATER,true)}
    const after=await find().catch(()=>null)

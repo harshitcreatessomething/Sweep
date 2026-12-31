@@ -105,7 +105,7 @@ function editor({read,send,map,floor,refresh}){
    const [go,mop,near]=await Promise.all([look(mid,'go'),look(mid,'mop'),places(mid)])
    return {go,mop,dock:!!near.dock}
   },
-  async change(q,{current,resting}){
+  async change(q,{current,resting,beforeWrite}){
    const points=wanted(q),mid=await active(),type=TYPES[q.kind]
    const [before,near]=await Promise.all([look(mid,q.kind),points&&q.kind==='go'?places(mid):null])
    if(!before)say('Zones could not be read. Nothing was sent.')
@@ -133,10 +133,12 @@ function editor({read,send,map,floor,refresh}){
    if(!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
    if(!current())say('Cancelled. Nothing was sent.')
    // That check took a moment. An ID or a map can mean something else by now.
-   const now=await look(await active(),q.kind)
+   if(await active()!==mid)say('The map changed. Read the zones again. Nothing was sent.')
+   const now=await look(mid,q.kind)
    if(!now)say('Zones could not be read. Nothing was sent.')
    if(text(now)!==text(before)){refresh(mid);return {list:now,result:'changed'}}
-   if(!current())say('Cancelled. Nothing was sent.')
+   if(beforeWrite)await beforeWrite()
+   if(!current()||floor().mid!==mid)say('Cancelled. Nothing was sent.')
    try{
     const known=new Set(before.map(z=>z.id)),added=list=>list?.find(z=>!known.has(z.id)&&close(z.points,points))
     if(points){
@@ -149,7 +151,9 @@ function editor({read,send,map,floor,refresh}){
      // Delete the old one only while everything else is exactly as before. The Cube may
      // have rounded the new one closer to the dock.
      if(list.length!==before.length+1||!before.every(z=>list.some(o=>text(o)===text(z)))||near&&!clear(added(list).points))return {list,result:text(still)===text(old)?'both':'unsure'}
-     if(!current())return {list,result:'both'}
+     // Never delete the original if another host stopped us after add.
+     if(beforeWrite)try{await beforeWrite()}catch{return {list,result:'both'}}
+     if(!current()||floor().mid!==mid)return {list,result:'both'}
     }
     await send('setMapSubSet',{act:'del',mid,mssid:old.id,type}).catch(()=>{})
     const list=await look(mid,q.kind)

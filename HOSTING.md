@@ -122,7 +122,11 @@ Keep a single server. During a cutover the replacement can begin handling traffi
 - Stop is sent to the Cube first, as are both parts of Stop all. Neither the physical command nor its response waits for an archive reply. Sweep can retry the cancellation record only. A later Stop or storage recovery preserves any existing motion hold. There is no automatic repeat of Stop, Dock, steering or cleaning.
 - The Cube cannot enforce a server version. A command that has passed its final archive check may still arrive after Stop. If a reservation could be in flight, or the cancellation is unconfirmed, Sweep warns even when the Cube acknowledges Stop. Check the Cube in person. An idle reading alone cannot resolve that uncertainty. A disconnected server cannot cancel work on another server until its write reaches their shared archive.
 
-Run `node --test tests/stop-overlap.cjs tests/shared-stop.cjs` with Node 24 and `python -B tests/stop_warning_browser.py` with Playwright. The tests use synthetic accounts, an in-memory archive and fake transport only.
+The same shared record protects changes to Cube settings, station jobs, part resets, zones and Cube schedules. The version is captured when the panel reads its data. Each write reserves that version, checks for account deletion and verifies the reservation again before dispatch. A zone move renews its own reservation before deleting the original. If an interrupt or unavailable storage prevents that second step, both zones can remain. Read the zones again before deciding what to do.
+
+A change reserves up to 11 seconds for the final checks and transport. An unconfirmed change can hold that slot until it expires. A confirmed change releases only its own version. If the version changed or a pass was lost, reopen or refresh the panel and verify what the Cube kept. Never automatically repeat the change. The shared record cannot cancel a job already stored on the Cube or a command that passed the final check.
+
+Run `node --test tests/stop-overlap.cjs tests/shared-stop.cjs tests/shared-cube.cjs tests/recheck-pass.cjs` with Node 24 and `python -B tests/stop_warning_browser.py` with Playwright. The tests use synthetic accounts, an in-memory archive and fake transport only.
 
 ### Rolling back to a version before cleaning history
 

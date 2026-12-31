@@ -17,7 +17,7 @@ function motionGuard(archive,boxes,id,now){
   if(!row)return {version:null}
   const data=boxes.open(id,row.value)
   if(!data||data.version!==row.version||!Number.isSafeInteger(data.until)||
-     !['start','dock','move','stop','pause','erase'].includes(data.kind))throw Error('Invalid motion record')
+     !['start','dock','move','stop','pause','erase','change'].includes(data.kind))throw Error('Invalid motion record')
   return data
  }
  const write=(row,expected)=>archive.put(id,boxes.seal(id,row),expected,row.version)
@@ -72,6 +72,35 @@ function motionGuard(archive,boxes,id,now){
   remember(row)
   return true
  }
+ // A panel gets the version seen on its read, never a replacement at
+ // submit time. A move may need a second write. Renew only the first
+ // write's own slot, never the version left behind by an interrupt.
+ function changes(ticket){
+  let held=null
+  return {
+   async beforeWrite(authorized){
+    if(!archive||pending||!ticket||!held&&recent(ticket))refuse()
+    const started=now(),row={version:randomUUID(),kind:'change',until:started+11000}
+    known=undefined
+    if(!await write(row,(held||ticket).version))refuse()
+    held=row
+    if(!await authorized())refuse()
+    const live=await observe(true),elapsed=now()-started
+    // Four seconds for checks, then at least the transport timeout (6.5s).
+    if(pending||live?.version!==row.version||elapsed<0||elapsed>4000)refuse()
+   },
+   async finish(){
+    if(!held)return ticket
+    // Release only after a definitive reply. Lost replies retain the
+    // deadline. A delayed release can never clear a newer Stop.
+    const done={version:randomUUID(),kind:'change',until:0}
+    if(!pending&&await write(done,held.version).catch(()=>false)){
+     if(known?.version===held.version)remember(done)
+     return done
+    }
+   }
+  }
+ }
  async function reserve(ticket,action){
   if(!archive||!ticket||pending)refuse()
   if(recent(ticket))refuse('busy')
@@ -105,7 +134,7 @@ function motionGuard(archive,boxes,id,now){
    }
   }
  }
- return {observe,cancel,reserve,reserveErase,flush:()=>pending?.flush(),blocked:()=>!!pending,
+ return {observe,cancel,reserve,reserveErase,changes,flush:()=>pending?.flush(),blocked:()=>!!pending,
   // A confirmed account erasure removes the last local user of this Cube.
   // Do not recreate an absent row with an old queued cancellation.
   forget:()=>{pending=null;known=undefined}}

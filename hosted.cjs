@@ -303,6 +303,33 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  }
  // Has the owner deleted everything since this server opened the Cube?
  const deleted=async(r,client)=>await erasedAt(r.country,client.identity())>=r.since
+ // Pin a confirmation to the original Cube, client and cancellation state.
+ // A delayed request must not pick up a fresh version after a Stop.
+ async function readProof(r){
+  const {client,gate}=r
+  return {client,halted:gate.halted,ticket:await gate.motion?.observe(true)}
+ }
+ function changeGuard(r,proof,current){
+  const {gate,client}=r,slot=gate.motion?.changes(proof?.ticket)
+  const valid=()=>current()&&!gate.erasing&&proof?.client===client&&proof.halted===gate.halted
+  const cancel=()=>{throw Object.assign(Error(),{userMessage:'Cancelled. Nothing was sent.'})}
+  return {
+   async beforeWrite(){
+    if(!valid())cancel()
+    if(slot){
+     try{await slot.beforeWrite(async()=>valid()&&!await deleted(r,client))}
+     catch{cancel()}
+    }
+    if(!valid())cancel()
+   },
+   async finish(){
+    if(!valid())return
+    if(!slot)return proof
+    const ticket=await slot.finish()
+    if(ticket&&valid())return {...proof,ticket}
+   }
+  }
+ }
  const listFloor=(r,client,alias,mid)=>update(indexId(r.country,client.identity()),old=>
   old?.floors?.some(f=>f.alias===alias&&f.mid===mid)?null:{floors:[...(old?.floors||[]),{alias,mid}]})
  // Another server deleted this account's data. End its sessions here as well.
@@ -317,7 +344,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
   const mine=x=>x.country===country&&x.client.identity()===uid
   const robots=[...active.values()].filter(mine),busy='Your Cube is busy. Wait until it has finished. Nothing was deleted.'
-  const onItsWay=r=>r.gate.pending||r.gate.startUntil>now()||moving.includes(r.state?.clean)
+  const onItsWay=r=>r.gate.pending||r.gate.cubeBusy||r.gate.startUntil>now()||moving.includes(r.state?.clean)
   const release=error=>{for(const r of robots)r.erasing=false;alerts?.release(country,uid);return {error}}
   // Signing out takes Stop away. Never do that to a Cube that is on its way.
   if(robots.some(onItsWay))return {error:busy}
@@ -841,7 +868,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      s.cubePass=null
      if(!pass||pass.id!==q.pass||pass.robot!==r)return send(400,{error:'Read the settings again first. Nothing was sent.'})
     }
-    const next=()=>passes?{pass:(s.cubePass={id:crypto.randomUUID(),robot:r}).id}:{}
+    let proof
+    const next=()=>passes&&proof&&current()?{pass:(s.cubePass={id:crypto.randomUUID(),robot:r,proof}).id}:{}
     if(!limit(hash(reads?'cube-read':'cube-write',r.gate.id),reads?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch
     const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch&&!retired&&!r.erasing
@@ -851,18 +879,28 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     }
     r.gate.cubeBusy=true
     try{
+     proof=reads?await readProof(r):passes?pass.proof:s.zoneProof
+     const {beforeWrite,finish}=changeGuard(r,proof,current)
      const {cube}=client
      if(q.op==='cubeZones'||q.op==='cubeZone'){
       // The page names the floor it shows without learning the ID of the map.
-      const view=()=>hash('zone-map',r.id,client.floor()?.active())
-      if(q.op==='cubeZone'&&q.view!==view())return send(400,{error:'The map changed. Read the zones again. Nothing was sent.'})
-      const result=q.op==='cubeZones'?await client.cubeZones.list():await client.cubeZones.change(q,{current,resting})
+      const mid=client.floor()?.active()
+      const view=()=>hash('zone-map',r.id,mid,proof?.halted,proof?.ticket?.version)
+      if(!reads&&(!proof||q.view!==view()))return send(400,{error:'The map changed. Read the zones again. Nothing was sent.'})
+      const result=reads?await client.cubeZones.list():await client.cubeZones.change(q,{current,resting,beforeWrite})
+      if(!reads&&result.result!=='unsure'&&result.result!=='both')proof=await finish()
+      else if(!reads&&r.gate.motion)proof=null
       if(sessions.get(token)!==s||s.until<=now())return send(401)
-      return send(200,reads?{...result,view:view()}:result)
+      s.zoneProof=current()&&client.floor()?.active()===mid?proof:null
+      return send(200,reads||r.gate.motion&&s.zoneProof?{...result,view:view()}:result)
      }
      const result=q.op==='cube'?{values:await cube.settings(),parts:(await cube.parts().catch(()=>[])).map(({raw,...part})=>part)}:
-      q.op==='cubeSet'?await cube.change(q,{current,resting}):
-      q.op==='cubeDo'?await cube.job(q.action,{current,resting}):await cube.renew(q.part,q.was,{current})
+      q.op==='cubeSet'?await cube.change(q,{current,resting,beforeWrite}):
+      q.op==='cubeDo'?await cube.job(q.action,{current,resting,beforeWrite}):await cube.renew(q.part,q.was,{current,beforeWrite})
+     if(!reads){
+      const unknown=result.sent&&(result.value===null||result.part===null)
+      proof=unknown?null:await finish()
+     }
      if(sessions.get(token)!==s||s.until<=now())return send(401)
      return send(200,{...result,...next()})
     }catch(e){
@@ -889,15 +927,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     // enough to show an empty one. It is not enough to prove what a change did.
     const rows=async()=>{const {name,data}=schedules.read();return direct.plain(name,data)}
     const shape=got=>Array.isArray(got)?'list':String(got&&typeof got)
-    const none=got=>got==null||typeof got==='object'&&!Array.isArray(got)&&!Object.keys(got).length
+    const none=got=>got!==null&&typeof got==='object'&&!Array.isArray(got)&&!Object.keys(got).length
     const present=view=>{
      if(!view.version)return view
-     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client,shape:seen}
+     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client,shape:seen,proof}
      return {...view,version:s.schedules.token}
     }
-    let seen
+    let seen,proof
     r.gate.cubeBusy=true
     try{
+     proof=listing?await readProof(r):shown.proof
+     const current=()=>open()&&r.gate.epoch===epoch&&!retired
+     const guard=changeGuard(r,proof,current)
      const [first,map]=await Promise.all([rows(),direct.map()]),before=none(first)?[]:first
      seen=shape(first)
      if(!open())return send(401)
@@ -911,13 +952,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       if(e.code!=='STALE')throw e
       return send(200,present({...schedules.list(before,map),outcome:'stale'}))
      }
-     if(r.gate.epoch!==epoch||retired)return send(400,{error:'Cancelled. Nothing was sent.'})
+     try{await guard.beforeWrite()}catch{return send(400,{error:'Cancelled. Nothing was sent.'})}
+     if(!current())return send(400,{error:'Cancelled. Nothing was sent.'})
      // A lost acknowledgement does not tell whether the Cube kept it. Only the next reading does.
      await direct.send(command.name,command.data).catch(()=>{})
      const after=await rows().catch(()=>null)
+     const result=schedules.result(command,after,map,before)
+     proof=result.outcome==='unknown'?null:await guard.finish()
      if(!open())return send(401)
      seen=shape(after)
-     return send(200,present(schedules.result(command,after,map,before)))
+     return send(200,proof?present(result):{outcome:'unknown'})
     }catch(e){return send(400,{error:e.code==='INVALID'?'Check the time, days and rooms. Nothing was sent.':e.code==='UNREADABLE'?'Sweep can’t read the schedules on this Cube. Nothing was changed.':'No answer from your Cube. Check that it is online.'})}
     finally{r.gate.cubeBusy=false}
    }

@@ -141,6 +141,7 @@ const zoneEditor=(()=>{
  function send(act){
   const {kind,line,id}=target
   run({op:'cubeZone',act,kind,...(act!=='remove'&&{[line?'line':'corners']:shape}),...(id&&{id}),was:data[kind],view:data.view,confirm:true},'Changing the zone…',result=>{
+   if(result.view)data.view=result.view
    data[kind]=result.list
    if(result.result==='same')return tell('There is already a zone in this place. Nothing was sent.',true)
    list()
