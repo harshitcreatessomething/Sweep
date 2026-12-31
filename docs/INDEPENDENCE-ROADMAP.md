@@ -39,7 +39,7 @@ With no additional home server and no router changes, a supported direct path wo
 2. **Built, not yet tried with the real server:** pushed outlines with a verified connection, in the read-only pilot. See [MAPPING-RESEARCH.md](MAPPING-RESEARCH.md).
 3. **Then:** compare the learned floor with a measured outline, and measure how far off it is.
 4. **Then:** suggest rooms or repeat jobs from missed floor. The owner confirms every start.
-5. **Built and simulated, not tried with the Cube:** a local server on the PC's own hotspot. The [Windows experiment](LOCAL-TEN-MINUTES.md) is on hold pending [recovery checks](INDEPENDENCE-REVIEW.md). See the [permanent server design](INDEPENDENCE-DESIGN.md).
+5. **Built and simulated, not tried with the Cube:** a local server on the PC's own hotspot. The [Windows experiment](LOCAL-TEN-MINUTES.md) waits for the owner's yes. Its [recovery checks](INDEPENDENCE-REVIEW.md) passed on a disposable Windows machine. See the [permanent server design](INDEPENDENCE-DESIGN.md).
 
 ## The same map, different sources
 
