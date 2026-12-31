@@ -496,7 +496,7 @@ def check_erase(t):
     t.on('pageerror', lambda e: errors.append(str(e)))
     t.set_default_timeout(5000)
     mine, other = 'sweep.map.v1.mine', 'sweep.map.v1.other'
-    signed = dict(value=True)
+    signed, account, expired = dict(value=True), dict(name='test'), []
     answer = dict(status=409, json=dict(error='Your Cube is busy. Wait until it has finished. Nothing was deleted.'))
     frame = dict(state=dict(clean='idle', dock='charging', battery=80), ticket='mock', at=100, cloud='saved',
                  floor=dict(revision=1, rooms=[], walls=[], edits={}, at=120), coverage=dict(revision=1, rooms=[]),
@@ -513,9 +513,14 @@ def check_erase(t):
             if answer['status'] == 200:
                 signed['value'] = False
             return r.fulfill(**answer)
+        if q['op'] == 'read' and expired:
+            expired.clear()
+            account['name'] = 'someone else'
+            return r.fulfill(status=401, json={})
         if q['op'] == 'session' and not signed['value']:
             return r.fulfill(json=dict(login=True))
-        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='mine'), read=frame)[q['op']])
+        return r.fulfill(json=dict(session=dict(selected=True, binding=account['name'], cacheId='mine'), read=frame,
+                                 restoreMap=dict(accepted=True))[q['op']])
 
     t.route('**/*', stub)
     t.goto('https://test.invalid/')
@@ -531,6 +536,19 @@ def check_erase(t):
     t.click('#eraseData summary')
     t.click('#eraseData summary')
     assert not t.is_checked('#eraseConfirm') and t.is_disabled('#eraseNow') and not sent
+    # A yes for one account never counts for the next one. Another tab may have signed in.
+    t.check('#eraseConfirm')
+    expired.append(True)
+    t.evaluate('sync()')
+    t.wait_for_function("tabBinding==='someone else'&&!main.hidden")
+    assert not t.is_checked('#eraseConfirm') and t.is_disabled('#eraseNow') and t.is_hidden('#eraseNow')
+    t.evaluate("$('eraseNow').disabled=false;$('eraseConfirm').checked=true;$('eraseNow').click()")
+    t.wait_for_timeout(100)
+    assert not sent
+    t.evaluate('sync()')
+    t.wait_for_selector('#go')
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
     t.check('#eraseConfirm')
     heights = t.eval_on_selector_all('#eraseNow, #eraseData summary, #eraseData label', 'all => all.map(e => e.getBoundingClientRect().height)')
     assert min(heights) >= 44, heights
@@ -551,6 +569,18 @@ def check_erase(t):
     t.reload()
     t.wait_for_selector('#signin')
     assert t.is_hidden('#erasedNote')
+    # A browser that keeps its own copy is reported, never passed off as clean.
+    signed['value'] = True
+    t.reload()
+    t.wait_for_selector('#go')
+    t.wait_for_function('key=>localStorage.getItem(key)', arg=mine)
+    t.evaluate("Storage.prototype.removeItem=()=>{throw Error('blocked')};void 0")
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#eraseData summary')
+    t.check('#eraseConfirm')
+    t.click('#eraseNow')
+    t.get_by_text('did not let Sweep remove its own encrypted copy').wait_for()
+    assert t.evaluate('location.hash') == '' and len(sent) == 3
     assert not errors, errors
 
 
