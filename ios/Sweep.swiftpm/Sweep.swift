@@ -330,53 +330,70 @@ struct Dashboard: View {
             let age = frame.age(tick.date)
             let place = frame.room(at: tick.date)?.name ?? "Position received"
             let stale = tick.date.timeIntervalSince(frame.received) >= 15
-            VStack(spacing:0) {
-                HStack {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("My home").font(.largeTitle.bold()).tracking(-1)
-                        Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
-                            .foregroundStyle(finish.muted)
-                    }
-                    Spacer()
-                    Menu {
-                        Toggle("Room colours",isOn:$showRooms)
-                        Toggle("Recent positions · 5 min", isOn: $showTrail)
-                        Picker("Appearance",selection:$finish) {
-                            ForEach(Finish.allCases,id: \.self) { style in
-                                Text(style.rawValue).tag(style)
+            GeometryReader { viewport in
+                let wide = viewport.size.width > viewport.size.height && viewport.size.width >= 550
+                let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                    VStack(spacing: 0) {
+                        HStack {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text("My home").font(.largeTitle.bold()).tracking(-1)
+                                Text(frame.walls.isEmpty ? "No wall data" : "Reported walls")
+                                    .foregroundStyle(finish.muted)
                             }
-                        }
-                    } label: {
-                        Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
-                            .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
-                    }.accessibilityLabel("Map layers and appearance")
-                }.padding(.horizontal,22)
-                Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
-                    .id(frame.floorVersion)
-                VStack(alignment:.leading,spacing:16) {
-                    HStack {
-                        VStack(alignment:.leading,spacing:4) {
-                            Text("Yeedi Cube").font(.title2.bold())
-                            Text(stale ? "Waiting for status" : frame.state).foregroundStyle(finish.muted)
-                        }
-                        Spacer()
-                        if !stale, let level = frame.battery {
-                            Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
-                                .foregroundStyle(finish.accent).monospacedDigit()
-                        }
+                            Spacer()
+                            Menu {
+                                Toggle("Room colours",isOn:$showRooms)
+                                Toggle("Recent positions · 5 min", isOn: $showTrail)
+                                Picker("Appearance",selection:$finish) {
+                                    ForEach(Finish.allCases,id: \.self) { style in
+                                        Text(style.rawValue).tag(style)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName:"square.3.layers.3d").frame(width:46,height:46)
+                                    .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
+                            }.accessibilityLabel("Map layers and appearance")
+                        }.padding(.horizontal,22)
+                        Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:$showRooms,finish:finish)
+                            .id(frame.floorVersion)
                     }
-                    Label(age >= 120 ? "Position unavailable" :
-                            (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
-                          systemImage:"location.fill").font(.subheadline).monospacedDigit()
-                        .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
-                    Button { showing = true } label: {
-                        Label("Open controls",systemImage:"slider.horizontal.3")
-                            .font(.headline).frame(maxWidth:.infinity,minHeight:54)
-                            .foregroundStyle(.white).background(finish.action,in:Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minHeight: wide ? 0 : min(240, viewport.size.height * 0.48))
+                    ViewThatFits(in: .vertical) {
+                        statusPanel(age: age, place: place, stale: stale).fixedSize(horizontal: false, vertical: true)
+                        ScrollView { statusPanel(age: age, place: place, stale: stale) }
                     }
-                }.padding(24).background(.white,in:RoundedRectangle(cornerRadius:32)).shadow(color:finish.ink.opacity(0.08),radius:15,y:6).padding(12)
+                    .frame(width: wide ? min(340, viewport.size.width * 0.45) : nil)
+                    .frame(maxHeight: wide ? nil : viewport.size.height * 0.52)
+                }
             }
         }.background(finish.canvas.ignoresSafeArea()).foregroundStyle(finish.ink).tint(finish.accent).preferredColorScheme(.light)
+    }
+
+    private func statusPanel(age: Int, place: String, stale: Bool) -> some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Yeedi Cube").font(.title2.bold())
+                    Text(stale ? "Waiting for status" : frame.state).foregroundStyle(finish.muted)
+                }
+                Spacer()
+                if !stale, let level = frame.battery {
+                    Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
+                        .foregroundStyle(finish.accent).monospacedDigit()
+                }
+            }
+            Label(age >= 120 ? "Position unavailable" :
+                    (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
+                  systemImage:"location.fill").font(.subheadline).monospacedDigit()
+                .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
+            Button { showing = true } label: {
+                Label("Open controls",systemImage:"slider.horizontal.3")
+                    .font(.headline).frame(maxWidth:.infinity,minHeight:54)
+                    .foregroundStyle(.white).background(finish.action,in:Capsule())
+            }
+        }.padding(24).background(.white,in:RoundedRectangle(cornerRadius:32)).shadow(color:finish.ink.opacity(0.08),radius:15,y:6).padding(12)
     }
 }
 

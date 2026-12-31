@@ -40,3 +40,7 @@ Tap the coloured area, including a small room with no visible label, to see its 
 Tap **Rooms** to search by name with the keyboard or VoiceOver. Selecting a result turns on room colours, stops following and fits that outline within the zoom limits. The list excludes rooms with missing or flat outlines. A floor change closes the directory. Use **Fit floor** to see the whole map again, or the location arrow to resume following a fresh robot position.
 
 On a Mac with Xcode, run `bash ios/check.sh` from the repository root to run the map checks and link the iOS Simulator executable. This command leaves the app closed.
+
+## Simulator layout check
+
+Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or newer simulator runtime. The script creates and removes a temporary simulator. It builds a separate test application from the map views and a synthetic room. The sign-in view, web bridge and network client are excluded. It checks for room and action colours at four viewport sizes, including landscape. This catches empty or severely collapsed maps. It cannot judge readability, VoiceOver output or physical device gestures.
