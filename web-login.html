@@ -287,6 +287,13 @@ header{background:#f0f4fb;border:none}
 #areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
 #areaPick:focus-visible{outline:3px solid #2455db;outline-offset:2px}
 #spot #areaUse{flex:none}
+#nearStop{position:fixed;z-index:30;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));max-width:calc(100vw - 28px);display:flex;align-items:center;gap:8px;pointer-events:none}
+#remote{scroll-margin-top:10px}
+#nearStop span{background:#fff;color:#19366b;border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 10px #10292040}
+#nearStop span[data-alert=true]{color:#a62a27}
+#nearStop span:empty{display:none}
+#nearStop button{pointer-events:auto;flex:none;display:flex;align-items:center;gap:6px;min-height:54px;padding:0 20px;border-radius:18px;background:#b4232c;color:#fff;box-shadow:0 2px 10px #10292060}
+body:has(#nearStop:not([hidden])) aside{padding-bottom:110px}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
 #account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
@@ -928,6 +935,19 @@ panel.innerHTML=`<div id="deck">
 <button data-cmd="Stop">${glyph('M5 5H19V19H5Z')}Stop</button>
 </div><p id="controlNote"></p><p id="feedback" role="status"></p><p id="settingsNote" role="status"></p>`
 summary.append(panel)
+// Stop must stay in reach. While the Cube may move, keep one on the screen whenever the
+// main one is scrolled away or hidden, for example while a room is being edited.
+const nearStop=document.createElement('div')
+nearStop.id='nearStop';nearStop.hidden=true
+nearStop.innerHTML='<span></span><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
+document.body.append(nearStop)
+let stopSeen=true
+function placeStop(){
+ const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
+ // The steering screen has its own Brake under the thumb.
+ nearStop.hidden=main.hidden||panel.hidden||stopSeen||!!quiet||activeView===4&&!selected
+}
+if(typeof IntersectionObserver==='function')new IntersectionObserver(e=>{stopSeen=e.at(-1).intersectionRatio>=.9;placeStop()},{threshold:[0,.9]}).observe(panel.querySelector('[data-cmd="Stop"]'))
 const backups=document.createElement('section')
 backups.id='mapBackups'
 backups.innerHTML=`<h3>Map backups</h3>
@@ -1437,6 +1457,7 @@ function buttons(){
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))if(el.id!=='zoneNow')el.disabled=drawingSpot||locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
+ placeStop()
 }
 $('nearby').onchange=()=>{
  clearTimeout(armTimer)
@@ -1484,7 +1505,7 @@ $('saveDrawing').onclick=()=>{
  link.download='sweep-floor.svg';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
 function feedback(text,alert=false){
- for(const el of [$('feedback'),$('steerNote')]){el.textContent=text;el.dataset.alert=String(alert)}
+ for(const el of [$('feedback'),$('steerNote'),nearStop.firstChild]){el.textContent=text;el.dataset.alert=String(alert)}
 }
 function updateRemote(result,sent){
  const first=panel.hidden
@@ -1547,6 +1568,8 @@ async function operate(e){
  const roomIds=action==='RoomRun'?[...shownRoute.ids]:null
  if(roomIds){request.plan=shownRoute.plan;request.confirm=true;clearPlan()}
  busy=true;controlTicket=null;expect=null;lateNote=false;buttons();feedback('Sending…')
+ // These starts sit far below Stop. Bring Stop and the result back into view.
+ if(box||roomIds||survey)panel.scrollIntoView({block:'nearest'})
  try{
   const response=await api(request)
   if(id!==serial)return
@@ -1563,7 +1586,7 @@ async function operate(e){
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}
 }
 $('runNow').addEventListener('click',operate)
-for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
+for(const el of [panel,cleanPane,drivePane,nearStop])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
 $('badge').textContent='Cube'

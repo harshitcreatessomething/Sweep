@@ -383,7 +383,7 @@ test('the main button cannot start or resume a cleaning just after it said somet
  const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
  const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
  const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','performance',
-  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{}\n"+source+
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\nconst notePress=()=>{},placeStop=()=>{}\n"+source+
   "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
   $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f},{now:()=>clock})
  assert.deepEqual(page('idle'),['Start',false])
