@@ -56,6 +56,32 @@ struct TrackingChecks {
         let flat = try read(sample.replacingOccurrences(of: "[5,5],[0,5]", with: "[3,0],[1,0]"))
         precondition(flat.directory("").isEmpty)
         precondition(flat.camera(for: flat.rooms[0], size: size) == nil)
+        let history = """
+        {"floorVersion":3,"trail":[
+          {"x":2,"y":2,"age":90000},{"x":6,"y":4,"age":4000},
+          {"x":3,"y":3,"age":14000},{"x":7,"y":3,"age":400000},
+          {"x":5,"y":3,"age":500},{"x":12,"y":2,"age":100}],
+         "state":"cleaning","walls":[],
+         "rooms":[{"name":"Office","anchor":{"x":2,"y":3,"width":4},
+                   "points":[[0,0],[5,0],[5,5],[0,5]]},
+                  {"name":"Office","anchor":{"x":8,"y":3,"width":4},
+                   "points":[[5,0],[10,0],[10,5],[5,5]]}]}
+        """
+        let visits = try read(history)
+        precondition(visits.recentRooms(at: visits.received) == [
+            .init(index: 1, secondsAgo: 4), .init(index: 0, secondsAgo: 14)
+        ])
+        precondition(visits.recentRooms(at: visits.received.addingTimeInterval(286)) == [
+            .init(index: 1, secondsAgo: 290)
+        ])
+        precondition(visits.recentRooms(at: visits.received.addingTimeInterval(296)).isEmpty)
+        let unconfirmed = try read(history.replacingOccurrences(of: #""floorVersion":3"#, with: #""floorVersion":0"#))
+        precondition(unconfirmed.recentRooms(at: unconfirmed.received).isEmpty)
+        let ambiguous = try read(prefix + String(sample.replacingOccurrences(of: #""rooms":["#, with: """
+        "rooms":[{"name":"Ambiguous","anchor":{"x":2,"y":2,"width":3},
+                  "points":[[0,0],[4,0],[4,4],[0,4]]},
+        """).dropFirst()))
+        precondition(ambiguous.recentRooms(at: ambiguous.received).isEmpty)
         print("Tracking checks passed")
     }
 }

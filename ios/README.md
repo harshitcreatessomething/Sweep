@@ -44,3 +44,7 @@ On a Mac with Xcode, run `bash ios/check.sh` from the repository root to run the
 ## Simulator layout check
 
 Run `bash ios/layout-check.sh` on a Mac with Xcode and an available iOS 18 or newer simulator runtime. The script creates and removes a temporary simulator. It builds a separate test application from the map views and a synthetic room. The sign-in view, web bridge and network client are excluded. It checks for room and action colours at four viewport sizes, including landscape. This catches empty or severely collapsed maps. It cannot judge readability, VoiceOver output or physical device gestures.
+
+## Recent rooms
+
+When the five-minute trail is visible, tap the blue history button beside **Rooms**. Each row shows the latest sampled position inside a distinct room outline. Tap to focus that room. Shared edges, overlapping rooms and missing positions are omitted. No movement is inferred between samples. The list follows the current map, expires on screen and stays in memory. It sends no extra requests and saves no coordinates.

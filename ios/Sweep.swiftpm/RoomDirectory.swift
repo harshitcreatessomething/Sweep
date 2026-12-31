@@ -4,6 +4,8 @@ struct RoomDirectory: View {
     let frame: FloorFrame
     let finish: Finish
     let selected: FloorFrame.Room?
+    let date: Date
+    let recentOnly: Bool
     let locate: (FloorFrame.Room) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
@@ -11,9 +13,22 @@ struct RoomDirectory: View {
     private struct Entry: Identifiable {
         let id: Int
         let room: FloorFrame.Room
+        let age: Int?
     }
 
-    private func row(_ room: FloorFrame.Room, colour: Color) -> some View {
+    private var entries: [Entry] {
+        let matches = frame.directory(query)
+        if recentOnly {
+            let visible = Set(matches)
+            return frame.recentRooms(at: date).compactMap { sighting in
+                guard visible.contains(sighting.index) else { return nil }
+                return Entry(id: sighting.index, room: frame.rooms[sighting.index], age: sighting.secondsAgo)
+            }
+        }
+        return matches.map { Entry(id: $0, room: frame.rooms[$0], age: nil) }
+    }
+
+    private func row(_ room: FloorFrame.Room, colour: Color, age: Int?) -> some View {
         Button {
             locate(room)
             dismiss()
@@ -24,7 +39,10 @@ struct RoomDirectory: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(room.name).font(.headline).foregroundStyle(finish.ink)
-                    if let area = room.area, area > 0 {
+                    if let age {
+                        Text(age == 0 ? "Seen just now" : "Seen \(age)s ago")
+                            .font(.subheadline).monospacedDigit().foregroundStyle(finish.muted)
+                    } else if let area = room.area, area > 0 {
                         Text("≈ \(area, format: .number.precision(.fractionLength(1))) m²")
                             .font(.subheadline).foregroundStyle(finish.muted)
                             .accessibilityLabel("About \(area, format: .number.precision(.fractionLength(1))) square metres")
@@ -41,16 +59,31 @@ struct RoomDirectory: View {
     }
 
     var body: some View {
-        let matches = frame.directory(query).map { Entry(id: $0, room: frame.rooms[$0]) }
+        let matches = entries
         let palette = finish.rooms
         NavigationStack {
-            List(matches) { entry in
-                row(entry.room, colour: palette[entry.id % palette.count])
+            List {
+                Section {
+                    ForEach(matches) { entry in
+                        row(entry.room, colour: palette[entry.id % palette.count], age: entry.age)
+                    }
+                } footer: {
+                    if recentOnly && !matches.isEmpty {
+                        Text("Latest position in each room over the past five minutes. A position alone can’t tell you how much was cleaned.")
+                    }
+                }
             }
             .overlay {
-                if matches.isEmpty { ContentUnavailableView.search(text: query) }
+                if matches.isEmpty {
+                    if recentOnly && query.isEmpty {
+                        ContentUnavailableView("No recent rooms", systemImage: "clock",
+                            description: Text("Waiting for a position inside a room outline."))
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                    }
+                }
             }
-            .navigationTitle("Rooms")
+            .navigationTitle(recentOnly ? "Recent rooms" : "Rooms")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Find a room")

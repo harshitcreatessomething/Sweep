@@ -60,9 +60,13 @@ struct FloorFrame: Decodable {
     }
 
     func room(containing fix: CGPoint) -> Room? {
+        roomIndex(containing: fix).map { rooms[$0] }
+    }
+
+    private func roomIndex(containing fix: CGPoint) -> Int? {
         let fx = Double(fix.x), fy = Double(fix.y)
-        var match: Room?
-        for room in rooms where room.points.count >= 3 {
+        var match: Int?
+        for (index, room) in rooms.enumerated() where room.points.count >= 3 {
             var previous = room.points[room.points.count - 1]
             var inside = false
             for point in room.points {
@@ -80,10 +84,33 @@ struct FloorFrame: Decodable {
             }
             if inside {
                 guard match == nil else { return nil }
-                match = room
+                match = index
             }
         }
         return match
+    }
+}
+
+extension FloorFrame {
+    struct Sighting: Equatable {
+        let index: Int
+        let secondsAgo: Int
+    }
+
+    // One row per outline, newest sample first. A label can belong to more
+    // than one room. Never infer a visit between dots or across an overlap.
+    func recentRooms(at now: Date) -> [Sighting] {
+        let elapsed = max(0, now.timeIntervalSince(received))
+        let samples = recent(at: now).sorted { $0.age < $1.age }
+        var seen = Set<Int>()
+        var rows: [Sighting] = []
+        for sample in samples {
+            if seen.count == rooms.count { break }
+            guard let index = roomIndex(containing: CGPoint(x: sample.x, y: sample.y)),
+                  seen.insert(index).inserted else { continue }
+            rows.append(Sighting(index: index, secondsAgo: Int(elapsed + sample.age / 1000)))
+        }
+        return rows
     }
 }
 

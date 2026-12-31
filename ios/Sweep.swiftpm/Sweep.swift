@@ -110,6 +110,7 @@ struct Plan: View {
     }
     @Binding var rooms: Bool
     @State private var browsing = false
+    @State private var recentOnly = false
     let finish: Finish
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -237,7 +238,8 @@ struct Plan: View {
             GeometryReader { proxy in
                 map(size: proxy.size)
                     .sheet(isPresented: $browsing) {
-                        RoomDirectory(frame: frame, finish: finish, selected: inspected) { room in
+                        RoomDirectory(frame: frame, finish: finish, selected: inspected,
+                                      date: date, recentOnly: recentOnly) { room in
                             guard let camera = frame.camera(for: room, size: proxy.size) else { return }
                             following = false
                             rooms = true
@@ -273,17 +275,33 @@ struct Plan: View {
         }
         .overlay(alignment: .topLeading) {
             if !frame.directory("").isEmpty {
-                Button {
-                    browsing = true
-                } label: {
-                    Label("Rooms", systemImage: "list.bullet")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(.white, in: Capsule())
+                HStack(spacing: 8) {
+                    Button {
+                        recentOnly = false
+                        browsing = true
+                    } label: {
+                        Label("Rooms", systemImage: "list.bullet")
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(.white, in: Capsule())
+                    }
+                    .accessibilityHint("Search for a room and locate it on the floor plan.")
+                    if showTrail && !frame.recent(at: date).isEmpty {
+                        Button {
+                            recentOnly = true
+                            browsing = true
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(.white)
+                                .background(finish.accent, in: Circle())
+                        }
+                        .accessibilityLabel("Recent rooms")
+                        .accessibilityHint("Find the last reported positions from the past five minutes.")
+                    }
                 }
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(finish.accent)
                 .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3)
-                .accessibilityHint("Search for a room and locate it on the floor plan.")
                 .padding(16)
             }
         }
