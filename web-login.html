@@ -109,7 +109,7 @@ header{background:#f0f4fb;border:none}
 #tabs button[aria-pressed=true]{color:#2455db;box-shadow:inset 0 -3px #2455db}
 #overview h2{font-size:19px;letter-spacing:-.65px}
 #cleanPane{display:grid;grid-template-columns:1fr;align-items:center}
-#cleanPane #preferences{grid-row:1;margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
+#cleanPane #preferences{margin:0 0 16px;border-top:none;border-bottom:1px solid #dbe3f0}
 #preferences summary{position:relative;padding:0 0 16px;font-size:16px;list-style:none}
 #preferences summary::-webkit-details-marker{display:none}
 #preferences summary:after{content:"⌄";position:absolute;top:5px;right:0;transform:translateY(-4px);font-size:19px}
@@ -191,6 +191,7 @@ header{background:#f0f4fb;border:none}
 #runHint,#calendarNote{display:block;color:#52627a;margin:8px 0}
 #locationLine{font-size:12px;color:#52627a;margin:7px 0 4px;font-variant-numeric:tabular-nums}
 #plan polygon[opacity="1"][stroke="#52627a"]{stroke:transparent}
+#plan polygon.area[opacity="1"][stroke="#52627a"]{stroke:#52627a;stroke-width:1.3;stroke-dasharray:4 4}
 #plan polyline:not(.reportedWall){stroke-dasharray:3 5}
 #plan polygon.included[role=button][data-room],#plan polygon[role=button][data-room]:focus-visible{stroke:#2455db;stroke-dasharray:5 3}
 #plan .reportedWall{pointer-events:none}
@@ -237,6 +238,36 @@ header{background:#f0f4fb;border:none}
 #avoidList input{width:21px;height:21px;flex:none;margin:0;accent-color:#2455db}
 #avoidPanel small{display:block;line-height:1.45;margin-bottom:6px}
 #plan polygon.avoided[role=button][data-room]{fill:#9ba7bb;fill-opacity:.65}
+#today{margin:0 0 16px;padding:14px 16px;background:#edf3ff;border-radius:16px}
+#today h2{font-size:19px;letter-spacing:-.65px;margin:0}
+#todayText{margin:6px 0 0;font-size:16px;line-height:1.45;color:#141f36;overflow-wrap:anywhere}
+#todayRooms{list-style:none;margin:8px 0 0;padding:0}
+#todayRooms:empty{display:none}
+#todayRooms li{padding:7px 0;border-top:1px solid #d3def5;font-size:14px;overflow-wrap:anywhere}
+#todayRooms small,#today>small{display:block;font-size:13px;line-height:1.4;color:#52627a}
+#planDue{width:100%;min-height:44px;margin-top:10px;background:#2455db}
+#todayNote{margin-top:8px}
+#todayNote:empty{display:none}
+#targets .lastRun{color:#52627a}
+#routeView #routeTime{margin:10px 0 0}
+#weekSummary,#care{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #dbe3f0}
+#weekSummary h2,#care h2{margin:0 0 8px}
+#weekSummary h3{font-size:14px;margin:12px 0 6px}
+#weekTotals{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+#weekTotals dt{font-weight:650}
+#weekTotals dd{margin:0}
+#weekChart{display:block;width:100%;max-width:440px}
+#weekChart .bar{fill:#2455db}
+#weekChart .axis{stroke:#c5d0e4}
+#weekChart text{font-size:11px;fill:#52627a;text-anchor:middle}
+#weekChart .value{font-weight:650;fill:#141f36}
+#weekSummary summary{min-height:44px;padding:12px 0;cursor:pointer;color:#1740ac;font-size:14px}
+#weekList{margin:0 0 8px;padding-left:18px;font-size:14px;line-height:1.5}
+#weekSummary>small,#care>small{display:block;font-size:13px;line-height:1.45;color:#52627a}
+#careList{list-style:none;margin:0 0 8px;padding:0}
+#careList li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;border-top:1px solid #dbe3f0;font-size:14px}
+#careList li p{flex-basis:100%;margin:0;line-height:1.45}
+#careList li[data-soon] span{color:#9b390c;font-weight:650}
 /* Touch targets: the narrow map tools and the steering confirmation. */
 .tools button,#arm{min-height:44px}
 #targets button:disabled{color:#52627a;opacity:1}
@@ -251,9 +282,25 @@ header{background:#f0f4fb;border:none}
 #spot input{width:20px;height:20px;flex:none;margin:0;accent-color:#2455db}
 #zoneNow{width:100%}
 #zoneInfo{color:#1740ac}
+#spot #areaChoice label{display:block;min-height:0;margin:14px 0 6px}
+#areaChoice .between{flex-wrap:nowrap}
+#areaPick{flex:1;min-width:0;min-height:50px;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #ccc;border-radius:13px;padding:0 10px}
+#areaPick:focus-visible{outline:3px solid #2455db;outline-offset:2px}
+#spot #areaUse{flex:none}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
 #account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
+</style>
+<style>
+.doctor{margin:14px 0;padding:14px 16px;background:#fff;border:1px solid #dbe3f0;border-radius:18px;text-align:left;width:100%;flex-basis:100%}
+.doctor h3{margin:0;font-size:16px}:is(#summary,#account,#checksView,#overview) .doctor p{font-size:14px;line-height:1.45;margin:8px 0 0;color:#354666}:is(#summary,#account,#checksView,#overview) .doctor .doctorNext{color:#141f36;font-weight:600}
+.doctorChain{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
+.doctorChain li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #eef2f8}
+.doctorChain b{font-weight:600;color:#52627a;white-space:nowrap}.doctorChain [data-state=working] b{color:#146c43}.doctorChain [data-state=broken] b{color:#b4232c}
+.doctorChain [data-state=working] b:before{content:'✓ '}.doctorChain [data-state=broken] b:before{content:'✕ '}.doctorChain [data-state=unknown] b:before{content:'? '}
+.doctor .doctorCopy{display:block;width:100%;margin:12px 0 0;min-height:44px;border-radius:14px;background:#edf3ff;color:#1740ac;font-size:14px}
+:is(#summary,#account,#checksView,#overview) .doctor .doctorSaid:empty{margin:0}.doctor textarea{width:100%;margin-top:8px;font:12px/1.4 ui-monospace,monospace}
+.doctorLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -271,7 +318,7 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached, and keeps the path of up to 6 recent runs per floor for replays. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits, cleaning history and replays in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits, cleaning history and replays, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -365,7 +412,7 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small role="status" id="calendarNote"></small></details></section></section>
 <section id="checksView" hidden>
 <details id="cleaningHistory" hidden><summary>Cleaning history</summary>
-<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw.</small>
+<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw. Runs with a Replay button keep the reported positions, for up to 6 of the latest runs.</small>
 <p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
 <div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
@@ -666,7 +713,8 @@ function routes(reset){
   const i=chosen.indexOf(r.id)
   b.setAttribute('aria-pressed',String(i>=0))
   const order=document.createElement('span');order.className='swatch';order.textContent=b.disabled?'−':i<0?'+':i+1
-  b.append(order,document.createTextNode(names(r.id)+(b.disabled?' · Avoid':'')))
+  const title=document.createElement('b');title.textContent=names(r.id)+(b.disabled?' · Avoid':'')
+  b.append(order,title)
   b.onclick=()=>{
    if(i>=0)chosen.splice(i,1)
    else if(chosen.length<12)chosen.push(r.id)
@@ -800,7 +848,7 @@ $('runChecks').onclick=async()=>{
  const button=$('runChecks')
  if(button.dataset.running){scan++;button.textContent='Run checks';delete button.dataset.running;$('progress').textContent='Stopped';return}
  const token=++scan
- button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren();filterChecks('all')
+ button.dataset.running='yes';button.textContent='Stop checks';$('reports').replaceChildren();filterChecks('all');showCare(null)
  let count=0,reported=0
  try{
   for(let batch=0;batch<12;batch++){
@@ -814,6 +862,7 @@ $('runChecks').onclick=async()=>{
     el.dataset.kind=checkKind(row)
     val.textContent=describe(row)
     el.append(key,val);reportSection(row.key).append(el)
+    if(row.key==='Consumables'&&row.status==='reported')showCare(row.values)
    }
    filterChecks($('checkFilters').querySelector('[aria-pressed=true]').dataset.filter)
    if(!data.more)break
@@ -894,7 +943,7 @@ backups.innerHTML=`<h3>Map backups</h3>
 <p id="mapFileNote" role="status"></p>
 <div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>
 <details id="eraseData"><summary>Delete my Sweep data</summary>
-<p>This deletes the maps, room names, edits and cleaning history that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
+<p>This deletes the maps, room names, edits, cleaning history and replays that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
 <p>Your Cube, the map inside it and your Yeedi account stay as they are. Files you saved stay on your device. If you sign in again, Sweep starts a new map.</p>
 <label><input type="checkbox" id="eraseConfirm">I understand that this can’t be undone.</label>
 <button id="eraseNow" disabled>Delete my Sweep data</button>
@@ -1118,8 +1167,11 @@ const spot=document.createElement('section')
 spot.id='spot';spot.hidden=true
 spot.innerHTML=`<div class="between"><button type="button" class="secondary" id="zoneDraw">Draw a spot</button>
 <button type="button" class="link" id="zoneCancel" hidden>Cancel</button></div>
+<div id="areaChoice" hidden><label for="areaPick">Or choose one of your areas</label>
+<div class="between"><select id="areaPick"></select><button type="button" class="secondary" id="areaUse">Review area</button></div></div>
 <p id="zoneHint"></p><p id="zoneInfo" role="status"></p>
-<div id="zoneReview" hidden><strong id="zoneSize"></strong>
+<button type="button" class="link" id="areaWhole" hidden>Choose the whole room instead</button>
+<div id="zoneReview" hidden><strong id="zoneSize"></strong><p id="areaCover" role="status"></p>
 <p>The Cube can travel outside this area to reach it. Keep the route clear.</p>
 <label><input type="checkbox" id="zoneConsent">I’m here to supervise this spot.</label>
 <button class="primary" data-cmd="ZoneRun" id="zoneNow" disabled>Start spot cleaning</button></div>`
@@ -1149,7 +1201,8 @@ function clearZone(message=''){
  $('zoneCancel').hidden=$('zoneReview').hidden=$('zoneNow').disabled=true
  $('zoneConsent').checked=false
  $('zoneInfo').textContent=message
- $('zoneSize').textContent=''
+ $('zoneSize').textContent=$('areaCover').textContent=''
+ $('areaWhole').hidden=true
  buttons()
 }
 function zoneReady(){
@@ -1161,6 +1214,7 @@ function zoneReady(){
  $('zoneDraw').disabled=!ready
  $('zoneHint').textContent=!mapped?'Wait for a confirmed room outline to draw a spot.':
   !ready?'Needs an idle Cube on its dock, at least 20% battery and no pending job.':''
+ showAreaChoice()
  if(!z)return
  if(!ready||spot.hidden||activeView!==3||showTravel||z.revision!==floor.revision||z.graph!==cover.graph||z.floor!==cover.floorVersion){
   clearZone('Map or status changed. Draw another spot when ready.')
@@ -1194,19 +1248,64 @@ async function reviewSpot(corners){
   buttons()
  }catch(err){if(zoneReview===z)clearZone(err.name==='Error'?err.message:'Connection lost. No spot was started.')}
 }
-$('zoneDraw').onclick=()=>{
+function startSpot(manual){
  zoneReady()
- if(spot.hidden||activeView!==3||$('zoneDraw').disabled)return
+ if(spot.hidden||activeView!==3||$('zoneDraw').disabled)return false
  clearZone();clearPlan();$('dismiss').click()
  if(showTravel){showTravel=false;render();paint();positionView()}
  preferMap=false
- if(!drawing.begin())return clearZone('Wait for a confirmed room outline.')
+ if(manual&&!drawing.begin()){clearZone('Wait for a confirmed room outline.');return false}
  zoneReview={revision:floor.revision,graph:cover.graph,floor:cover.floorVersion,until:Infinity}
  $('zoneDraw').textContent='Redraw spot'
  $('zoneCancel').hidden=false
  $('zoneInfo').textContent='Keep each side between 1 and 10 m, clear of walls.'
  buttons()
  $('canvas').scrollIntoView({block:'nearest'})
+ return true
+}
+$('zoneDraw').onclick=()=>startSpot(true)
+// One saved area as the target. The Cube only takes one rectangle, so say how much it covers.
+let areaKey
+function savedAreas(){
+ if(!floor||floor.previous||cover.waiting)return []
+ return floor.rooms.filter(r=>r.closed).flatMap(r=>{
+  const edit=floor.edits[r.room],parts=edit?.cuts||edit?.axis?pieces(r,edit):null
+  return (parts||[]).map((points,n)=>({key:r.room+':'+n,room:String(r.room),name:edit.names[n],points}))
+ })
+}
+function showAreaChoice(){
+ const list=savedAreas(),key=JSON.stringify(list.map(a=>[a.key,a.name])),pick=$('areaPick')
+ if(key!==areaKey){
+  areaKey=key
+  pick.replaceChildren(new Option('Choose an area',''),...list.map(a=>new Option(a.name,a.key)))
+ }
+ $('areaChoice').hidden=!list.length
+ $('areaUse').disabled=$('zoneDraw').disabled||!pick.value
+}
+$('areaPick').onchange=()=>{if(zoneReview)clearZone();else{$('areaWhole').hidden=true;$('zoneInfo').textContent=''}zoneReady()}
+$('areaUse').onclick=async()=>{
+ const target=savedAreas().find(a=>a.key===$('areaPick').value)
+ if(!target||!startSpot(false))return
+ const box=areaBox(target.points,floor)
+ const offerRoom=()=>{$('areaWhole').hidden=!cover.rooms?.some(r=>r.id===target.room);$('areaWhole').dataset.room=target.room}
+ if(!box){
+  clearZone('No rectangle of at least 1 m by 1 m fits inside '+target.name+', clear of walls and room edges.')
+  return offerRoom()
+ }
+ const review=zoneReview
+ await reviewSpot(box)
+ if(!zoneReview)return activeView===3&&!spot.hidden?offerRoom():undefined
+ if(zoneReview!==review||!review.plan)return
+ const size=(box[2]-box[0])*(box[3]-box[1])/1e6,share=Math.max(1,Math.floor(100*size/area(target.points)))
+ $('areaCover').textContent='This rectangle covers about '+share+'% of '+target.name+' ('+size.toFixed(1)+' of '+area(target.points).toFixed(1)+' m²).'+(share<100?' The rest will not be cleaned.':'')
+ $('zoneReview').scrollIntoView({block:'nearest'})
+}
+$('areaWhole').onclick=()=>{
+ const id=$('areaWhole').dataset.room
+ if(!cover.rooms?.some(r=>r.id===id))return
+ clearZone();view(1,true);clearPlan()
+ avoided.delete(id);chosen=[id];routes(false)
+ $('baseRoom').focus()
 }
 $('zoneConsent').onchange=zoneReady
 $('zoneCancel').onclick=()=>clearZone()
@@ -1468,6 +1567,9 @@ for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
 $('badge').textContent='Cube'
+// Connection doctor. It only listens to requests the page already makes.
+const doctor=connectionDoctor({summary,checks:$('checksView'),account,main,drive:drivePane,view:()=>activeView,waiting:()=>busy||!!expect})
+toolsPanel.addEventListener('click',()=>doctor.render())
 // The marker is separate from the SVG so it stays the same size when zoomed.
 const marker=document.createElement('div'),locationLine=document.createElement('div')
 marker.id='cubePin';marker.hidden=true;marker.setAttribute('aria-hidden','true')
@@ -1497,10 +1599,16 @@ function positionView(){
  marker.classList.toggle('stale',age>=15)
  marker.hidden=false
 }
+/*INSIGHTS*/
 let renderedHistory
-function showHistory(rows){
+const runFacts=run=>(run.seconds===null?'Time unknown':
+ (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported'))+
+ ' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+function showHistory(rows,replays=[]){
  const panel=$('cleaningHistory'),list=$('runHistory')
- const key=JSON.stringify(rows)
+ // Day labels and room sizes can change while the history does not.
+ runLog=rows;showInsights()
+ const key=JSON.stringify([rows,replays])
  if(key===renderedHistory)return
  renderedHistory=key
  panel.hidden=!rows
@@ -1513,11 +1621,17 @@ function showHistory(rows){
   const date=new Date(run.at)
   time.dateTime=date.toISOString()
   time.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
-  const minutes=run.seconds===null?'Time unknown':
-   (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported')
-  details.textContent=minutes+' · '+(run.area===null?'Area unknown':run.area+' m² reported')
-  rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):'Rooms unknown'
+  details.textContent=runFacts(run)
+  rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):run.spot?'One spot':'Rooms unknown'
   item.append(time,run.partial?' · Partial':'',details,rooms)
+  if(replays.includes(run.at)){
+   const again=document.createElement('button')
+   again.type='button';again.className='replayRun';again.dataset.run=run.at
+   again.innerHTML=glyph('M7 4L20 12 7 20Z')+'Replay'
+   again.setAttribute('aria-label','Replay the cleaning of '+time.textContent)
+   again.onclick=()=>window.sweepReplay.open(run,again)
+   item.append(again)
+  }
   list.append(item)
  }
 }
@@ -1526,13 +1640,14 @@ function historyRows(rows){
  if(!Array.isArray(rows)||floor?.previous||cover.waiting)return null
  const quantity=n=>Number.isFinite(n)&&n>=0&&n<1e12?n:null
  return rows.slice(0,30).filter(r=>Number.isSafeInteger(r?.at)&&r.at>0&&r.at<=253402300799999).map(r=>({
-  at:r.at,seconds:quantity(r.seconds),area:quantity(r.area),partial:r.partial===true,observed:r.observed===true,
+  at:r.at,seconds:quantity(r.seconds),area:quantity(r.area),partial:r.partial===true,observed:r.observed===true,...(r.spot===true&&{spot:true}),
   rooms:Array.isArray(r.rooms)?r.rooms.slice(0,80).filter(id=>typeof id==='string'&&/^\d{1,8}$/.test(id)):[]
  }))
 }
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
- showHistory(history)
+ showHistory(history,Array.isArray(result?.replays)?result.replays:[])
+ window.sweepReplay?.sync(!!history)
  const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
@@ -1595,7 +1710,7 @@ function promptUser(){
  $('runChecks').textContent='Run checks';delete $('runChecks').dataset.running
  $('progress').textContent='Read the latest settings, faults and sensor reports.'
  cacheKey=backupVersion=undefined;$('backupStatus').textContent='';resetErase();$('eraseData').open=false
- floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
+ floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();filterChecks('all');showCare(null);$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
 async function requestFloor(q,binding){
@@ -1613,7 +1728,7 @@ async function requestFloor(q,binding){
 }
 async function api(q){
  const binding=tabBinding,epoch=fileEpoch
- const result=await requestFloor(q,binding)
+ const result=await doctor.watch(q.op,requestFloor(q,binding))
  if(result.status===401&&q.op==='read'&&!recovering&&binding===tabBinding){
   recovering=true
   try{promptUser();await boot()}finally{recovering=false}
@@ -1624,6 +1739,7 @@ async function api(q){
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
+ if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if(result.status===409&&!['erase','control'].includes(q.op))throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()
@@ -1643,6 +1759,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
+  doctor.read(result)
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
   if(selected&&!result.same)clearPlan()
@@ -1661,7 +1778,7 @@ async function sync(){
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket)?'Cube':'Read only'
   updateRemote(result,sent)
   const point=result.location
-  fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age}:null
+  fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)
   if(result.state?.installed)showInstalled(result.state.installed)
   $('status').textContent=statusLine(result.state,true)
@@ -1691,6 +1808,7 @@ async function boot(q={op:'session'}){
  $('error').textContent=''
  try{
   const result=await api(q)
+  if(!result.reconnected)doctor.session(result)
   if(result.binding){
    if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
    tabBinding=result.binding

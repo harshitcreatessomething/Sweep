@@ -169,3 +169,11 @@ Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_brows
 The hosted service and Render edge serve `/privacy` and `/support` before sign-in. Both are informational. Visiting either page must not open a session, read a map or send a robot request. Open both signed out on a phone and verify their links and contact details before publishing.
 
 Set `SWEEP_SUPPORT_EMAIL` only to an approved, monitored public mailbox. Never reuse a pilot invitation address as an automatic fallback. An unconfigured contact is acceptable only for the private pilot. Before App Store submission, confirm the actual hosting and archive configuration, recovery and access-log policies and legacy deletion process with the operator. See `ios/APP-STORE.md`.
+
+### Replay a cleaning
+
+A run with a **Replay** button in **Checks → Cleaning history** keeps its reported positions. Sweep stores up to six of the latest runs per floor, at most 600 points each, inside the encrypted travel record. The oldest replay goes first if the backup would become too large. Names, edits and coverage are never dropped for it. Runs from before this version have no replay. An older Sweep reads the new record, but it stops keeping replays for that floor once it records again.
+
+The dots are reported positions. Sweep joins only readings that follow each other closely and never draws across a gap. Longer silences show as "No readings for 2 minutes". **Not seen here** shades floor more than about 15 cm from the reported path. It can be furniture or a missed reading, and it does not measure dirt. **Plan these rooms again** opens **Route** with rooms that are at least 30% not seen. It sends no command.
+
+**Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.

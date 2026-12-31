@@ -16,6 +16,64 @@ function zoneBox(a,b){
  const X=Math.floor(Math.max(a[0],b[0])),Y=Math.floor(Math.max(a[1],b[1]))
  return x<X&&y<Y&&[x,y,X,Y].every(Number.isSafeInteger)?[x,y,X,Y]:null
 }
+// The largest rectangle inside one area that is 1 to 10 m per side and clear of every
+// room edge and reported wall. Lines run through the corners plus an even spacing, so a
+// slanted edge only makes the result smaller, never wrong. The server checks it again.
+function areaBox(ring,floor){
+ const gap=30,least=1000,most=10000
+ const edges=[...floor.rooms,...floor.walls].flatMap(l=>l.points.slice(1).map((p,i)=>[l.points[i],p]))
+ const grid=[0,1].map(k=>{
+  const own=ring.map(p=>p[k]),lo=Math.ceil(Math.min(...own)),hi=Math.floor(Math.max(...own))
+  const even=[lo,lo+gap,hi-gap,hi],step=Math.max(100,Math.ceil((hi-lo)/120))
+  for(let v=lo+step;v<hi;v+=step)even.push(v)
+  const corners=[...own.flatMap(v=>[Math.floor(v),Math.ceil(v)]),...edges.flat().flatMap(p=>[Math.floor(p[k]-gap),Math.ceil(p[k]+gap)])]
+  const tidy=list=>[...new Set(list)].filter(v=>v>=lo&&v<=hi).sort((a,b)=>a-b)
+  const all=tidy([...even,...corners])
+  return all.length>300?tidy(even):all
+ })
+ const [xs,ys]=grid,w=xs.length-1,h=ys.length-1
+ if(w<1||h<1)return null
+ const free=Array.from({length:h},(_,j)=>{
+  const y=(ys[j]+ys[j+1])/2,cross=[]
+  for(let i=1;i<ring.length;i++){
+   const [a,b]=ring[i-1],[c,d]=ring[i]
+   if((b>y)!==(d>y))cross.push(a+(c-a)*(y-b)/(d-b))
+  }
+  return Uint8Array.from({length:w},(_,i)=>cross.filter(x=>x<(xs[i]+xs[i+1])/2).length%2)
+ })
+ // The dividers between areas may be touched. Room edges and walls may not.
+ function block(a,b,touch){
+  const left=Math.min(a[0],b[0]),right=Math.max(a[0],b[0]),low=Math.min(a[1],b[1]),high=Math.max(a[1],b[1])
+  const side=(x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])
+  for(let j=0;j<h&&ys[j]<=high;j++){
+   if(touch?ys[j+1]<low:ys[j+1]<=low||ys[j]>=high&&low!==high)continue
+   for(let i=0;i<w&&xs[i]<=right;i++){
+    if(!free[j][i]||(touch?xs[i+1]<left:xs[i+1]<=left||xs[i]>=right&&left!==right))continue
+    const s=[side(xs[i],ys[j]),side(xs[i+1],ys[j]),side(xs[i],ys[j+1]),side(xs[i+1],ys[j+1])]
+    if(touch?Math.min(...s)<=0&&Math.max(...s)>=0:Math.min(...s)<0&&Math.max(...s)>0)free[j][i]=0
+   }
+  }
+ }
+ for(const [a,b] of edges)block(a,b,true)
+ for(let i=1;i<ring.length;i++)block(ring[i-1],ring[i],false)
+ let best=null,size=0
+ for(let j=0;j<h;j++){
+  const open=free[j].slice()
+  for(let k=j;k<h;k++){
+   if(k>j)for(let i=0;i<w;i++)open[i]&=free[k][i]
+   const tall=ys[k+1]-ys[j],height=Math.min(tall,most)
+   if(height>=least)for(let i=0;i<w;i++){
+    if(!open[i])continue
+    const start=i
+    while(i+1<w&&open[i+1])i++
+    const width=Math.min(xs[i+1]-xs[start],most)
+    if(width>=least&&width*height>size){size=width*height;best=[xs[start],ys[j],xs[start]+width,ys[j]+height]}
+   }
+   if(tall>=most)break
+  }
+ }
+ return best
+}
 function zoneDrawing(onBox){
  const canvas=$('canvas'),plan=$('plan')
  let layer,watch,events,revision,anchor,drag,box,drawing=false

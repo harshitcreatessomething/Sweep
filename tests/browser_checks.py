@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from playwright.sync_api import sync_playwright
 HTML = subprocess.check_output(['node', '-p', "require('./web-page.cjs').page()"]).decode()
 
@@ -499,6 +500,234 @@ def check_history(t):
     assert not errors and set(ops)=={'session','read'}, (errors,ops)
 
 
+def check_replay(t):
+    """Open a recorded run from the history. Synthetic positions, the hosted page policy, no commands."""
+    errors, ops = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(6500)
+    at = 1704308400000
+    ring = lambda x, y, w, h: [[x, y], [x+w, y], [x+w, y+h], [x, y+h], [x, y]]
+    rooms = [dict(room='0', closed=True, points=ring(0, 0, 5000, 4000)), dict(room='1', closed=True, points=ring(5000, 0, 3000, 4000)),
+             dict(room='2', closed=True, points=ring(0, 4000, 8000, 1500))]
+    # Lanes over the first room, two silent minutes, then the hall. The third room is never reached.
+    spots = [(150 + (k if row % 2 == 0 else 6 - k) * 780, 150 + row * 200) for row in range(19) for k in range(7)]
+    walk = [(i * 3000, x, y) for i, (x, y) in enumerate(spots)]
+    after = walk[-1][0] + 120000
+    walk += [(after + i * 3000, x, y) for i, (x, y) in enumerate([(400 + (k if row % 2 == 0 else 9 - k) * 800, 4150 + row * 200) for row in range(7) for k in range(10)])]
+    seen = [n for row in range(38) for n in (row, 1, 47)] + [n for row in range(41, 54) for n in (row, 4, 73)]
+    path = dict(run=at, at=at, every=0, points=[n for p in walk for n in p], gaps=[len(spots)], seen=seen)
+    run = dict(at=at, seconds=732, area=27.5, rooms=[], partial=False, observed=False)
+    older = dict(at=at-90000000, seconds=60, area=None, rooms=[], partial=True, observed=True)
+    linked = [dict(id='0', name='Living room'), dict(id='1', name='Kitchen'), dict(id='2', name='Hall')]
+    floor = dict(revision=1, rooms=rooms, walls=[dict(points=[[5000, 0], [5000, 2800]]), dict(points=[[0, 4000], [3600, 4000]])], edits={}, at=99)
+    frame = dict(at=100, state=dict(clean='idle', dock='charging', battery=89), history=[run, older], replays=[at], remoteEnabled=True,
+                 coverage=dict(graph=9, revision=1, rooms=linked, floorVersion=2), floor=floor)
+    policy = open('hosted.cjs', encoding='utf8').read().split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        ops.append(q['op'])
+        if q['op'] == 'replay':
+            assert q['run'] == at
+            return r.fulfill(json=dict(replay=path))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    def pixels(sample):
+        """Count canvas pixels that match, for example the shading or the dots."""
+        return t.evaluate('''test=>{const c=document.querySelector('#replayCanvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+          const hit={dot:(r,g,b)=>r<60&&g<90&&b>150,shade:(r,g,b)=>r>200&&g<170&&b<130}[test]
+          let n=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>200&&hit(d[i],d[i+1],d[i+2]))n++;return n}''', sample)
+
+    def fits():
+        assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#cleaningHistory summary')
+    assert t.locator('#runHistory li').count() == 2 and t.locator('.replayRun').count() == 1
+    assert 'replay' not in ops
+    fits()
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    assert ops.count('replay') == 1
+    assert t.is_hidden('#plan') and t.is_visible('#replayCanvas') and t.is_visible('#deck [data-cmd=Stop]')
+    assert '12.2 min reported' in t.inner_text('#replayAbout') and '27.5 m²' in t.inner_text('#replayAbout')
+    until(t, "document.querySelector('#replayCanvas').width==document.querySelector('#replayCanvas').clientWidth")
+    whole = pixels('dot')
+    assert whole > 500 and pixels('shade') > 300
+    t.uncheck('#replayShade')
+    assert pixels('shade') < 20
+    t.check('#replayShade')
+    # Shares per room, worded as an estimate.
+    rows = t.locator('#replayRooms li')
+    assert rows.count() == 3 and 'Kitchen' in rows.first.inner_text() and '100%' in rows.first.inner_text()
+    assert 'furniture or missing readings' in t.inner_text('#replayScope') and '2 minutes' in t.inner_text('#replayScope')
+    # The scrub bar: clock time, a gap that is said and never drawn across.
+    start = t.inner_text('#replayTime')
+    t.evaluate("n=>{const s=document.querySelector('#replaySeek');s.value=n;s.oninput()}", walk[len(spots)-1][0] + 60000)
+    assert t.inner_text('#replayGap') == 'No readings for 2 minutes'
+    assert t.inner_text('#replayTime') != start and pixels('dot') < whole
+    assert 'No readings' in t.get_attribute('#replaySeek', 'aria-valuetext')
+    t.press('#replaySeek', 'Home')
+    until(t, "document.querySelector('#replaySeek').value=='0'")
+    assert not t.inner_text('#replayGap')
+    t.press('#replaySeek', 'ArrowRight')
+    assert t.input_value('#replaySeek') == '10000'
+    # Play and pause. A long gap passes quickly.
+    t.click('#replaySpeed [data-speed="30"]')
+    assert t.get_attribute('#replaySpeed [data-speed="30"]', 'aria-pressed') == 'true'
+    t.click('#replayPlay')
+    until(t, "Number(document.querySelector('#replaySeek').value)>14000")
+    assert t.get_attribute('#replayPlay', 'aria-label') == 'Pause replay'
+    t.click('#replayPlay')
+    held = t.input_value('#replaySeek')
+    t.wait_for_timeout(150)
+    assert t.input_value('#replaySeek') == held and held != str(walk[-1][0])
+    # A status read keeps the view open. Reduced motion steps from reading to reading.
+    t.evaluate('sync()')
+    t.emulate_media(reduced_motion='reduce')
+    t.click('#replayPlay')
+    until(t, "Number(document.querySelector('#replaySeek').value)>%s+3000" % held)
+    t.click('#replayPlay')
+    t.emulate_media(reduced_motion='no-preference')
+    assert t.is_visible('#replayStage')
+    fits()
+    # The picture is made here. Names only when ticked.
+    drawn = '''names=>{const seen=[],real=CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText=function(text,...rest){if(this.canvas.id!=='replayCanvas')seen.push(String(text));return real.call(this,text,...rest)}
+      return new Promise(done=>{const save=HTMLAnchorElement.prototype.click
+       document.querySelector('#replayNames').checked=names
+       HTMLAnchorElement.prototype.click=async function(){HTMLAnchorElement.prototype.click=save;CanvasRenderingContext2D.prototype.fillText=real
+        const blob=await(window.lastBlob),head=new Uint8Array(await blob.arrayBuffer())
+        done({file:this.download,text:seen.join('|'),png:head[1]===80&&head[2]===78,bytes:Array.from(head)})}
+       const make=URL.createObjectURL;URL.createObjectURL=b=>{window.lastBlob=b;URL.createObjectURL=make;return make.call(URL,b)}
+       document.querySelector('#replaySave').click()})}'''
+    plain, named = t.evaluate(drawn, False), t.evaluate(drawn, True)
+    assert plain['png'] and plain['file'] == 'Sweep-cleaning-2024-01-03.png'
+    assert '12.2 min reported' in plain['text'] and '27.5 m²' in plain['text'] and 'do not prove' in plain['text']
+    assert not any(name in plain['text'] for name in ('Living', 'Kitchen', 'Hall'))
+    assert all(name in named['text'] for name in ('Living', 'Kitchen', 'Hall'))
+    if os.getenv('SWEEP_REPLAY_SHOTS'):
+        size = os.environ['SWEEP_REPLAY_SHOTS'] + str(t.viewport_size['width'])
+        open(size + '-report.png', 'wb').write(bytes(named['bytes']))
+        t.screenshot(path=size + '-end.png', full_page=True)
+        t.evaluate("n=>{const s=document.querySelector('#replaySeek');s.value=n;s.oninput()}", walk[len(spots)-1][0] + 60000)
+        t.screenshot(path=size + '-gap.png')
+    # Escape returns to the history. A second opening asks again.
+    t.keyboard.press('Escape')
+    assert t.is_hidden('#replayStage') and t.is_visible('#cleaningHistory')
+    assert t.evaluate("document.activeElement.className=='replayRun'")
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    # Plan again only opens Route.
+    assert 'Kitchen' in t.inner_text('#replayPlanNote') and 'Living' not in t.inner_text('#replayPlanNote')
+    t.click('#replayPlan')
+    assert t.is_hidden('#replayStage') and t.is_visible('#routeView') and (t.is_visible('#plan') or t.is_visible('#solidView'))
+    assert t.evaluate('chosen.join()') == '1' and t.is_hidden('#routine')
+    assert 'Nothing was sent' in t.inner_text('#result')
+    fits()
+    # Another floor, or signing out, ends the replay and drops its positions.
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    frame.update(coverage=dict(graph=10, revision=2, rooms=linked, floorVersion=3))
+    t.evaluate('sync()')
+    t.wait_for_selector('#replayStage', state='hidden')
+    assert 'floor changed' in t.inner_text('#replayNote')
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    t.evaluate('promptUser()')
+    assert t.is_hidden('#replayStage') and not t.text_content('#replayRooms')
+    assert t.evaluate("document.querySelector('#replayCanvas').width") == 0
+    assert not errors and set(ops) == {'session', 'read', 'replay'}, (errors, ops)
+
+
+def check_insights(t):
+    """Suggestions come from the history on the page and never send a command."""
+    ops, errors = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    day = 86400000
+    now = int(time.time() * 1000) - 1000
+    names = ['Hall', 'Kitchen', 'Hallway', 'Office']
+    rooms = [dict(id=str(i), name=n, links=['1', '2', '3'] if i == 0 else ['0']) for i, n in enumerate(names)]
+    outlines = [dict(room=str(i), closed=True, name=n, points=[[x, 0], [x + 3000, 0], [x + 3000, 3000], [x, 3000], [x, 0]]) for i, n in enumerate(names) for x in [i * 3000]]
+
+    def run(days, ids, minutes=9, area=8, **more):
+        return dict(dict(at=now - days * day, seconds=minutes * 60, area=area, rooms=ids, partial=False, observed=False), **more)
+    history = [run(0, ['0'], 8), run(9, ['1', '2'], 16, 15), run(12, ['1'], 10), run(15, ['1', '2'], 17, 15), run(21, ['1', '2'], 15, 15), run(7, [], 30, 34)]
+    frame = dict(at=200, state=dict(clean='idle', battery=80, dock='charging'), ticket='fake', history=history,
+                 floor=dict(revision=1, rooms=outlines, walls=[], edits={}, at=99),
+                 coverage=dict(revision=1, graph=1, floorVersion=1, rooms=rooms))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        ops.append(q['op'])
+        if q['op'] == 'diagnostics':
+            rows = [dict(key='Consumables', status='reported', values={'Filter': 62, 'Main brush': 4, 'Side brush': 30})]
+            return r.fulfill(json=dict(rows=rows, more=False))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    def fits():
+        assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#today')
+    card = t.inner_text('#today')
+    assert 'Kitchen and Hallway are due.' in card and 'based on 6 runs' in card and 'missing' in card, card
+    assert t.locator('#cleanPane > *').first.get_attribute('id') == 'today'
+    assert t.locator('#todayRooms li').count() == 2
+    assert t.locator('#planDue').bounding_box()['height'] >= 44
+    fits()
+    t.click('#planDue')
+    assert t.is_visible('#routeView') and t.evaluate('chosen.join()') in ['1,2', '2,1']
+    assert t.locator('#targets button[aria-pressed=true]').count() == 2
+    chips = t.locator('#targets button').all_inner_texts()
+    assert 'Last run today' in chips[0] and 'Last run 7 days ago' in chips[1], chips
+    assert 'minutes, based on 6 runs' in t.inner_text('#routeTime')
+    fits()
+    t.locator('#tabs button', has_text='Rooms').click()
+    listed = t.locator('#list .room').all_inner_texts()
+    assert 'Last run today' in listed[0] and 'whole home, rooms not reported' in listed[3], listed
+    fits()
+    t.locator('#tabs button', has_text='Checks').click()
+    totals = t.inner_text('#weekTotals')
+    assert 'This week' in totals and ' min · ' in totals and 'Last week' in totals, totals
+    assert t.get_attribute('#weekChart', 'role') == 'img' and 'Week of' in t.get_attribute('#weekChart', 'aria-label')
+    assert t.locator('#weekChart .bar').count() >= 3 and t.locator('#weekList li').count() == 8
+    assert t.inner_text('#weekSummary').count('asleep') == 1
+    fits()
+    assert t.is_hidden('#care')
+    t.click('#runChecks')
+    t.wait_for_selector('#care li')
+    parts = t.locator('#careList li').all_inner_texts()
+    assert parts[0].startswith('Main brush') and 'Replace soon' in parts[0] and parts[1].startswith('Side brush')
+    fits()
+    assert set(ops) == {'session', 'read', 'diagnostics'}, ops
+    # An unconfirmed floor has no history to speak from.
+    frame.update(floor=dict(previous=True, revision=2, rooms=outlines, walls=[], edits={}, at=12))
+    t.evaluate('sync()')
+    t.locator('#tabs button', has_text='Clean').click()
+    assert 'Waiting' in t.inner_text('#today') and t.is_hidden('#planDue')
+    assert t.is_hidden('#weekSummary') and not t.locator('.lastRun').count()
+    frame.update(floor=dict(revision=3, rooms=outlines, walls=[], edits={}, at=13), history=[])
+    t.evaluate('sync()')
+    assert 'Not enough history yet' in t.inner_text('#today') and t.is_hidden('#planDue')
+    t.evaluate('promptUser()')
+    assert not t.locator('#todayRooms li').count() and not t.text_content('#weekList') and t.text_content('#careList') == ''
+    assert not errors, errors
+
+
 def check_settings(t):
     """A successful write response alone must never mark a setting as selected."""
     t.set_default_timeout(5000)
@@ -921,12 +1150,174 @@ def check_press(t):
     assert not errors, errors
 
 
+def check_3d(t):
+    """Synthetic rooms under the hosted page policy. The 3D view may only read."""
+    errors, ops = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    t.set_default_timeout(8000)
+    ring = lambda a, c, b, d: [[a, c], [b, c], [b, d], [a, d], [a, c]]
+    plan = [('Lounge', ring(0, 0, 5000, 4000)), ('Kitchen', ring(5100, 0, 9000, 4000)), ('Hall', ring(0, 4100, 5000, 6500)),
+            ('Bedroom', ring(5100, 4100, 9000, 8000)), ('Office', ring(0, 6600, 5000, 9500)), ('Bath', ring(5100, 8100, 9000, 9500))]
+    rooms = [dict(id=str(i), name=n, links=[]) for i, (n, _) in enumerate(plan)]
+    floor = dict(revision=1, at=132, walls=[dict(points=[[5050, 0], [5050, 1500]]), dict(points=[[5050, 2500], [5050, 4000]])],
+                 edits={'0': dict(names=['Sofa', 'Table'], axis='x', percent=50)},
+                 rooms=[dict(room=str(i), closed=True, name=n, points=p) for i, (n, p) in enumerate(plan)])
+    frame = dict(state=dict(clean='idle', battery=80, dock='charging'), ticket='mock', at=100, floor=floor, trail=[],
+                 location=dict(x=7000, y=1000, age=500),
+                 coverage=dict(revision=1, floorVersion=1, graph=1, rooms=rooms, learning=dict(cell=100, loose=[[1, 1, 30]], rooms=[], area=3)))
+    policy = open('hosted.cjs', encoding='utf8').read().split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        op = r.request.post_data_json['op']
+        ops.append(op)
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[op])
+
+    read = lambda key: t.evaluate('sweepSolid.read()')[key]
+
+    def rest():
+        # A view that is scrolled away pauses, so bring it back first.
+        t.evaluate('scrollTo(0,0)')
+        until(t, '!sweepSolid.read().moving')
+
+    spot = lambda x, y: t.evaluate('p=>sweepSolid.locate(p)', [x, y])
+    tab = lambda name: t.locator('#tabs button', has_text=name).click()
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    toggle = t.locator('#solidToggle')
+    toggle.wait_for()
+    # The flat map stays the default.
+    assert toggle.get_attribute('aria-pressed') == 'false' and t.is_hidden('#solidView')
+    t.click('#plus')
+    toggle.click()
+    assert t.is_visible('#solidView') and t.evaluate('zoom') == 1
+    rest()
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert t.evaluate("localStorage.getItem('sweep.view3d')") == '1'
+    assert read('labels') == ['Sofa', 'Table', 'Kitchen', 'Hall', 'Bedroom', 'Office', 'Bath']
+    # Something is painted, and a home at rest costs no further frames.
+    assert t.evaluate("()=>solidView.getContext('2d').getImageData(0,0,solidView.width,solidView.height).data.some(v=>v)")
+    t.wait_for_timeout(300)
+    count = read('frames')
+    t.wait_for_timeout(1300)
+    assert read('frames') == count, 'Drew while nothing changed'
+    live = read('live')
+    assert live['dock']['x'] == 7000 and live['robot']['heading'] is None and not live['pulse']
+    # A tap does what it does on the flat map.
+    tab('Route')
+    for point in [(7000, 2000), (2500, 5300)]:
+        t.mouse.click(*spot(*point))
+        t.wait_for_timeout(450)
+    assert t.evaluate('chosen.join()') == '1,2'
+    assert read('live')['chosen'] == ['1', '2']
+    # A drag only turns the home. A double tap only resets it.
+    x, y = spot(4500, 4500)
+    t.mouse.move(x, y)
+    t.mouse.down()
+    t.mouse.move(x + 70, y + 30, steps=6)
+    t.wait_for_timeout(120)
+    t.mouse.up()
+    rest()
+    assert read('look')['yaw'] > 35 and t.evaluate('chosen.join()') == '1,2'
+    t.mouse.dblclick(*spot(7000, 6000))
+    t.wait_for_timeout(400)
+    rest()
+    assert abs(read('look')['yaw'] - 22) < .01 and t.evaluate('chosen.join()') == '1,2'
+    # Buttons, keys, wheel and shift-drag move the camera, not the hidden map.
+    t.click('#plus')
+    rest()
+    assert read('look')['zoom'] > 1.3 and t.evaluate('zoom') == 1
+    t.focus('#solidView')
+    t.keyboard.press('ArrowLeft')
+    rest()
+    assert read('look')['yaw'] < 11
+    t.keyboard.press('-')
+    rest()
+    t.mouse.move(x, y)
+    t.mouse.wheel(0, -300)
+    t.wait_for_timeout(200)
+    assert read('look')['zoom'] > 1.5
+    before = read('look')
+    t.keyboard.down('Shift')
+    t.mouse.down()
+    t.mouse.move(x - 40, y - 20, steps=5)
+    t.mouse.up()
+    t.keyboard.up('Shift')
+    t.wait_for_timeout(100)
+    after = read('look')
+    assert after['yaw'] == before['yaw'] and abs(after['x'] - before['x']) > 100
+    t.click('#fit')
+    rest()
+    assert read('look')['zoom'] == 1 and read('look')['x'] == 0
+    if t.context.browser.browser_type.name == 'chromium':
+        touch = t.context.new_cdp_session(t)
+        x, y = spot(4500, 4500)
+        for kind, gap in [('touchStart', 40), ('touchMove', 60), ('touchMove', 90), ('touchEnd', None)]:
+            points = [] if gap is None else [dict(x=x - gap, y=y, id=0), dict(x=x + gap, y=y, id=1)]
+            touch.send('Input.dispatchTouchEvent', dict(type=kind, touchPoints=points))
+        t.wait_for_timeout(200)
+        assert read('look')['zoom'] > 1.6 and abs(read('look')['yaw'] - 22) < .01
+        t.click('#fit')
+        rest()
+    # On Rooms a tap opens the editor. A new name shows in 3D. Setting a divider needs the flat map.
+    tab('Rooms')
+    t.mouse.click(*spot(7000, 6000))
+    until(t, "!document.querySelector('#edit').hidden")
+    t.fill('#first', 'Study')
+    until(t, "sweepSolid.read().labels.includes('Study')")
+    t.click('#x')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.locator('#plan .knob').count() == 1
+    t.click('#cancel')
+    until(t, "sweepSolid.read().shown&&!sweepSolid.read().labels.includes('Study')")
+    # Coverage has its own drawing. The 3D button leads back to the rooms.
+    t.click('#layer')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.is_visible('#travel') and toggle.get_attribute('aria-pressed') == 'false'
+    toggle.click()
+    assert t.is_visible('#solidView') and t.is_hidden('#travel')
+    rest()
+    # The pulse runs while the Cube cleans and stops with it. The dock stays where it charged.
+    frame.update(state=dict(clean='cleaning', battery=79, dock='not charging'), location=dict(x=2500, y=5000, age=300),
+                 trail=[dict(x=6000, y=5000, age=9000), dict(x=2500, y=5000, age=300)])
+    t.evaluate('sync()')
+    until(t, 'sweepSolid.read().live.pulse')
+    count = read('frames')
+    t.wait_for_timeout(600)
+    assert read('frames') > count + 3
+    assert len(read('live')['dots']) == 2 and read('live')['dock']['x'] == 7000
+    t.click('#trailToggle')
+    until(t, '!sweepSolid.read().live.dots.length')
+    t.emulate_media(reduced_motion='reduce')
+    t.wait_for_timeout(300)
+    count = read('frames')
+    t.wait_for_timeout(700)
+    assert read('frames') <= count + 1
+    # The choice survives a reload. Signing out leaves no picture behind.
+    t.reload()
+    t.wait_for_selector('#solidView')
+    assert toggle.get_attribute('aria-pressed') == 'true'
+    t.evaluate('promptUser()')
+    until(t, "document.querySelector('#solidView').hidden")
+    assert t.evaluate('document.querySelector("#solidView").width') == 0
+    t.evaluate('boot()')
+    t.wait_for_selector('#solidView')
+    toggle.click()
+    assert t.is_hidden('#solidView') and t.evaluate("getComputedStyle(document.querySelector('#plan')).visibility") == 'visible'
+    assert t.evaluate("localStorage.getItem('sweep.view3d')") == '0'
+    assert not errors and set(ops) == {'session', 'read'}, (errors, ops)
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase, check_3d)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_insights, check_replay, check_settings, check_erase, check_3d)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')
