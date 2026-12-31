@@ -261,3 +261,22 @@ test('a start, resume or dock that settles after Stop or Pause is halted once mo
   assert.equal(sent.filter(a=>a===action).length,1)
  }
 })
+
+test('the main button cannot start or resume a cleaning just after it said something else',()=>{
+ const html=require('./web-page.cjs').page(),source=html.slice(html.indexOf('let holdUntil=0'),html.indexOf("$('nearby').onchange"))
+ let clock=1000,later
+ const nodes={},el=()=>({dataset:{},disabled:false,checked:false,lastChild:{},querySelectorAll:()=>[]})
+ const $=id=>nodes[id]??=el(),panel={querySelector:s=>$(s)}
+ const page=new Function('$','panel','cleanPane','drivePane','document','Date','setTimeout','state',
+  "let remoteState,controlTicket='t',ticketUntil=1e9,busy=false,expect=null,activeView=0,armedUntil=0,pauseIcon='',play=''\n"+source+
+  "\nreturn clean=>{if(clean)remoteState={clean,dock:'charging'};buttons();return [$('go').dataset.cmd,$('go').disabled]}")(
+  $,panel,el(),el(),{hidden:false},{now:()=>clock},f=>{later=f})
+ assert.deepEqual(page('idle'),['Start',false])
+ assert.deepEqual(page('clean'),['Pause',false]) // Pause is never held back.
+ for(const [state,label] of [['idle','Start'],['paused','Resume']]){
+  assert.deepEqual(page('clean'),['Pause',false])
+  assert.deepEqual(page(state),[label,true])
+  clock+=1499;assert.deepEqual(page(),[label,true])
+  clock+=1;later();assert.deepEqual(page(),[label,false])
+ }
+})

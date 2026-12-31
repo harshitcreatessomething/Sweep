@@ -903,10 +903,13 @@ for(const [title,...options] of [['Mode','Vacuum','Vac + mop'],['Suction','Quiet
 }
 let ticketUntil=0,armedUntil=0,controlTicket,serial=0,busy=false,expect,armTimer,remoteState,preferMap=true
 function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;buttons()}
+let holdUntil=0
 function buttons(){
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
- const go=$('go')
- go.dataset.cmd=running?'Pause':paused?'Resume':'Start'
+ const go=$('go'),next=running?'Pause':paused?'Resume':'Start'
+ // A tap meant for Pause must not start a cleaning because the job just ended.
+ if(go.dataset.cmd&&go.dataset.cmd!==next&&next!=='Pause'){holdUntil=Date.now()+1500;setTimeout(buttons,1500)}
+ go.dataset.cmd=next
  go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
  const offDock=remoteState?.dock==='not charging',dockKnown=offDock||remoteState?.dock==='charging'
  const current=controlTicket&&!document.hidden&&Date.now()<ticketUntil
@@ -919,7 +922,7 @@ function buttons(){
  const note=busy?'Sending…':expect?'Checking for a fresh status.':!current?'Waiting for a fresh control check.':!dockKnown?'Dock status unknown. Start and steering are unavailable.':!idle&&!paused&&!running?'Waiting for an idle or cleaning status.':''
  $('controlNote').textContent=note
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
- go.disabled=!running&&(activeView===1||locked||!dockKnown||!idle&&!paused)
+ go.disabled=!running&&(Date.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
  panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4&&idle?'Brake':'Stop'
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
