@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:OS -ne 'Windows_NT') { Write-Output 'Only for a disposable machine of GitHub. Nothing was done.'; exit 1 }
 
-$hosts = Join-Path ([Environment]::SystemDirectory) 'drivers\etc\hosts'
+$hostsFile = Join-Path ([Environment]::SystemDirectory) 'drivers\etc\hosts'
 $base = Join-Path $env:ProgramData 'Sweep'
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $lab = Join-Path $env:RUNNER_TEMP 'sweep lab\local-lab'   # with a space, as in many real paths
@@ -14,19 +14,19 @@ Copy-Item (Join-Path $PSScriptRoot 'ready-admin.ps1'), (Join-Path $PSScriptRoot 
 [IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'local-server.cjs'), "console.log('fake-one.ecouser.net\nfake-two.ecouser.net\nnot a name')")
 $helper = Join-Path $lab 'ready-admin.ps1'
 $latin = [Text.Encoding]::GetEncoding(28591)
-$first = [IO.File]::ReadAllBytes($hosts)
+$first = [IO.File]::ReadAllBytes($hostsFile)
 $script:failed = 0; $script:count = 0; $script:started = @()
 
 function Check([string]$Name, [bool]$Good, $More) {
   if ($Good) { $script:count++; Write-Output "  ok   $Name" } else { $script:failed++; Write-Output "  FAIL $Name"; if ($More) { Write-Output ($More | Out-String) } }
 }
-function Get-Text { $latin.GetString([IO.File]::ReadAllBytes($hosts)) }
-function Set-Text([string]$Text) { [IO.File]::WriteAllBytes($hosts, $latin.GetBytes($Text)) }
+function Get-Text { $latin.GetString([IO.File]::ReadAllBytes($hostsFile)) }
+function Set-Text([string]$Text) { [IO.File]::WriteAllBytes($hostsFile, $latin.GetBytes($Text)) }
 # Everything that must be the same afterwards, one line each.
 function Get-Machine {
-  "hosts $([Convert]::ToBase64String([IO.File]::ReadAllBytes($hosts)))"
-  "access $((Get-Acl $hosts).Sddl)"
-  "etc $((Get-ChildItem -Force (Split-Path $hosts)).Name -join ' ')"
+  "hosts $([Convert]::ToBase64String([IO.File]::ReadAllBytes($hostsFile)))"
+  "access $((Get-Acl $hostsFile).Sddl)"
+  "etc $((Get-ChildItem -Force (Split-Path $hostsFile)).Name -join ' ')"
   foreach ($store in 'ActiveStore', 'PersistentStore') {
     $program = @{}; $port = @{}; $place = @{}
     Get-NetFirewallApplicationFilter -PolicyStore $store -All | ForEach-Object { $program[$_.InstanceID] = $_.Program }
@@ -84,7 +84,7 @@ try {
   $null = New-NetFirewallRule -Name 'other-test-rule' -DisplayName 'Another program' -Group 'Another program' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 443, 8883 -Program $node
   Start-Sleep -Seconds 2
   $before = @(Get-Machine)
-  Write-Output "$($PSVersionTable.PSVersion), $(@($before | Where-Object { $_ -like '*Store *' }).Count) firewall rule entries, access of hosts: $((Get-Acl $hosts).Sddl)"
+  Write-Output "$($PSVersionTable.PSVersion), $(@($before | Where-Object { $_ -like '*Store *' }).Count) firewall rule entries, access of hosts: $((Get-Acl $hostsFile).Sddl)"
 
   foreach ($text in $latin.GetString($first), $hard) {
     Set-Text $text; $before = @(Get-Machine)
@@ -96,7 +96,7 @@ try {
     $kept = @($rules | ForEach-Object { "$($_.PolicyStoreSourceType) $($_.Direction) $($_.Action) $(($_ | Get-NetFirewallAddressFilter).LocalAddress) $(($_ | Get-NetFirewallAddressFilter).RemoteAddress) $(($_ | Get-NetFirewallApplicationFilter).Program) $(($_ | Get-NetFirewallPortFilter).Protocol) $(($_ | Get-NetFirewallPortFilter).LocalPort -join ',')" } | Sort-Object)
     Check 'two rules with program, address and ports, none in the store that survives a restart' ($rules.Count -eq 2 -and $kept[0] -eq "Dynamic Inbound Allow 192.168.137.1 192.168.137.0/255.255.255.0 $node TCP 443,8883" -and $kept[1] -eq "Dynamic Inbound Allow 192.168.137.1 192.168.137.0/255.255.255.0 $node UDP 53,123" -and -not @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Group -like 'SweepLocalTest*' }).Count) $kept
     Check 'the hosts lines carry the run ID and Windows uses them' ((Get-Text).StartsWith($text) -and (Get-Text) -match "# Sweep Local test $id, start\r\n192\.168\.137\.1 fake-one\.ecouser\.net\r\n192\.168\.137\.1 fake-two\.ecouser\.net\r\n# Sweep Local test $id, end\r\n\z" -and (Resolve-DnsName fake-two.ecouser.net -Type A | Select-Object -First 1).IPAddress -eq '192.168.137.1') (Get-Text)
-    Check 'the permissions of hosts did not change' ("access $((Get-Acl $hosts).Sddl)" -eq $before[1]) (Get-Acl $hosts).Sddl
+    Check 'the permissions of hosts did not change' ("access $((Get-Acl $hostsFile).Sddl)" -eq $before[1]) (Get-Acl $hostsFile).Sddl
     $run = Join-Path $base "run-$id"; $record = [IO.File]::ReadAllText("$run\record.json") | ConvertFrom-Json
     Check 'the record has the exact file from before, the rules and the hotspot' ($latin.GetString([IO.File]::ReadAllBytes("$run\hosts.original")) -ceq $text -and @($record.rules).Count -eq 2 -and $record.hotspotWasOn -eq $true)
     Check 'the folder is for administrators and Windows only' ((Get-Acl $base).Sddl -eq 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' -and -not @((Get-Acl "$run\helper.ps1").Access | Where-Object { "$($_.IdentityReference)" -notin 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM' }).Count) @((Get-Acl $base).Sddl, (Get-Acl "$run\helper.ps1").Sddl)
@@ -113,13 +113,13 @@ try {
   }
 
   Case 'Without -Hosts the file is never written'
-  $stamp = (Get-Item $hosts).LastWriteTimeUtc
+  $stamp = (Get-Item $hostsFile).LastWriteTimeUtc
   $id = New-Id; $parent = New-Parent; $h = Start-Helper $id $parent @()
   Check 'ready, two rules, hosts untouched' ((Wait-State $id 'ready' $h) -and (Get-Ours $id).Count -eq 2 -and (Get-Text) -ceq $hard)
   Case 'The process that started it is killed'
   Stop-Process -Id $parent.Id -Force
   Check 'the helper ends by itself with 0' ((Get-Exit $h) -eq 0) (Get-Log $h)
-  Check 'the time of the hosts file did not change' ((Get-Item $hosts).LastWriteTimeUtc -eq $stamp)
+  Check 'the time of the hosts file did not change' ((Get-Item $hostsFile).LastWriteTimeUtc -eq $stamp)
   Check-Same 'after the parent died' $before
   $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts'); $null = Wait-State $id 'ready' $h
   Stop-Process -Id $parent.Id -Force
@@ -247,13 +247,13 @@ try {
   Check-Same 'after that' $before
 
   Case 'The hosts file itself'
-  Stop-At 'hosts'; Remove-Item $hosts -Force
+  Stop-At 'hosts'; Remove-Item $hostsFile -Force
   Check 'missing after a crash: the recovery puts the file from before back' (Start-Recovery $id) @(Get-Status)
   Check-Same 'after that' $before
-  Set-ItemProperty $hosts IsReadOnly $true
+  Set-ItemProperty $hostsFile IsReadOnly $true
   $h = Start-Helper (New-Id) (New-Parent) @('-Hosts')
   Check 'read-only: the test does not start' ((Get-Exit $h) -eq 4) (Get-Log $h)
-  Set-ItemProperty $hosts IsReadOnly $false
+  Set-ItemProperty $hostsFile IsReadOnly $false
   Check-Same 'after that' $before
 
   Case 'What the window without administrator rights can see'
@@ -330,7 +330,7 @@ Set-Content '$seen' `$o
   Check "it ran after $i seconds" (-not (Test-Path $base)) @(Get-Status)
   Check-Same 'after that' $before
 } catch { Write-Output "FAIL stopped: $_"; Write-Output $_.ScriptStackTrace; $script:failed++ }
-finally { $script:started | ForEach-Object { if (-not $_.HasExited) { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } }; [IO.File]::WriteAllBytes($hosts, $first) }
+finally { $script:started | ForEach-Object { if (-not $_.HasExited) { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } }; [IO.File]::WriteAllBytes($hostsFile, $first) }
 Write-Output ''
 Write-Output "$($script:count) checks passed, $($script:failed) failed"
 if ($script:failed) { exit 1 }
