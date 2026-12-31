@@ -866,6 +866,8 @@ def check_erase(t):
     t.check('#eraseConfirm')
     t.click('#eraseNow')
     t.get_by_text('Your Sweep data was deleted').wait_for()
+    # The page does not know the Cloudflare plan, so it names the longer of the two periods.
+    assert 'up to 30 more days' in t.inner_text('#erasedNote') and '7 days' not in t.inner_text('#erasedNote')
     t.wait_for_selector('#signin')
     assert t.evaluate('key=>localStorage.getItem(key)', mine) is None
     assert t.evaluate('key=>localStorage.getItem(key)', other) == 'other account'

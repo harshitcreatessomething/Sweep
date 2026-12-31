@@ -1830,7 +1830,7 @@ $('retrySession').onclick=()=>boot()
 if(['#deleted','#deleted-except-browser'].includes(location.hash)){
  const kept=location.hash!=='#deleted'
  history.replaceState(null,'','/')
- $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. Cloudflare’s automatic recovery copies expire within 7 days.'+
+ $('erasedNote').textContent='Your Sweep data was deleted. You are signed out on every device. If cloud backup was on, Cloudflare’s own recovery copies can last up to 30 more days.'+
   (kept?' Sweep could not remove its encrypted copy from this browser. Clear this site’s data in your browser settings.':'')
  $('erasedNote').hidden=false
 }
