@@ -796,13 +796,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    }
    // Settings, sounds and station jobs of the Cube itself. Owner only, one at a time. They
    // never hold back Stop: a Stop ends the wait and drops a change that was not sent yet.
-   if(['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op)){
+   if(['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op)){
     if(!cubed||s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
-    const fields={cube:[],cubeSet:['key','value','was','confirm'],cubeDo:['action','confirm'],cubeRenew:['part','was','confirm']}[q.op]
+    const fields={cube:[],cubeSet:['key','value','was','confirm'],cubeDo:['action','confirm'],cubeRenew:['part','was','confirm'],
+     cubeZones:[],cubeZone:['act','kind','corners','line','id','was','view','dock','confirm']}[q.op],reads=['cube','cubeZones'].includes(q.op)
     if(Object.keys(q).some(k=>!['op','binding',...fields].includes(k)))return send(400)
-    if(q.op!=='cube'&&q.confirm!==true)return send(400,{error:'Confirm this change first.'})
+    if(!reads&&q.confirm!==true)return send(400,{error:'Confirm this change first.'})
     if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.'})
-    if(!limit(hash(q.op==='cube'?'cube-read':'cube-write',r.gate.id),q.op==='cube'?20:40))return send(429)
+    if(!limit(hash(reads?'cube-read':'cube-write',r.gate.id),reads?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch
     const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch&&!retired&&!r.erasing
     const resting=async()=>{
@@ -812,6 +813,14 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     r.gate.cubeBusy=true
     try{
      const {cube}=client
+     if(q.op==='cubeZones'||q.op==='cubeZone'){
+      // The page names the floor it shows without learning the ID of the map.
+      const view=()=>hash('zone-map',r.id,client.floor()?.active())
+      if(q.op==='cubeZone'&&q.view!==view())return send(400,{error:'The map changed. Read the zones again. Nothing was sent.'})
+      const result=q.op==='cubeZones'?await client.cubeZones.list():await client.cubeZones.change(q,{current,resting})
+      if(sessions.get(token)!==s)return send(401)
+      return send(200,reads?{...result,view:view()}:result)
+     }
      const result=q.op==='cube'?{values:await cube.settings(),parts:await cube.parts().catch(()=>[])}:
       q.op==='cubeSet'?await cube.change(q,{current,resting}):
       q.op==='cubeDo'?await cube.job(q.action,{current,resting}):await cube.renew(q.part,q.was,{current})

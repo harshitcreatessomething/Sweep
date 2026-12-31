@@ -45,6 +45,8 @@
 !cube-log.cjs
 !web-log.js
 !cube-schedule.cjs
+!web-zone-edit.js
+!zone-edit.cjs
 !insights.cjs
 !web-insights.js
 !web-shortcuts.js

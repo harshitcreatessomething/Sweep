@@ -445,7 +445,7 @@
   refreshScene();refreshLive()
   toggle.hidden=!scene
   // The coverage layer, a spot being drawn, a divider being set and a replay need the flat map. 3D returns after them.
-  const next=wanted&&!!scene&&!zoneReview&&!(selected&&axis)&&!main.classList.contains('replaying')&&travel.style.display!=='block'
+  const next=wanted&&!!scene&&!zoneReview&&$('zoneEdit')?.hidden!==false&&!(selected&&axis)&&!main.classList.contains('replaying')&&travel.style.display!=='block'
   toggle.setAttribute('aria-pressed',String(next))
   if(next!==shown){
    shown=next;canvas.hidden=!shown;box.classList.toggle('solid',shown)

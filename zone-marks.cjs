@@ -38,8 +38,8 @@ const zoneMarks=(()=>{
   }
   return n>2&&Math.abs(area)>=20000
  }
- // One reply for one type of the active map. Returns a list of point lists, or throws.
- function decode(reply,mid,type){
+ // One reply for one type of the active map. Returns [{id,points}], or throws.
+ function rows(reply,mid,type){
   if(!reply||typeof reply!=='object'||Array.isArray(reply))bad()
   if(!['string','number'].includes(typeof reply.mid)||String(reply.mid)!==mid||reply.type!==type)bad()
   if(reply.serial!=null&&String(reply.serial)!=='1')bad() // One part of a longer list.
@@ -53,14 +53,16 @@ const zoneMarks=(()=>{
   return list.map(row=>{
    if(!Array.isArray(row)||row.length<5||row.length>1+POINTS*2||row.length%2!==1)bad()
    if(!['string','number'].includes(typeof row[0])||!/^\d{1,8}$/.test(row[0])||seen.has(String(row[0])))bad()
-   seen.add(String(row[0]))
+   const id=String(row[0])
+   seen.add(id)
    const values=row.slice(1).map(number)
    if(!values.every(good))bad()
    const points=Array.from({length:values.length/2},(_,i)=>[values[i*2],values[i*2+1]])
    if(!shape(points,type==='mw'))bad()
-   return points
+   return {id,points}
   })
  }
+ const decode=(reply,mid,type)=>rows(reply,mid,type).map(row=>row.points)
  // Both reads of the active floor. One may fail without hiding the other.
  async function read(send,mid){
   const found={}
@@ -136,6 +138,8 @@ const zoneMarks=(()=>{
    return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)>=gap
   })
  }
+ // Is a point outside this zone and at least this far from its edge?
+ const away=(points,p,gap)=>(points.length<3||!within(p,points))&&clearOf(p,points,gap)
  // Is part of a room behind this no-go zone? A line or an edge along a wall or a doorway
  // does not count: 10 cm of the room must be affected.
  function blocks(zone,ring){
@@ -169,6 +173,6 @@ const zoneMarks=(()=>{
    return n?[count?count(n,term,term+'s'):n+' '+term+(n>1?'s':'')]:[]
   }).join(', ')
  }
- return {decode,read,stored,update,merge,list,failed,name,spot,blocked,words}
+ return {ZONES,rows,away,decode,read,stored,update,merge,list,failed,name,spot,blocked,words}
 })()
 if(typeof module!=='undefined')module.exports=zoneMarks

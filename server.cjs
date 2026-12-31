@@ -625,7 +625,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const [name,data]=wire(action,actions)
   return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
  }
- // Settings on the Cube itself. The rules are in cube-settings.cjs.
+ // Settings, schedules and zones on the Cube itself. The rules are in cube-settings.cjs,
+ // cube-schedule.cjs and zone-edit.cjs.
  const direct={
   read(name,args={}){
    if(!bot||!verified)fail('Select your Cube first.')
@@ -647,7 +648,9 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   return require('./cube-log.cjs').parse(await transport(bot,'GetCleanLogs',{count:0},AbortSignal.timeout(9000),'lg/log.do'))
  }
  const settingsClient=hosted?.cubeSettings?{...require('./cube-settings.cjs').cube(direct),direct}:null
- return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?{log}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ const zoneClient=hosted?.cubeSettings?require('./zone-edit.cjs').editor({...direct,map:planner.activeMap,refresh:readZones,
+  floor:()=>{const now=book?.snapshot();return {mid:book?.active(),lines:now?[...now.rooms,...now.walls]:[]}}}):null
+ return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient,cubeZones:zoneClient}:{}),...(hosted?{log}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

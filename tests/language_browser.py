@@ -166,7 +166,7 @@ def check_page(t):
                 assert t.get_attribute(selector,'aria-label')==label('Move divider '+direction+' by 1%'),code
             fit('editor')
         t.click('#cancel')
-    assert not errors and set(ops)<={'session','read','route','cube','cubeLog'},(errors,ops)
+    assert not errors and set(ops)<={'session','read','route','cube','cubeLog','cubeZones','cubeSchedule'} and ops.count('cube')==1,(errors,ops)
 
 
 def check_public(browser):
