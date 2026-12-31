@@ -162,7 +162,7 @@ Software and simulation only. No robot, account or vendor server was contacted. 
 | Broker for one claimed robot. Only Sweep’s internal operator stream forwards requests. The loopback browser has a separate control API | `local-broker.cjs` |
 | Address, certificate, name and time service on the hotspot address only | `local-server.cjs`, `local-cert.cjs` |
 | Simulated Cube, also through the real Bumper | `local-lab/cube.cjs`, `local-lab/bumper-link.cjs` |
-| Check and test for Windows | `local-lab/ready.ps1`, `ready-admin.ps1`, `ready-test.ps1` |
+| Check and test for Windows | `local-lab/ready.ps1`, `ready-admin.ps1`, `ready-test.ps1`, `recovery-windows.ps1` (disposable Windows only) |
 
 Bumper is used for comparison only. Its open command access (section 2) is why a real Cube never connects to it.
 

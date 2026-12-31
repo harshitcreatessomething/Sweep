@@ -1,6 +1,6 @@
 # Ten minutes with the Cube: does it work without Yeedi's cloud?
 
-> **On hold. Do not run this procedure.** The [independent review](INDEPENDENCE-REVIEW.md) found that an interruption can leave Windows changes behind and a later cleanup can delete unrelated hosts entries. The proposed steps below are preserved for review. Use only the simulated tests until recovery is verified and the owner separately approves a hardware test.
+> **Not run yet. It needs your yes first.** The cleanup problem from the [independent review](INDEPENDENCE-REVIEW.md) is fixed and was tested on a disposable Windows machine, without a hotspot, a restart or a robot. The first run on your PC is still a first run.
 
 The proposed read-only experiment asks whether a peer can exchange messages with Sweep. A successful exchange alone cannot identify the physical Cube or prove that it will work permanently without Yeedi.
 
@@ -11,8 +11,8 @@ Your yes is needed for these. Nothing happens without it.
 1. **How the Cube gets onto the PC's hotspot.** Pick one:
    - **Way 1, same name.** For the test, the hotspot gets the same name and password as your home Wi-Fi. Nothing in the Cube changes, and it goes home by itself. A phone or another device near the PC may join the hotspot by mistake and have no internet for those minutes.
    - **Way 2, Yeedi app.** You change the Cube's Wi-Fi in the app and change it back later. Yeedi's help says this starts with a short press on the reset button. **Never hold that button.** Holding it can erase the Cube, and it could not be set up again without Yeedi. Whether the map survives a Wi-Fi change is not known. This way takes longer than ten minutes.
-2. **One Windows permission** for a firewall rule. The helper attempts to remove both rules when it exits. Recovery after interruption is unverified.
-3. **Only if Windows keeps port 53 for itself:** a change to the hosts file of the PC during the test. Automatic removal can fail.
+2. **One Windows permission** for a firewall rule. There are two rules. They are for Node.js on the hotspot only, end with the test or after 25 minutes, and never survive a restart of Windows. For that time the PC also has a folder `C:\ProgramData\Sweep` and a scheduled task that puts everything back if the test is cut off.
+3. **Only if Windows keeps port 53 for itself:** a change to the hosts file of the PC during the test. A copy is kept until it is taken back. If the lines of Sweep are not exactly as the test wrote them, nothing is deleted and you are told what to do.
 
 ## Before you go to the Cube (5 minutes, any time)
 
@@ -43,7 +43,7 @@ Have the Cube on its dock, the dock close to the PC, and the Yeedi app open on y
 | 5 | Watch the window. | Lines 1 to 5, one after the other |
 | 6 | After line 5, look at the page that opens. | Your Cube with its battery and "Read only" |
 | 7 | Compare battery, dock and rooms with what you know. | They match |
-| 8 | Press Enter in the window. | `The firewall rule is gone.` |
+| 8 | Press Enter in the window, then follow the next table. | At the very end: `Everything is as before.` |
 
 What the lines mean:
 
@@ -65,12 +65,22 @@ What the lines mean:
 
 | Way 1 | Way 2 |
 | --- | --- |
-| 1. Press Enter in the window. It turns the hotspot off. | 1. Press Enter in the window. Leave the hotspot on. |
+| 1. After Enter, the hotspot goes off. | 1. After Enter, leave the hotspot on. |
 | 2. Switch the Cube off, wait ten seconds, switch it on. | 2. Switch the Cube off, wait ten seconds, switch it on. |
 | 3. Check that the Yeedi app shows it online. | 3. In the Yeedi app, change its Wi-Fi back to your home Wi-Fi. |
-| 4. Give the hotspot its old name again. | 4. Press Enter. The hotspot goes off. |
+| 4. Give the hotspot its old name again. | 4. Press Enter. The hotspot goes off, unless it was on before the test. |
 
-**If the window closes or the PC crashes, treat recovery as pending.** The restore launcher does not verify completion. Do not repeat the test or assume it is safe to retry an incomplete hosts edit. See the [recovery findings](INDEPENDENCE-REVIEW.md).
+With way 1, if the hotspot was already on before the test, the window asks for Enter once more after step 4 and turns it on again.
+
+`Everything is as before.` appears only after the window has checked three things itself: no firewall rule of Sweep, the hosts file the same byte for byte, the hotspot on or off as it was.
+
+**If you see `Recovery pending`, the window closed, or the PC crashed:** wait one minute, then run this line and click **Yes**:
+
+```powershell
+powershell -ExecutionPolicy RemoteSigned -File local-lab\ready.ps1 -Restore
+```
+
+It may be run more than once. If it says `Recovery pending` again, do what the list says or send the list to Claude. Nothing new starts until this is clean. If you do nothing, Windows itself takes back the firewall rules and the hosts lines at the next start or sign-in, or about 30 minutes after the test began. It does not set the hotspot, so run the line anyway.
 
 **Do not hold the reset button, do not remove the Cube from the Yeedi app, and do not install a firmware update during the test.**
 

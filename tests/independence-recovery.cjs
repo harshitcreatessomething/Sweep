@@ -39,7 +39,7 @@ test('rules live in the store that a restart empties, and only named ones are re
 test('the hosts file is only ever swapped as a whole', () => {
   assert.doesNotMatch(admin, /AppendAll|WriteAll|Set-Content|Add-Content|Out-File/)
   assert.doesNotMatch(admin, /Write-Through \$file\b/)
-  assert.match(part(admin, 'Set-Hosts'), /Get-Hash \$Expected[\s\S]+Write-Through \$temporary \$New\n\s+\[IO\.File\]::Replace\(\$temporary, \$file/)
+  assert.match(part(admin, 'Set-Hosts'), /Get-Hash \$Expected[\s\S]+Write-Through \$temporary \$New\n\s+Set-Access \$temporary \$Access\n\s+\[IO\.File\]::Replace\(\$temporary, \$file/)
 })
 
 test('time limit, owner by start time, one stop flag per run, one run at a time', () => {

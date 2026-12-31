@@ -147,6 +147,22 @@ try {
     Check-Same 'after the recovery' $before
   }
 
+  Case 'The helper is killed during its own cleanup, at different moments'
+  $caught = 0
+  foreach ($wait in 200, 600, 1000, 1500, 2000, 2500, 3000, 4000) {
+    $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts'); $null = Wait-State $id 'ready' $h
+    Set-Content (Join-Path $lab "ready-stop-$id.tmp") 'stop'; Start-Sleep -Milliseconds $wait
+    $alive = -not $h.HasExited
+    Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue; $h.WaitForExit()
+    Remove-Item (Join-Path $lab "ready-stop-$id.tmp")
+    $left = "$(@(Get-Ours $id).Count) rules, $([int](Get-Text).Contains($id)) hosts block, $(@(Get-Task $id).Count) task, folder $(Test-Path $base)"
+    if ($alive) { $caught++ }
+    $code = Restore-Exit
+    Check "killed after $wait ms ($(if ($alive) { "at work: $left" } else { 'it had already ended' })), then a restore ends with 0" ($code -eq 0) $script:said
+    Check-Same 'after that' $before
+  }
+  Check 'at least two of these kills hit the cleanup' ($caught -ge 2)
+
   Case 'A new test after a killed one puts the old one back first'
   Stop-At 'rule2'; $old = $id
   $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts')
