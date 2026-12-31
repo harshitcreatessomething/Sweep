@@ -173,9 +173,15 @@ test('hosted: two reads per floor change, no writes, and a spot on a no-go area 
  const view={graph:frame.coverage.graph,floorRevision:frame.floor.revision}
  const no=await post({op:'zonePlan',corners:[1500,1500,3000,3000],...view},400)
  assert.match(no.error,/overlaps a no-go area/)
+ // Run checks reads the zones once more, so a change in the Yeedi app shows up.
+ await post({op:'diagnostics',batch:1})
+ assert.deepEqual(asked,['vw1','mw1'])
+ await post({op:'diagnostics',batch:0})
+ for(let i=0;i<100&&asked.length<4;i++)await new Promise(done=>setTimeout(done,20))
+ assert.deepEqual(asked,['vw1','mw1','vw1','mw1'])
  assert.ok((await post({op:'zonePlan',corners:[2500,500,4000,2000],...view})).plan)
  floor='2';redraw('2');await read()
- assert.deepEqual(asked,['vw1','mw1','vw2','mw2'])
+ assert.deepEqual(asked.slice(4),['vw2','mw2'])
  assert.deepEqual(cloud.writes(),[])
 })
 

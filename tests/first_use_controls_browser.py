@@ -104,6 +104,18 @@ def check_page(page, width):
         page.wait_for_function('!busy')
         assert actions == ['StopAll', 'Pause']
         assert page.is_visible('#edit')
+    # Nothing in the editor may start or move the Cube. Closing it gives the buttons back.
+    for state, label in ((dict(clean='idle', dock='not charging'), 'Clean all'), (dict(clean='paused', dock='not charging'), 'Resume')):
+        frame.update(at=frame['at']+30, state=dict(state, battery=78))
+        page.evaluate('expect=null;sync()')
+        page.wait_for_timeout(1600)
+        assert page.inner_text('#go').strip() == label
+        assert page.is_disabled('#go') and page.is_disabled('#deck [data-cmd=Dock]') and page.is_enabled(stop)
+    page.click('#cancel')
+    assert page.is_hidden('#edit') and page.is_enabled('#go') and page.is_enabled('#deck [data-cmd=Dock]')
+    page.click('#list .room')
+    assert page.is_disabled('#go') and page.is_enabled(stop)
+    assert actions == ['StopAll', 'Pause']
 
     # A read-only session still needs the waiting message, without live controls.
     frame.update(remoteEnabled=False, ticket=None, floor=None, coverage=dict(revision=4, rooms=[]))

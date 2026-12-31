@@ -130,6 +130,21 @@ test('the rectangle for an area stays inside it and passes the server check',()=
  const walled={...floor,walls:[{room:null,points:[[2000,0],[2000,5000]]}]},rect=areaBox(splitRoom(room,'x',50)[0],walled)
  assert.ok(hostedPlan(rect,walled));assert.ok(rect[0]>2000||rect[2]<2000)
 })
+test('an area rectangle goes around no-go zones and may cover a no-mop zone',()=>{
+ const marks=require('./zone-marks.cjs'),room=box(0,0,8000,5000)
+ const at=(go,mop=[])=>({rooms:[line('1',room)],walls:[],zones:{go:{at:1,list:go},mop:{at:1,list:mop}}})
+ const free=areaBox(room,at([]))
+ for(const go of [[[[3000,1000],[4200,1000],[4200,2200],[3000,2200]]],[[[2500,0],[2500,5000]]],[[[0,2400],[8000,2600]]]]){
+  const floor=at(go),rect=areaBox(room,floor),hit=marks.spot(floor,rect)
+  assert.deepEqual(hostedPlan(rect,floor).box,rect)
+  assert.equal(hit.noGo||hit.line,false)
+  assert.ok((rect[2]-rect[0])*(rect[3]-rect[1])<(free[2]-free[0])*(free[3]-free[1]))
+ }
+ // Nothing is left when the whole area is closed off.
+ assert.equal(areaBox(room,at([[[-100,-100],[8100,-100],[8100,5100],[-100,5100]]])),null)
+ const wet=at([],[[[3000,1000],[4200,1000],[4200,2200],[3000,2200]]])
+ assert.deepEqual(areaBox(room,wet),free);assert.equal(marks.spot(wet,free).noMop,true)
+})
 test('narrow areas give no rectangle and long ones stop at ten metres',()=>{
  const hall=box(0,0,8000,1059)
  assert.equal(areaBox(hall,{rooms:[line('1',hall)],walls:[]}),null)

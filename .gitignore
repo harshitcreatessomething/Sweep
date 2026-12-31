@@ -35,3 +35,6 @@ local-lab/lab-files/
 !ios/Sweep.swiftpm/Assets.xcassets/Contents.json
 !ios/Sweep.swiftpm/Assets.xcassets/**/Contents.json
 !ios/Sweep.swiftpm/Assets.xcassets/AppIcon.appiconset/Sweep.png
+
+# Python caches from the browser checks
+__pycache__/

@@ -125,7 +125,7 @@ def check_nogo(t, width):
     frame['floor']['zones'] = dict(go=dict(at=0, list=[], failed=True), mop=dict(at=0, list=[], failed=True))
     refresh()
     until(t, "!document.getElementById('zoneLayer')")
-    assert t.inner_text('#mapZones').strip() == 'Zones could not be read.'
+    assert t.inner_text('#mapZones').strip() == 'Zones could not be read. Open Checks and run them to try again.'
     frame['floor']['zones'] = dict(go=dict(at=1, list=[]), mop=dict(at=1, list=[]))
     refresh()
     until(t, "document.getElementById('mapZones').hidden")
