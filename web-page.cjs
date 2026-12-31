@@ -16,6 +16,7 @@ function page(){
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+
  script+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
- 'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script></html>'
+ 'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
+ fs.readFileSync(path.join(__dirname,'web-trail.html'),'utf8')+'</html>'
 }
 module.exports={page}

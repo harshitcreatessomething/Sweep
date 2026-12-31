@@ -58,3 +58,12 @@ Run `npm test` on Node 24. To reproduce the synthetic regression sweep on a POSI
 Add the exact subdomain in the Render dashboard, configure DNS and verify TLS. Set SWEEP_CUSTOM_HOST to the lowercase hostname only and deploy the tested pilot branch. Leave RENDER_EXTERNAL_HOSTNAME and SWEEP_KEY unchanged. Keep the original hostname enabled. Every POST must come from the exact same origin as its destination. Remove SWEEP_CUSTOM_HOST and redeploy to disable the alias.
 
 Sign in separately on the two sites in either order. Open the browser with the original edits at least once while both sites are connected. The active server checks the backup against the account, robot and current floor. Separate room edits combine. A newer edit or reset takes precedence for a room. Ambiguous older edits, incompatible geometry or unreadable backups put replacement on hold. Check both maps and wait for the backup confirmation on each site. The sites keep separate cookies and encrypted backups. Changes only reach a browser when it is connected.
+
+### Check the phone update
+
+- **Rooms** lets you move a divider in 1% steps. **Balance areas** compares valid cuts in the chosen direction and selects the closest match by area. Dividers affect only the Sweep copy.
+- **Route** compares up to 12 connected rooms. Choose a priority room to reach it earlier among routes tied for the fewest doorway crossings. Preview and undo the suggested order without sending a command.
+- **5 min trail** appears after two distinct recent cleaning positions are observed in the open tab. Dots fade after five minutes. A new floor, a new mapping run or signing out clears them. Gaps remain unknown.
+- If the server is waking, Sweep retries a session check once after a network failure or gateway error. **Try again** repeats the check. Robot commands never use this retry. If the browser cannot read its backup, restore browser storage and reload before editing.
+
+For a synthetic check run `npm test` with Node 24. The hosted, travel, divider, trail and sleep tests cover these changes without contacting a robot.

@@ -1,0 +1,89 @@
+<style>
+#trailBar{display:flex;align-items:center;gap:12px;margin-top:3px;font-size:13px;line-height:1.3}
+#trailToggle{display:flex;align-items:center;gap:7px;padding:0;color:#52627a}
+#trailToggle[aria-pressed=true]{color:#1740ac}
+#trailToggle[aria-pressed=false] svg{opacity:.4}
+#trailNote{margin-left:auto;text-align:right;color:#52627a;font-variant-numeric:tabular-nums}
+</style>
+<script>
+;(()=>{
+ // A short history of reported fixes in this tab. Never join positions across
+ // unknown floor, or imply a cleaning swath between samples.
+ const lifetime=300000
+ function recent(points,p,now){
+  const kept=points.filter(q=>q.time<=now&&now-q.time<lifetime)
+  if(!p||![p.x,p.y].every(n=>Number.isFinite(n)&&Math.abs(n)<100000)||
+     !Number.isFinite(p.time)||now<p.time||now-p.time>=15000)return kept
+  const last=kept.at(-1)
+  if(last&&p.time<=last.time)return kept
+  if(last&&p.x===last.x&&p.y===last.y)kept.pop()
+  kept.push({x:p.x,y:p.y,time:p.time})
+  return kept.slice(-100)
+ }
+ const bar=document.createElement('div')
+ bar.id='trailBar'
+ bar.hidden=true
+ bar.innerHTML=`<button id="trailToggle" type="button" aria-pressed="true" aria-label="Show reported positions from the last five minutes" aria-controls="plan travel">
+ <svg width="25" height="16" viewBox="0 0 25 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="12" r="2.4" opacity=".35"/><circle cx="12" cy="8" r="3" opacity=".65"/><circle cx="21" cy="4" r="3.5"/></svg>5 min trail</button>
+ <span id="trailNote"></span>`
+ locationLine.after(bar)
+ const button=$('trailToggle'),note=$('trailNote'),plan=$('plan')
+ let points=[],version,survey,enabled=true
+ const dots=document.createElementNS(plan.namespaceURI,'g')
+ dots.setAttribute('class','trailDots')
+ dots.setAttribute('pointer-events','none')
+ dots.setAttribute('aria-hidden','true')
+ function redraw(){
+  const now=Date.now()
+  points=recent(points,null,now)
+  const onGrid=travel.style.display==='block'
+  const target=onGrid?travel:plan
+  const available=!main.hidden&&!selected&&!floor?.previous&&points.length>1&&(onGrid||projectPoint)
+  bar.hidden=!available
+  if(!available){dots.remove();dots.replaceChildren();return}
+  const bounds=target.viewBox.baseVal
+  const cells=cover.survey||cover.learning
+  const line=cells&&Number.isFinite(cells.area)?'≈ '+cells.area+' m² reached '+(cover.survey?'since remap':'across runs'):'Reported positions'
+  note.textContent=line
+  if(!enabled){dots.remove();return}
+  // Keep dots legible at any zoom. Walls and room labels always draw on top.
+  const scale=target.getScreenCTM()?.a
+  if(!(scale>0)){dots.remove();return}
+  const children=[]
+  for(const p of points){
+   const [x,y]=onGrid?[p.x/100,-p.y/100]:projectPoint([p.x,p.y])
+   if(!Number.isFinite(x)||!Number.isFinite(y)||x<bounds.x||x>bounds.x+bounds.width||y<bounds.y||y>bounds.y+bounds.height)continue
+   const dot=document.createElementNS(plan.namespaceURI,'circle')
+   for(const [key,value] of Object.entries({cx:x,cy:y,r:3/scale,fill:'#1740ac',stroke:'#fff','stroke-width':1.25/scale,opacity:1-.68*(now-p.time)/lifetime}))dot.setAttribute(key,value)
+   children.push(dot)
+  }
+  dots.replaceChildren(...children)
+  if(dots.parentNode!==target)target.insertBefore(dots,onGrid?null:plan.querySelector('.reportedWall,text,circle'))
+ }
+ button.onclick=()=>{
+  enabled=!enabled
+  button.setAttribute('aria-pressed',String(enabled))
+  redraw()
+ }
+ window.sweepTrail=result=>{
+  const invalid=!result||main.hidden||floor?.previous||!Number.isInteger(cover.floorVersion)||cover.floorVersion<1
+  if(invalid||version!==cover.floorVersion||survey!==cover.surveyAt||cover.waiting)points=[]
+  version=cover.floorVersion
+  survey=cover.surveyAt
+  if(!result){enabled=true;button.setAttribute('aria-pressed','true');note.textContent=''}
+  if(!invalid&&!cover.waiting&&['clean','cleaning','working'].includes(result.state?.clean)){
+   points=recent(points,fix,Date.now())
+  }
+  redraw()
+ }
+ // The base maps replace their SVG children when redrawn. Ignore our own
+ // insertions and removals so a redraw cannot trigger a feedback loop.
+ const observer=new MutationObserver(records=>{
+  if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>n!==dots)))redraw()
+ })
+ for(const node of [plan,travel])observer.observe(node,{childList:true})
+ window.addEventListener('resize',redraw)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)redraw()})
+ setInterval(()=>{if(points.length&&!document.hidden)redraw()},5000)
+})()
+</script>
