@@ -318,6 +318,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #checksView[data-problem=true] #linkPart{order:-1;border:0;margin:0 0 20px;padding:0}
 #checksView[data-problem=false] .doctorChecks{border:0;padding:0;margin:8px 0 0}
 #checksView[data-problem=false] .doctorChecks :is(.doctorChain,.doctorNext){display:none}
+#runChecks{background:var(--tint);border-radius:13px;padding:0 16px}
 #reports h3{margin:22px 0 2px}
 #care{margin:20px 0 4px}
 #firmware{margin-top:22px}
@@ -340,19 +341,26 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #mapFacts #meta{font-size:13px;max-width:none;flex:none;margin-left:auto;text-align:right}
 /* While it cleans, the trail takes the place of the time of the last map. */
 #mapFacts:has(#trailBar:not([hidden])) #meta,.stage:not(:has(#travel[style*=block])) #trailNote{display:none}
-/* While a room is edited the drawing needs the space. */
-.stage:has(+aside #edit:not([hidden])) :is(#mapFacts,#mapZoneNote){display:none}
+/* While a room is edited or the Cube is steered, the drawing needs the space. */
+.stage:has(+aside :is(#edit:not([hidden]),#nearby:checked)) :is(#mapFacts,#mapZoneNote){display:none}
+#swapNames:not([hidden])~#firstLabel{margin-top:0}
+#swapNames:not([hidden])~#firstLabel>span{display:block;line-height:46px}
+#swapNames:not([hidden])~#firstLabel>input{display:block;margin-top:2px}
 .stage>.between .tools{margin-left:auto}
 #layer:not([hidden])+.tools{margin-left:0}
+/* Without a map there is nothing to zoom and nothing to say about it. */
+.stage:has(#waiting:not([hidden])) :is(#mapFacts,.tools){display:none}
 #tabs [aria-pressed=true]{background:none}
 #reports span::first-letter{text-transform:uppercase}
 #mapFacts #trailBar{order:2;margin:0 0 0 auto}
 #status[data-tone=bad]{color:var(--bad);font-weight:650}
 #status[data-tone=warn]{color:var(--warn);font-weight:650}
-#badge{color:var(--warn)}
+#badge{color:var(--soft)}
 #choices button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 #choices button:after{content:"›";font-size:22px;color:var(--muted)}
 @media(prefers-color-scheme:dark){.cubeArt{filter:drop-shadow(0 0 1.5px #c9daffb0)}}
+@media(max-width:760px) and (max-height:700px){main .stage:has(#mapZones:not([hidden])){height:calc(50dvh + 72px)}}
+@media(max-width:760px) and (max-height:480px){.stage{min-height:410px}}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:var(--link);text-underline-offset:3px}
 #account .independent{display:block;color:var(--muted);margin:8px 0 0;font-size:13px;line-height:1.45}

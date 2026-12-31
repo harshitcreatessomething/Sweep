@@ -69,7 +69,7 @@ function showToday(){
   title.textContent=name;small.textContent=detail;item.append(title,small);return item
  }))
  $('planDue').hidden=!duePlan.length;$('todayWhy').hidden=!rows.length
- $('todayNote').textContent=runLog?'From runs Sweep saw. Some may be missing.':''
+ $('todayNote').textContent=found?'From runs Sweep saw. Some may be missing.':''
 }
 function firstWeekday(){
  try{
