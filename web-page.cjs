@@ -22,7 +22,7 @@ function page(){
  .replace('Waiting for the Cube to report a floor plan.', 'Waiting for room outlines. During cleaning, Sweep can also estimate the floor your Cube reaches.')
  .replace('Stored on your computer. Edits only change Sweep.','Edits stay in Sweep. Clearing site data erases this browser’s backup.')
  .replace('This session only. Keep Sweep open.','Map storage unavailable. Changes may be temporary.')+
- source(path.join(__dirname,'start-result.js'))+'\n'+
+ source(path.join(__dirname,'start-result.js'))+'\n'+source(path.join(__dirname,'connection-doctor.js'))+'\n'+
  script.replace('/*ZONE_DRAWING*/',()=>source(path.join(__dirname,'web-zone.js'))).replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
  source(path.join(__dirname,'web-trail.html'))+'</html>'

@@ -255,6 +255,17 @@ header{background:#f0f4fb;border:none}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
 #account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
 </style>
+<style>
+.doctor{margin:14px 0;padding:14px 16px;background:#fff;border:1px solid #dbe3f0;border-radius:18px;text-align:left;width:100%;flex-basis:100%}
+.doctor h3{margin:0;font-size:16px}:is(#summary,#account,#checksView,#overview) .doctor p{font-size:14px;line-height:1.45;margin:8px 0 0;color:#354666}:is(#summary,#account,#checksView,#overview) .doctor .doctorNext{color:#141f36;font-weight:600}
+.doctorChain{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
+.doctorChain li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #eef2f8}
+.doctorChain b{font-weight:600;color:#52627a;white-space:nowrap}.doctorChain [data-state=working] b{color:#146c43}.doctorChain [data-state=broken] b{color:#b4232c}
+.doctorChain [data-state=working] b:before{content:'✓ '}.doctorChain [data-state=broken] b:before{content:'✕ '}.doctorChain [data-state=unknown] b:before{content:'? '}
+.doctor .doctorCopy{display:block;width:100%;margin:12px 0 0;min-height:44px;border-radius:14px;background:#edf3ff;color:#1740ac;font-size:14px}
+:is(#summary,#account,#checksView,#overview) .doctor .doctorSaid:empty{margin:0}.doctor textarea{width:100%;margin-top:8px;font:12px/1.4 ui-monospace,monospace}
+.doctorLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
 <circle cx="50" cy="50" r="46" fill="#13181a"/><circle cx="50" cy="50" r="43" fill="url(#shell)" stroke="#727779"/>
@@ -1468,6 +1479,9 @@ for(const el of [panel,cleanPane,drivePane])el.addEventListener('click',operate)
 
 $('overview').prepend(summary)
 $('badge').textContent='Cube'
+// Connection doctor. It only listens to requests the page already makes.
+const doctor=connectionDoctor({summary,checks:$('checksView'),account,main,drive:drivePane,view:()=>activeView,waiting:()=>busy||!!expect})
+toolsPanel.addEventListener('click',()=>doctor.render())
 // The marker is separate from the SVG so it stays the same size when zoomed.
 const marker=document.createElement('div'),locationLine=document.createElement('div')
 marker.id='cubePin';marker.hidden=true;marker.setAttribute('aria-hidden','true')
@@ -1613,7 +1627,7 @@ async function requestFloor(q,binding){
 }
 async function api(q){
  const binding=tabBinding,epoch=fileEpoch
- const result=await requestFloor(q,binding)
+ const result=await doctor.watch(q.op,requestFloor(q,binding))
  if(result.status===401&&q.op==='read'&&!recovering&&binding===tabBinding){
   recovering=true
   try{promptUser();await boot()}finally{recovering=false}
@@ -1643,6 +1657,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
+  doctor.read(result)
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
   if(selected&&!result.same)clearPlan()
@@ -1691,6 +1706,7 @@ async function boot(q={op:'session'}){
  $('error').textContent=''
  try{
   const result=await api(q)
+  if(!result.reconnected)doctor.session(result)
   if(result.binding){
    if(tabBinding&&result.binding!==tabBinding)publishFrame(null)
    tabBinding=result.binding
