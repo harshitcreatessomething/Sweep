@@ -389,6 +389,19 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
   down(p,go,type);p.set(idle);p.set({clean:'cleaning',dock:'not charging'});p.end()
   assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Pause'),false)
  }
+ // The same job goes on when the Cube leaves its dock or one reading is missed.
+ // Pause must still work then. A start needs an unchanged robot.
+ const docked={clean:'cleaning',dock:'charging'},away={clean:'cleaning',dock:'not charging'}
+ for(const steps of [[docked,away],[null,away],[{dock:'not charging'},away]]){
+  const p=make(),go=button('Pause')
+  down(p,go,'pointer');for(const s of steps)p.set(s)
+  p.end();assert.equal(p.intended({detail:1},go,'Pause'),true)
+ }
+ for(const steps of [[{...idle,dock:'not charging'},idle],[null,idle]]){
+  const p=make(),go=button('Start')
+  p.set(idle);down(p,go,'pointer');for(const s of steps)p.set(s)
+  p.end();assert.equal(p.intended({detail:1},go,'Start'),false)
+ }
  // A new name for the same running job does not cancel Pause.
  const p=make(),go=button('Pause')
  down(p,go,'pointer');p.set({clean:'clean',dock:'not charging'});p.end()

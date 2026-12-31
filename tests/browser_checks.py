@@ -398,6 +398,13 @@ def check_press(t):
         settle('cleaning')
         got = hold(kind, '#go', lambda: robot('clean'))
         assert got == ['Pause'], (kind, got)
+        # Leaving the dock is not a new job. Another job in between is.
+        settle('cleaning', 'charging')
+        got = hold(kind, '#go', lambda: robot('cleaning'))
+        assert got == ['Pause'], (kind, 'left the dock', got)
+        settle('cleaning')
+        got = hold(kind, '#go', lambda: (robot('idle', 'charging'), robot('cleaning')))
+        assert got == [], (kind, 'another job', got)
         # Stop is never cancelled.
         settle('cleaning')
         got = hold(kind, '#deck [data-cmd=Stop]', lambda: robot('idle', 'charging'))

@@ -908,11 +908,17 @@ function disarm(){armedUntil=0;clearTimeout(armTimer);$('nearby').checked=false;
 let press=null,lateNote=false
 const stopping=a=>['Stop','Brake','StopAll'].includes(a)
 const commandOf=button=>button.dataset.cmd==='Stop'&&activeView===4?'StopAll':button.dataset.cmd
-function robotState(){
+function job(){
  const clean=remoteState?.clean
- return (['clean','cleaning','working'].includes(clean)?'running':clean)+' '+remoteState?.dock
+ return ['clean','cleaning','working'].includes(clean)?'running':clean
 }
-function notePress(){if(press&&press.state!==robotState())press.changed=true}
+const robotState=()=>job()+' '+remoteState?.dock
+function notePress(){
+ if(!press)return
+ if(press.state!==robotState())press.changed=true
+ // Leaving the dock or one missed reading does not end a job.
+ if(job()&&job()!==press.job)press.ended=true
+}
 // Stop on the steering screen stays StopAll if the screen changes during the press.
 const pressedAction=button=>press?.button===button&&!press.used&&press.action==='StopAll'?'StopAll':commandOf(button)
 function beginPress(e){
@@ -922,7 +928,7 @@ function beginPress(e){
   if(e.repeat&&e.key==='Enter'&&button)e.preventDefault()
   if(e.repeat||e.key!=='Enter'&&e.key!==' ')return
  }
- press=button?{button,action:commandOf(button),state:robotState(),ready:!button.disabled}:null
+ press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled}:null
 }
 function endPress(){if(press)press.released=performance.now()}
 function intended(e,button,action){
@@ -934,7 +940,8 @@ function intended(e,button,action){
   if(!p.released)return false
  }else if(p){
   p.used=now
-  return p.ready&&p.action===action&&!p.changed
+  // A press on Pause must not be lost while its own job goes on.
+  return p.ready&&p.action===action&&!(action==='Pause'?p.ended:p.changed)
  }
  // Assistive technology clicks without a press. A finger or mouse always has one.
  return e.detail===0
