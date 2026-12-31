@@ -14,3 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: bash ios/check.sh
+      - run: bash ios/layout-check.sh

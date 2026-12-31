@@ -20,6 +20,7 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #dividerKeys{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:12px}
 #dividerKeys button{background:#edf3ff;color:#1740ac;border-radius:14px;font-size:21px}
 #dividerKeys input{margin:0;min-height:44px}
+#snapHint:not(:empty){display:block;font-size:14px;margin-top:8px;color:#1740ac}
 #edit #splitIssue{color:#a62a27;font-size:14px}
 #measure span{padding:9px 4px;font-variant-numeric:tabular-nums}
 #edit #hint{line-height:1.4}
@@ -67,6 +68,7 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <button id="previewArea" type="button">Preview</button>
 </div>
 <output id="targetResult" for="targetArea" aria-live="polite"></output>
+<output id="snapHint" aria-live="polite"></output>
 <p id="splitIssue" role="status"></p>
 </div>
 <div id="measure"></div>
@@ -104,11 +106,21 @@ function areaTarget(value,total){
  const n=Number(text)
  return n>0&&n<total?n:null
 }
-function balancedSplit(points,direction,target=null){
+// Reuse the balance scan for drag stops. Keep positions in screen order.
+function snapPosition(stops,requested,previous){
+ let best=previous
+ for(const stop of stops){
+  const gap=Math.abs(stop-requested),current=Math.abs(best-requested)
+  if(gap<current||gap===current&&Math.abs(stop-previous)<Math.abs(best-previous))best=stop
+ }
+ return best
+}
+function balancedSplit(points,direction,target=null,stops=null){
  let best=null,gap=Infinity
  for(let percent=10;percent<=90;percent++){
   const halves=splitRoom(points,direction,percent)
   if(!halves)continue
+  stops?.push(dividerPercent(direction,percent))
   const difference=target===null?Math.abs(area(halves[0])-area(halves[1])):
    Math.abs(area(halves[direction==='y'?1:0])-target)
   if(difference<gap){gap=difference;best=percent}
@@ -117,7 +129,8 @@ function balancedSplit(points,direction,target=null){
 }
 // Compare only valid connected halves. Prefer the shorter divider on equal area gaps.
 function splitOptions(points){
- const plan={x:balancedSplit(points,'x'),y:balancedSplit(points,'y'),best:null}
+ const stops={x:[],y:[]}
+ const plan={x:balancedSplit(points,'x',null,stops.x),y:balancedSplit(points,'y',null,stops.y),best:null,stops}
  for(const [d,direction] of ['x','y'].entries()){
   const percent=plan[direction]
   if(percent===null)continue
@@ -258,7 +271,16 @@ function draw(){
   svg('circle',{cx,cy,r:13/scale,fill:'#2455db',stroke:'white','stroke-width':2/scale})
   svg('text',{x:cx,y:cy+5/scale,'text-anchor':'middle',style:'fill:white;font-size:'+16/scale+'px'}).textContent=k?'↕':'↔'
   const knob=svg('circle',{cx,cy,r:22/scale,fill:'transparent',class:'knob'})
-  knob.onpointerdown=e=>{e.preventDefault();drag=handle;$('plan').setPointerCapture(e.pointerId)}
+  // Some touch browsers scroll the SVG despite touch-action on its circle.
+  knob.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault()},{passive:false})
+  knob.onpointerdown=e=>{
+   if(saving||drag||e.button!==0||!e.isPrimary)return
+   e.preventDefault()
+   const start=Number($('ratio').value)
+   $('plan').setPointerCapture(e.pointerId)
+   drag={...handle,id:e.pointerId,start,origin:pointerCoordinate(e,k),previousHint:$('snapHint').textContent}
+   $('edit').inert=true
+  }
  }
  if(selected){
   $('swapNames').disabled=saving||!valid||$('first').value===$('second').value
@@ -270,19 +292,44 @@ function draw(){
   $('save').disabled=saving||!valid||!!$('targetArea').value.trim()||draft().names.some(n=>!n.trim())
  }
 }
-$('plan').onpointermove=e=>{
- if(!drag||!selected||saving)return
+function pointerCoordinate(e,k){
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('plan').getScreenCTM().inverse())
- $('ratio').value=dividerPercent(axis,Math.round(100*((drag.k?p.y:p.x)-drag.from)/(drag.to-drag.from)))
+ return k?p.y:p.x
+}
+$('plan').onpointermove=e=>{
+ if(!drag||drag.id!==e.pointerId||!selected||saving)return
+ const delta=pointerCoordinate(e,drag.k)-drag.origin
+ const raw=drag.start+Math.round(100*delta/Math.abs(drag.to-drag.from))
+ const requested=Math.max(10,Math.min(90,raw))
+ const previous=Number($('ratio').value)
+ const position=snapPosition(splitPlan.stops[axis],requested,previous)
+ const hint=position===requested?'':'Snapped to '+position+'% to keep both areas connected.'
+ if($('snapHint').textContent!==hint)$('snapHint').textContent=hint
+ if(position===previous)return
+ $('ratio').value=position
  draw()
 }
-$('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=()=>{
- const moved=drag
+function endDrag(commit){
+ if(!drag)return
+ const {id,start,previousHint}=drag
  drag=null
- if(moved)recordCut()
+ $('edit').inert=false
+ if($('plan').hasPointerCapture(id))$('plan').releasePointerCapture(id)
+ if(!selected)return
+ if(!commit){
+  $('ratio').value=start
+  $('snapHint').textContent=previousHint
+  draw()
+ }else if(start!==Number($('ratio').value))recordCut(true)
 }
+$('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=e=>{
+ if(e.pointerId===drag?.id)endDrag(e.type==='pointerup')
+}
+window.addEventListener('keydown',e=>{if(drag&&e.key==='Escape'){e.preventDefault();endDrag(false)}})
+window.addEventListener('blur',()=>endDrag(false))
 window.addEventListener('resize',()=>{if(floor&&!drag)draw()})
-function resetTarget(){
+function resetTarget(keepSnap=false){
+ if(!keepSnap)$('snapHint').textContent=''
  $('targetArea').value=''
  $('targetArea').removeAttribute('aria-invalid')
  $('targetResult').textContent=''
@@ -310,6 +357,7 @@ $('previewArea').onclick=previewArea
 $('targetArea').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();previewArea()}}
 $('targetArea').oninput=()=>{
  $('targetArea').removeAttribute('aria-invalid')
+ $('snapHint').textContent=''
  $('targetResult').textContent=$('targetArea').value.trim()?'Preview the nearest connected split before saving.':''
  draw()
 }
@@ -368,9 +416,9 @@ function edit(r){
  cutSteps=cutHistory({direction:cur?.axis||'',position:Number($('ratio').value)})
  mode(cur?.axis||'');render();if(innerWidth<=760)document.querySelector('.stage').scrollIntoView({block:'start'})
 }
-function recordCut(){
+function recordCut(fromDrag=false){
  if(!selected||saving)return
- resetTarget()
+ resetTarget(fromDrag)
  cutSteps.record({direction:axis,position:Number($('ratio').value)})
  draw()
 }
@@ -409,7 +457,7 @@ $('redoCut').onclick=()=>moveDraft(1)
 for(const k of ['one','x','y'])$(k).onclick=()=>applyCut({direction:k==='one'?'':k,position:Number($('ratio').value)})
 $('ratio').oninput=()=>{resetTarget();draw()}
 for(const k of ['first','second'])$(k).oninput=draw
-$('ratio').onchange=recordCut
+$('ratio').onchange=()=>recordCut()
 $('backStep').onclick=()=>{$('ratio').stepDown();recordCut()}
 $('nextStep').onclick=()=>{$('ratio').stepUp();recordCut()}
 $('balance').onclick=()=>{

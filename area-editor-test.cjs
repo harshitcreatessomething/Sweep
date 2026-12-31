@@ -58,3 +58,20 @@ test('name swaps undo in order with divider changes without restoring stale text
  assert.equal(fields.first.value,'Kitchen')
  assert.equal(history.undoSwap,true)
 })
+test('drag positions snap to the nearest connected split, including top-origin and ties',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('function area('),html.indexOf('function draft('))
+ const {splitOptions,snapPosition}=new Function('splitRoom',source+';return {splitOptions,snapPosition}')(splitRoom)
+ const {stops}=splitOptions(room)
+ assert.equal(snapPosition(stops.y,50,80),71)
+ assert.equal(snapPosition(stops.y,79,71),79)
+ assert.equal(snapPosition([24,26],25,26),26)
+ assert.equal(snapPosition([26,24],25,24),24)
+ for(const axis of ['x','y']){
+  for(let p=10;p<=90;p++){
+   const snapped=snapPosition(stops[axis],p,stops[axis][0])
+   assert.ok(splitRoom(room,axis,axis==='x'?snapped:100-snapped))
+   assert.equal(Math.abs(snapped-p),Math.min(...stops[axis].map(v=>Math.abs(v-p))))
+  }
+ }
+})
