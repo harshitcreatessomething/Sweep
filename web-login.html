@@ -2046,7 +2046,7 @@ function historyDate(time){
 function historyLanguage(){
  for(const time of $('runHistory').querySelectorAll('time'))historyDate(time)
  if(runLog)showWeeks()
- /*LIVE_ONLY*/cubeLog.language()/*END_LIVE*/
+ cubeLog.language()
  window.sweepReplay?.language?.()
 }
 function showHistory(rows,replays=[]){
@@ -2078,7 +2078,7 @@ function showHistory(rows,replays=[]){
   historyDate(time)
   list.append(item)
  }
- /*LIVE_ONLY*/cubeLog.draw()/*END_LIVE*/
+ cubeLog.draw()
 }
 // Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
 function historyRows(rows){
@@ -2311,7 +2311,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result);zoneEditor.read(result)/*END_LIVE*/
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);/*END_LIVE*/cubePanel.read(result);zoneEditor.read(result)
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
@@ -2330,7 +2330,7 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
   updateRemote(result,sent)
-  /*LIVE_ONLY*/schedulePanel.read(result)/*END_LIVE*/
+  schedulePanel.read(result)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)

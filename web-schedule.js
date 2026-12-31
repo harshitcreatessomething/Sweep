@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Mount only for the selected owner with Cube settings enabled. refresh() is
 // the first read. Call reset() on any session, account or device change.
 ;(()=>{
@@ -409,4 +408,3 @@ const schedulePanel=(()=>{
   part.hidden=false
  }}
 })()
-/*END_LIVE*/

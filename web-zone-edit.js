@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Add, move and delete the zones that live on the Cube. Owner only, on the flat map.
 // One request per press, never repeated. The page then shows what the Cube reports.
 const zoneEditor=(()=>{
@@ -186,4 +185,3 @@ const zoneEditor=(()=>{
   reset(){enabled=false;zonesEditable=false;close()}
  }
 })()
-/*END_LIVE*/

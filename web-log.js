@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Runs from the log that Yeedi keeps for the Cube. It also has the runs that Sweep slept
 // through. Read once when the history opens, never in a poll.
 const cubeLog=(()=>{
@@ -35,4 +34,3 @@ const cubeLog=(()=>{
  again.onclick=load
  return {draw,language(){for(const time of list.querySelectorAll('time'))historyDate(time)},reset(){turn++;rows=null;busy=again.disabled=false;note.textContent='';list.replaceChildren()}}
 })()
-/*END_LIVE*/

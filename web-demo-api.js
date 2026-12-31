@@ -137,9 +137,44 @@ function demoApi(){
   else if(job&&clean!=='goCharging')state.jobIds=job.visits.map(v=>v.id)
   const same=q.revision===floor.revision
   return {at:Date.now(),state,statusAgeMs:0,receiver:'Receiving outlines',role:'owner',ticket:'demo',
-   canStop:true,remoteEnabled:true,zoneEnabled:true,same,...(!same&&{floor}),
+   canStop:true,remoteEnabled:true,zoneEnabled:true,cubeEnabled:true,same,...(!same&&{floor}),
    location:{x:position[0],y:position[1],age:0},coverage:{revision:1,graph:1,floorVersion:1,rooms},
    history,replays:[...replays.keys()].reverse()}
+ }
+ // The sample Cube keeps its settings, schedules and zones for this visit, like a real one.
+ const kept={quiet:{on:true,from:'22:00',to:'07:30'},childLock:false,volume:4,resume:true,carpetBoost:true,autoEmpty:true,washEvery:15,dryFor:180,updates:false}
+ const worn=[{type:'brush',name:'Main brush',left:74},{type:'sideBrush',name:'Side brush',left:58},{type:'heap',name:'Filter',left:45}]
+ const plans=[{sid:'10000000000001',time:'09:30',days:[1,3,5],rooms:['0','1'],enabled:true,editable:true},{sid:'10000000000002',time:'18:00',days:[6],rooms:null,enabled:false,editable:true}]
+ // A run that nobody watched, and one that Sweep's own history already has.
+ const log=[{at:created-5*86400000,seconds:1710,area:58,kind:'home',end:'finished'},{at:history[0].at,seconds:history[0].seconds,area:36,kind:'rooms',end:'finished'},{at:created-12*86400000,seconds:540,area:17,kind:'rooms',end:'stopped'}]
+ let zoneId=0
+ const zoneIds=new WeakMap()
+ const listed=kind=>floor.zones[kind].list.map(points=>{
+  if(!zoneIds.has(points))zoneIds.set(points,String(++zoneId))
+  const straight=points.length===2||points.every((p,i)=>{const n=points[(i+1)%points.length];return (p[0]===n[0])!==(p[1]===n[1])})
+  return {id:zoneIds.get(points),points,edit:straight}
+ })
+ const resting=()=>{if(clean!=='idle'||!charging)reject('The Cube has to be idle on its dock for this. Nothing was sent.')}
+ function zoneChange(q){
+  const list=floor.zones[q.kind].list,at=q.act==='add'?-1:listed(q.kind).findIndex(z=>z.id===q.id)
+  resting()
+  if(q.act!=='remove'){
+   const [a,b,c,d]=q.line||q.corners,points=q.line?[[a,b],[c,d]]:[[a,b],[a,d],[c,d],[c,b]]
+   if(q.line?Math.hypot(c-a,d-b)<300:c-a<300||d-b<300)reject('Each side needs at least 30 cm.')
+   if(q.kind==='go'&&[dock,position].some(p=>!zoneMarks.away(points,p,500)))reject('This is too close to the dock or the Cube and could trap it. Keep at least 50 cm away. Nothing was sent.')
+   list.push(points)
+  }
+  if(at>=0)list.splice(at,1)
+  floor.revision++;plan=null
+  return {list:listed(q.kind),result:'saved'}
+ }
+ function schedule(q){
+  const at=plans.findIndex(p=>p.sid===q.sid),{time,days}=q,change={time,days:days&&[...days].sort(),rooms:q.rooms}
+  if(q.do==='add')plans.push({sid:String(10000000000003+(++serial)),...change,enabled:true,editable:true})
+  if(q.do==='edit')Object.assign(plans[at],change)
+  if(q.do==='toggle')plans[at].enabled=q.enabled
+  if(q.do==='delete')plans.splice(at,1)
+  return {version:'demo-'+(++serial),items:plans,rooms:rooms.map(({id,name})=>({id,name})),canAdd:true,unsupported:0,...(q.do!=='list'&&{outcome:'confirmed'})}
  }
  function respond(q){
   tick()
@@ -154,6 +189,14 @@ function demoApi(){
     if(fault)clean='error'
     return {fault}
    }
+   case 'cube':return {values:kept,parts:worn}
+   case 'cubeSet':kept[q.key]=q.value;return {value:q.value,sent:true}
+   case 'cubeDo':if(!['Find','StopDrying'].includes(q.action))resting();return {ack:true}
+   case 'cubeRenew':{const part=worn.find(p=>p.type===q.part);part.left=100;return {part,sent:true}}
+   case 'cubeLog':return {rows:log}
+   case 'cubeSchedule':return schedule(q)
+   case 'cubeZones':return {view:'demo',go:listed('go'),mop:listed('mop'),dock:true}
+   case 'cubeZone':return zoneChange(q)
    case 'replay':return {replay:replays.get(q.run)}
    case 'route':{
     const route=optimize(rooms,q.ids,q.base,q.focus,q.last,q.avoid,q.first)

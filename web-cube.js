@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Settings that live on the Cube, sounds, station jobs and part counters. Owner only.
 // Every press sends one request. The page then shows what the Cube reports, not what was asked.
 const cubePanel=(()=>{
@@ -133,4 +132,3 @@ const cubePanel=(()=>{
   reset(){turn++;values=null;parts=[];part.hidden=true;box.open=false;question('');lock(false);tell('');draw()}
  }
 })()
-/*END_LIVE*/

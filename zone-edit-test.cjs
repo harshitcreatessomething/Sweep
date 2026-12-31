@@ -259,9 +259,11 @@ test('bad input, a full list, a double and a busy Cube send nothing',async t=>{
  assert.deepEqual(cloud.writes(),[])
 })
 
-test('the live page has the editor, the sample home does not, and the image gets both files',()=>{
+test('the live page and the sample home have the editor, and the image gets both files',()=>{
  const {page,demo}=require('./web-page.cjs')
  assert.match(page(),/op:'cubeZone'/)
- assert.doesNotMatch(demo(),/cubeZone|zoneEditor|id="zoneEdit"/)
+ // The sample answers from its own memory. It has no address and no session.
+ assert.match(demo(),/case 'cubeZone':return zoneChange/)
+ assert.doesNotMatch(demo(),/noticeVersion|getVersion/)
  for(const list of ['Dockerfile','.dockerignore'])for(const file of ['zone-edit.cjs','web-zone-edit.js'])assert.ok(fs.readFileSync(path.join(__dirname,list),'utf8').includes(file),list+' '+file)
 })
