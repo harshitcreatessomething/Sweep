@@ -87,3 +87,15 @@ test('Z10 reject direct dock overlap, allow an unobstructed move',async()=>{
  assert.equal(await f.run(move),'saved')
  assert.deepEqual(f.writes,['add','del']);assert.deepEqual(f.zones,[['9',...move.line]])
 })
+test('Z11 the add phase of a move must be safe even if Stop prevents deletion',async()=>{
+ const f=setup([vertical])
+ f.afterAdd=()=>{f.active=false}
+ // The final horizontal line alone is safe. The two simultaneous lines
+ // enclose the dock. Cancelling after add leaves them on the Cube together.
+ await noWrite(f,{...move,line:horizontal})
+})
+test('Z12 a 250 mm gap between no-go line and wall is narrower than the body',async()=>{
+ const f=setup([vertical])
+ // The only exit from a corner pocket is through a 250 mm gap in the top edge.
+ await noWrite(f,{act:'add',line:[250,1200,1300,1200]})
+})
