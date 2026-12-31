@@ -4,7 +4,7 @@ import CoreGraphics
 @main
 struct TrackingChecks {
     static func main() throws {
-        for page in [SweepLinks.privacy, SweepLinks.support] {
+        for page in [SweepLinks.privacy, SweepLinks.support, SweepLinks.about] {
             precondition(SweepLinks.publicPage(page) == page)
             precondition(SweepLinks.publicPage(URL(string: page.absoluteString + "?x=1")) == nil)
             precondition(SweepLinks.publicPage(URL(string: page.absoluteString + "#help")) == nil)
