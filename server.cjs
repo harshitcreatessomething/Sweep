@@ -565,9 +565,10 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  async function checkRooms(plan){
   if(!bot||!verified||!hosted?.remote||!coverage)fail('Select the Cube again.')
   const selected=bot,signal=AbortSignal.timeout(5500)
-  const map=await planner.rooms((n,d)=>request(selected,n,d,signal))
+  const map=await planner.rooms((n,d)=>request(selected,n,d,signal),!!plan.roomProfiles)
   if(signal.aborted||bot!==selected||!coverage?.matches(map,plan.graph)||
     !plan.ids.every(id=>map.rooms.some(room=>room.id===id)))fail('Map changed. Compare rooms again.')
+  if(plan.roomProfiles&&!coverage.confirmProfiles(map,plan.ids,plan.roomProfiles))fail('Saved room settings changed. Compare rooms again.')
   return map.mid
  }
  // A cached catalog can outlive a floor switch. Once room and status reads

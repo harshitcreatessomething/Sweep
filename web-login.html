@@ -290,6 +290,12 @@ header{background:#f0f4fb;border:none}
 .publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
 .publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
 #account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
+#roomProfiles{margin:14px 0;overflow-wrap:anywhere}
+#roomProfiles h4{font-size:15px;margin:0}
+#roomProfiles ol{margin:4px 0 8px;padding-left:23px}
+#roomProfiles li{padding:9px 0;border-bottom:1px solid #dbe3f0;font-size:14px}
+#roomProfiles li::marker{color:#2455db;font-weight:650}
+#roomProfiles li span{display:block;font-variant-numeric:tabular-nums;color:#40516d;margin-top:2px}
 </style>
 <style>
 .doctor{margin:14px 0;padding:14px 16px;background:#fff;border:1px solid #dbe3f0;border-radius:18px;text-align:left;width:100%;flex-basis:100%}
@@ -412,7 +418,12 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small>Assumes a 34 cm robot and a 20 cm brush. Furniture and rugs may be missing.</small>
 </details>
 <details id="reviewRun" hidden><summary>Review room cleaning</summary>
-<small id="roomSettings">Settings unknown. Check Cleaning settings in Clean before starting.</small>
+<small id="roomSettings">Overall settings unknown. Check Cleaning settings in Clean before starting.</small>
+<section id="roomProfiles" hidden aria-labelledby="roomProfilesTitle">
+<h4 id="roomProfilesTitle">Saved room settings</h4>
+<ol id="profileRows"></ol>
+<small>These are the Cube’s saved values. Sweep only sends the room list.</small>
+</section>
 <p>Starts a real cleaning from the dock. The Cube may choose a different path or order. Split rooms are cleaned as one original room.</p>
 <label><input type="checkbox" id="runConsent"> I’m here to supervise these rooms.</label>
 <button class="primary" id="runNow" data-cmd="RoomRun" disabled>Start room cleaning</button>
@@ -599,7 +610,23 @@ function itinerary(legs){
 }
 let suggestedOrder=null,shownRoute=null,shownLabels,runExpiry=0
 /*LANE_PANEL*/
+function showProfiles(route){
+ const list=$('profileRows')
+ list.replaceChildren()
+ $('roomProfiles').hidden=!route?.plan
+ if(!route?.plan)return
+ for(const id of route.ids){
+  const row=document.createElement('li'),name=document.createElement('strong'),details=document.createElement('span')
+  const v=route.roomProfiles?.[id]
+  name.textContent=names(id)+' (#'+id+')'
+  const known=v&&[1,2].includes(v.passes)&&[0,1,1000].includes(v.speed)&&[0,1,2].includes(v.water)
+  details.textContent=known?({1000:'Quiet',0:'Normal',1:'Max'})[v.speed]+' suction · '+
+   ['Low','Mid','High'][v.water]+' water · '+v.passes+(v.passes===1?' pass':' passes'):'Not reported'
+  row.append(name,details);list.append(row)
+ }
+}
 function hideRun(){
+ showProfiles(null)
  clearLanes()
  $('runList').textContent='';$('runWhen').value='';$('addReminder').closest('details').open=false
  $('routine').hidden=true;$('runConsent').checked=false;$('reviewRun').open=false
@@ -610,12 +637,14 @@ function showRun(r){
  $('routine').hidden=false
  $('runList').textContent=r.ids.map(id=>names(id)+' (#'+id+')').join(' → ')
  $('reviewRun').hidden=!r.plan||!!cover.waiting||!!floor?.previous
+ showProfiles($('reviewRun').hidden?null:r)
  runExpiry=performance.now()+60000
  runReady()
 }
 function runReady(){
  const allowed=remoteState?.clean==='idle'&&remoteState.dock==='charging'&&remoteState.battery>=20&&!remoteState.pendingArea&&!remoteState.jobIds?.length
  const expired=performance.now()>=runExpiry
+ if(expired&&!$('roomProfiles').hidden){showProfiles(null);$('runConsent').checked=false}
  $('runHint').textContent=expired?'Compare again to renew this plan.':remoteState?.pendingArea||remoteState?.jobIds?.length?'Finish the pending room or zone job first.':!allowed?'Needs an idle Cube on its dock with at least 20% battery.':'Confirm within one minute of comparing.'
  $('runNow').disabled=!allowed||expired||!!cover.waiting||!!floor?.previous||activeView!==1||!shownRoute?.plan||!$('runConsent').checked||
   busy||!!expect||!controlTicket||Date.now()>=ticketUntil||document.hidden
@@ -1331,7 +1360,7 @@ function resetSettings(){
  $('readSettings').disabled=false
  for(const button of $('preferences').querySelectorAll('[data-setting]'))button.removeAttribute('aria-pressed')
  $('currentSettings').textContent='Settings unknown'
- $('roomSettings').textContent='Settings unknown. Check Cleaning settings in Clean before starting.'
+ $('roomSettings').textContent='Overall settings unknown. Check Cleaning settings in Clean before starting.'
  settingsNote('')
 }
 async function readSettings(title,requested){
