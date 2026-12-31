@@ -69,17 +69,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(row!==null){
      const packet=r.archive()
      if(packet?.version&&packet.version===row.version){
-      if(packet.value!==row.value)return 'conflict'
+      if(packet.value!==row.value){c.retry=now()+60000;return c.status='conflict'}
       c.saved=c.expected=packet.version
-      return 'saved'
-     }
+     }else{
      const old=boxes.unpack(alias,row.value),empty=!packet
      if(!row.version||old?.mid!==mid||!settle({robot:r,pending:old})){
       c.retry=now()+60000
-      return c.status='conflict'
+      // A full or missing disk is not a difference between copies.
+      return c.status=packet?.failed?'unavailable':'conflict'
      }
      c.expected=row.version
      if(empty)c.saved=r.archive()?.version
+     }
     }else c.expected=null
    }
    const packet=r.archive()

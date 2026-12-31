@@ -28,11 +28,12 @@ function envelopes(key,origin){
  }
  function cache(alias,source,backup){
   const scope='map-v1/'+alias
+  const broken=new Set() // Never present an older stored part as the latest map.
   let saved,mid,version=crypto.randomUUID(),packet
   saved=unpack(alias,backup)
   function select(id){
    const next=id.replace(/^track:/,'')
-   if(next!==mid){mid=next;version=crypto.randomUUID();packet=null}
+   if(next!==mid){mid=next;broken.clear();version=crypto.randomUUID();packet=null}
   }
   return {
    preview(){
@@ -48,11 +49,13 @@ function envelopes(key,origin){
     return item
    },
    write(id,value){
-    select(id);source.write(id,value);version=crypto.randomUUID();packet=null
+    select(id);version=crypto.randomUUID();packet=null
+    try{source.write(id,value);broken.delete(id)}catch(e){broken.add(id);throw e}
    },
    export(since){
     if(!mid||since===version)return
     if(packet)return packet
+    if(broken.size)return {failed:true}
     try{
      const floor=source.read(mid),grid=source.read('track:'+mid)
      if(!floor?.at&&!grid?.last)return

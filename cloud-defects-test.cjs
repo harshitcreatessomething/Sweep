@@ -1,5 +1,5 @@
 'use strict'
-const {test}=require('node:test'),assert=require('node:assert/strict')
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
 const {cloud,host,custom,wait,square,d1,boot,browser,drive,unpack,id,backup}=require('./archive-fixture.cjs')
 const rooms=[square('1'),square('2',2000)]
 const row=(net,mid='1')=>{const r=net.rows().find(r=>r.id===id(mid));return r&&unpack(r.value)}
@@ -254,4 +254,32 @@ test('retries during an archive outage do not lock out the remembered browser af
  for(let i=0;i<8;i++)assert.equal((await b.raw(next,{op:'session'})).status,503)
  net.mode=null
  assert.equal((await b.call(next,{op:'session'})).resumable,true)
+})
+
+test('a full disk is never reported as saved to the cloud',async t=>{
+ const real=fs.writeFileSync;t.after(()=>{fs.writeFileSync=real})
+ // The lost reply is recognised, but the newer drawing could not be stored.
+ const {net,proc,b,later}=await home(t)
+ net.mode='lose';await b.name(proc,'1',['Study']);net.mode=null
+ const full=only=>{fs.writeFileSync=(...a)=>{if(String(a[0]).endsWith('.tmp')&&(!only||Error().stack.includes(only)))throw Error('ENOSPC');return real(...a)}}
+ full();proc.draw([...rooms,square('3',6000)]);later()
+ assert.equal((await b.read(proc)).cloud,'unavailable')
+ fs.writeFileSync=real
+ // Only the travelled floor could not be stored.
+ const two=await home(t)
+ full('append')
+ await drive(two.proc,Array.from({length:20},(_,i)=>[i*200,0]));two.later()
+ assert.equal((await two.b.read(two.proc)).cloud,'unavailable')
+ fs.writeFileSync=real
+ await drive(two.proc,Array.from({length:20},(_,i)=>[i*200,0]),Date.now()+70000);two.later()
+ assert.equal((await two.b.read(two.proc)).cloud,'saved')
+ assert.ok(Object.keys(row(two.net).grid.cells).length>30)
+})
+test('an unreadable row under our own version is checked once a minute, not on every read',async t=>{
+ const {net,proc,b,later}=await home(t)
+ net.mode='lose';await b.name(proc,'1',['Study']);net.mode=null
+ net.db.exec("UPDATE sweep_floors SET value='"+'A'.repeat(500)+"'")
+ later();const before=net.log.length
+ for(let i=0;i<5;i++)assert.equal((await b.read(proc)).cloud,'conflict')
+ assert.equal(net.log.length,before+1)
 })
