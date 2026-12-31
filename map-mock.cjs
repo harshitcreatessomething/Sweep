@@ -26,6 +26,12 @@ if(process.env.SWEEP_MOCK){
  Object.assign(cloud.data,data);cloud.slow=slow
 }
 global.fetch=async(url,options)=>{
+ // The second cleaning log is a plain GET with its own answer.
+ if(!options.body){
+  const known=new URL(url).pathname.endsWith('/dln/api/log/clean_result/list')
+  cloud.sent.push('GetCleanResults');cloud.asked={url:String(url),options}
+  return {ok:known&&!cloud.down.has('GetCleanResults'),status:500,json:async()=>cloud.data.GetCleanResults??{code:0,data:[]}}
+ }
  const packet=JSON.parse(options.body),name=packet.cmdName??packet.td
  cloud.sent.push(name)
  if(cloud.slow[name])await new Promise(resolve=>setTimeout(resolve,cloud.slow[name]))

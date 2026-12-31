@@ -658,7 +658,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  // Yeedi's own log of the last cleanings. A plain read with its own address.
  async function log(){
   if(!bot||!verified)fail('Select your Cube first.')
-  return require('./cube-log.cjs').parse(await transport(bot,'GetCleanLogs',{count:0},AbortSignal.timeout(9000),'lg/log.do'))
+  const {read,results}=require('./cube-log.cjs'),current=bot
+  return read(()=>transport(current,'GetCleanLogs',{count:0},AbortSignal.timeout(9000),'lg/log.do'),()=>results(current,AbortSignal.timeout(9000)))
  }
  const settingsClient=hosted?.cubeSettings?{...require('./cube-settings.cjs').cube(direct),direct}:null
  const zoneClient=hosted?.cubeSettings?require('./zone-edit.cjs').editor({...direct,map:planner.activeMap,refresh:readZones,

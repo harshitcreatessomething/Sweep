@@ -353,3 +353,36 @@ test('an owner can add a weekly clean alongside a read-only one-time Yeedi job',
  assert.equal(view.outcome,'confirmed');assert.equal(view.items.length,2)
  assert.deepEqual(writes.map(x=>x.act),['add']);assert.deepEqual(rows[0],one)
 })
+
+test('an empty log is filled from the second one, whose address stays on the server',async t=>{
+ const {person}=await home(t,{cubeSettings:false,enableRemote:false}),ask=await person('one@example.com')
+ const day=1700000000,row={ts:day,last:600,area:12,type:'auto',stopReason:1,id:'secret@1',imageUrl:'https://private.invalid/a'}
+ const seen={at:day*1000,seconds:600,area:12,kind:'home',end:'finished'}
+ cloud.data.GetCleanLogs={ret:'ok',logs:[]}
+ cloud.data.GetCleanResults={code:0,data:[row,{...row,ts:(day+9000)*1000}]}
+ assert.deepEqual((await ask({op:'cubeLog'})).rows,[{...seen,at:(day+9000)*1000},seen])
+ const {url,options}=cloud.asked
+ assert.match(url,/^https:\/\/portal-[a-z]+\.ecouser\.net\/app\/dln\/api\/log\/clean_result\/list\?/)
+ assert.equal(options.redirect,'error');assert.ok(!options.method&&options.signal)
+ // Anything unusable leaves the first answer as it was, and says nothing about the address.
+ for(const bad of [{code:500,data:[row]},{code:0},{code:0,data:{}},null]){cloud.data.GetCleanResults=bad;assert.deepEqual(await ask({op:'cubeLog'}),{rows:[]})}
+ cloud.down.add('GetCleanResults');assert.deepEqual(await ask({op:'cubeLog'}),{rows:[]})
+ // A first list with runs is enough.
+ cloud.sent.length=0;cloud.data.GetCleanLogs={ret:'ok',logs:[row]}
+ assert.deepEqual((await ask({op:'cubeLog'})).rows,[seen]);assert.ok(!cloud.sent.includes('GetCleanResults'))
+ assert.deepEqual(cloud.writes(),[])
+})
+
+test('the second log keeps the sign-in out of its errors and the test record',async()=>{
+ const {results}=require('./cube-log.cjs'),{shape}=require('./visit.cjs'),before=global.fetch,notes=[]
+ const bot={continent:'na',country:'CA',uid:'user-1',user_access_token:'token-1',did:'device-1',res:'r',resource:'r',
+  sweepNote:(name,data)=>{notes.push(name+shape(data));return (msg,e)=>notes.push(shape(msg)+JSON.stringify(e??null)+(e?.stack??''))}}
+ try{
+  for(const answer of [()=>{throw Object.assign(Error('failed for https://x/?token-1'),{cause:'token-1'})},()=>({ok:false,status:403}),()=>({ok:true,json:async()=>({code:0,data:[{id:'device-1',ts:5}]})})]){
+   global.fetch=async url=>answer(url)
+   await results(bot).catch(e=>notes.push(String(e.stack)+JSON.stringify(e)))
+  }
+  assert.ok(notes.length>=7);assert.doesNotMatch(notes.join(),/token-1|device-1|user-1/)
+  await assert.rejects(results({...bot,continent:'x.example.com/'}))
+ }finally{global.fetch=before}
+})
