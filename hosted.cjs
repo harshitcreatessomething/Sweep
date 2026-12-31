@@ -787,6 +787,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     try{return send(200,await r.client.handle({op:'firmware'}))}
     catch{return send(503,{error:'No update details received. Check that your Cube is online.'})}
    }
+   if(q.op==='cubeLog'){
+    if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
+    if(!limit(hash('cube-log',r.gate.id),12))return send(429)
+    const rows=await r.client.log().catch(()=>null)
+    if(sessions.get(token)!==s)return send(401)
+    return rows?send(200,{rows}):send(503,{error:'Yeedi did not send the log. Try again later.'})
+   }
    // Settings, sounds and station jobs of the Cube itself. Owner only, one at a time. They
    // never hold back Stop: a Stop ends the wait and drops a change that was not sent yet.
    if(['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op)){

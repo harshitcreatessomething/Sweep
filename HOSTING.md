@@ -203,6 +203,20 @@ A single-use plan expires in one minute and requires a fresh control ticket. Swe
 
 Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_browser.py` from the root with the normal test dependencies. The browser fixture intercepts every request.
 
+### Settings, schedules and the cleaning log on the Cube
+
+`SWEEP_CUBE_SETTINGS=1` gives the hosted owner the **Cube settings**, schedules that the Cube keeps, station jobs and part counters. It needs the remote switch too. It is off by default, and guests never get it. The write formats come from the pinned `ecovacs-deebot` library and, for schedules, from an open project for another model. None has been tried on a real Cube. See `docs/FIRST-RUN-TOGETHER.md` for the order of a supervised test.
+
+Each change reads the present value, refuses if it is not the one the page showed, sends one write and reads again. The page shows what the Cube reports. A lost answer is reported as unconfirmed and never sent again. A Stop, sign-out or newer command drops a change that was not sent yet. Station jobs and turning on automatic firmware updates need an idle Cube on its dock.
+
+**A schedule starts the Cube by itself.** It stays on the Cube after signing out, after turning this switch off and after a rollback. Delete schedules in Sweep or in the Yeedi app before you stop using either.
+
+The cleaning log needs no switch. It reads the last cleanings that Yeedi keeps, without rooms, IDs or picture addresses, when the owner opens **Cleaning history**.
+
+Every page carries a label of its own version. An open page that sees another label in a reading offers **Update now**. It never reloads by itself, so Stop stays on the screen.
+
+Run `node --test cube-settings-test.cjs tests/cube-schedule.cjs tests/cube-schedule-flow.cjs` and `python tests/cube_browser.py`.
+
 ### Public introduction, demo, help and privacy
 
 The hosted service and Render edge serve `/about`, `/privacy` and `/support` before sign-in. These pages use the saved language choice or the browser language. They load no external assets. Privacy and support use no scripts. Verify their links and contact details while signed out.

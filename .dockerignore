@@ -43,6 +43,8 @@
 !web-cube.js
 !web-schedule.js
 !cube-settings.cjs
+!cube-log.cjs
+!web-log.js
 !cube-schedule.cjs
 !insights.cjs
 !web-insights.js

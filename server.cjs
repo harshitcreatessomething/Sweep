@@ -17,8 +17,8 @@ async function exchange(bot,name,data={},signal){
  if(inspectOnly&&!name.startsWith('get'))fail('Read-only session. Robot commands are disabled.')
  return transport(bot,name,data,signal)
 }
-async function transport(bot,name,data,signal){
- const session=bot.ecovacs, command=new Cmd(name,structuredClone(data))
+async function transport(bot,name,data,signal,api){
+ const session=bot.ecovacs, command=new Cmd(name,structuredClone(data),api)
  const params=Cmd.getRequestObject(session,command)
  const url=Cmd.getRequestUrl(session,command,params)
  if(!url.startsWith('https://'))fail('Secure endpoint unavailable.')
@@ -641,8 +641,13 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    return found&&{mid:String(found.mid),rooms:found.rooms.map(({id,name})=>({id,name:String(name??'')}))}
   }
  }
+ // Yeedi's own log of the last cleanings. A plain read with its own address.
+ async function log(){
+  if(!bot||!verified)fail('Select your Cube first.')
+  return require('./cube-log.cjs').parse(await transport(bot,'GetCleanLogs',{count:0},AbortSignal.timeout(9000),'lg/log.do'))
+ }
  const settingsClient=hosted?.cubeSettings?{...require('./cube-settings.cjs').cube(direct),direct}:null
- return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
+ return {handle,secret,monitor,disconnect,...(settingsClient?{cube:settingsClient}:{}),...(hosted?{log}:{}),...(hosted?.remote?{remote,prepareSurvey,checkRooms,checkActiveFloor,hasLiveOutline}:{}),...(hosted?{deviceIdAt:i=>devices[i]?.did,session:()=>api?.getAccountSession(),floor:()=>book,coverage:()=>coverage,identity:()=>api?.uid,device:()=>bot?.ecovacs.vacuum.did}: {robot:()=>bot})}
 }
 module.exports={journal,accessAudit,controller,request,exchange,actions}
 if(require.main===module){

@@ -20,8 +20,10 @@ function language(notices){
  // phrases side by side. Rebuild the exact shared table before first use.
  const keys=Object.keys(visible)
  const columns=[0,1,2,3,4].map(i=>keys.map(key=>visible[key][i]))
- const safe=JSON.stringify([keys,...columns]).replaceAll('<','\\u003c')
- const unpack='(([keys,...columns])=>Object.fromEntries(keys.map((key,i)=>[key,columns.map(col=>col[i])])))('+safe+')'
+ // A future translation containing a pipe keeps its column as an array.
+ const packed=[keys,...columns].map(values=>values.some(v=>v.includes('|'))?values:values.join('|'))
+ const safe=JSON.stringify(packed).replaceAll('<','\\u003c')
+ const unpack='(([keys,...columns])=>Object.fromEntries(keys.map((key,i)=>[key,columns.map(col=>col[i])])))('+safe+'.map(c=>Array.isArray(c)?c:c.split("|")))'
  return '<script>'+source(path.join(__dirname,'web-language.js')).replace('/*SWEEP_TEXT*/',()=>unpack)+'</script>'
 }
 function build({notices=false}={}){
@@ -41,7 +43,7 @@ function build({notices=false}={}){
  source(path.join(__dirname,'web-shortcuts.js'))+'\n'+source(path.join(__dirname,'start-result.js'))+'\n'+source(path.join(__dirname,'connection-doctor.js'))+'\n'+
  script.replace('/*INSIGHTS*/',()=>insightRules()+source(path.join(__dirname,'web-insights.js')))
  .replace('/*ZONE_DRAWING*/',()=>source(path.join(__dirname,'web-zone.js')))
- .replace('/*CUBE_PANEL*/',()=>source(path.join(__dirname,'web-cube.js')))
+ .replace('/*CUBE_PANEL*/',()=>source(path.join(__dirname,'web-cube.js'))+source(path.join(__dirname,'web-log.js')))
  .replace('/*SCHEDULE_PANEL*/',()=>source(path.join(__dirname,'web-schedule.js')))
  .replace('/*LANE_PANEL*/',()=>source(path.join(__dirname,'web-lanes.js')).replace('/*WORKER_SOURCE*/',laneWorker))+template.slice(template.indexOf('async function change('),template.indexOf('async function pair('))+
  'setZoom(1);boot();setInterval(sync,5000);document.addEventListener("visibilitychange",sync)</script>'+
