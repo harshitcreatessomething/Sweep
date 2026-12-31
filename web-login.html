@@ -953,11 +953,15 @@ let holdUntil=0
 function buttons(){
  notePress()
  const st=remoteState?.clean,idle=st==='idle',paused=st==='paused',running=['clean','cleaning','working'].includes(st)
- const go=$('go'),next=running?'Pause':paused?'Resume':'Start'
+ const go=$('go'),next=running?'Pause':paused?'Resume':'Start',changed=go.dataset.cmd!==next
  // A tap meant for Pause must not start a cleaning because the job just ended.
- if(go.dataset.cmd&&go.dataset.cmd!==next&&next!=='Pause'){holdUntil=performance.now()+1500;setTimeout(buttons,1510)}
- go.dataset.cmd=next
- go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
+ if(changed&&go.dataset.cmd&&next!=='Pause'){holdUntil=performance.now()+1500;setTimeout(buttons,1510)}
+ // Safari drops a click if the pressed icon or text is replaced before release.
+ // Redraw a label only when it changes, never on an ordinary status refresh.
+ if(changed){
+  go.dataset.cmd=next
+  go.innerHTML=(running?pauseIcon:play)+(running?'Pause':paused?'Resume':'Clean all')
+ }
  const offDock=remoteState?.dock==='not charging',dockKnown=offDock||remoteState?.dock==='charging'
  const current=controlTicket&&!document.hidden&&Date.now()<ticketUntil
  const locked=busy||!!expect||!current
@@ -970,7 +974,8 @@ function buttons(){
  $('controlNote').textContent=note
  $('driveReady').textContent=note||(!idle?'Steering needs an idle Cube.':!offDock?'Steering is disabled on the dock.':arm.checked?'Steering enabled for '+remaining+'s.':'Confirm you can see the Cube to enable steering.')
  go.disabled=!running&&(performance.now()<holdUntil||activeView===1||locked||!dockKnown||!idle&&!paused)
- panel.querySelector('[data-cmd="Stop"]').lastChild.textContent=activeView===4?'Stop all':'Stop'
+ const stopText=panel.querySelector('[data-cmd="Stop"]').lastChild,stopLabel=activeView===4?'Stop all':'Stop'
+ if(stopText.textContent!==stopLabel)stopText.textContent=stopLabel
  panel.querySelector('[data-cmd="Dock"]').disabled=activeView===1||locked||!offDock||!idle&&!paused&&!running
  for(const el of cleanPane.querySelectorAll('[data-cmd]'))el.disabled=locked||!idle||el.id==='begin'&&!dockKnown
  for(const el of drivePane.querySelectorAll('[data-cmd]'))el.disabled=el.dataset.cmd!=='Brake'&&(busy||!canSteer||!arm.checked)
