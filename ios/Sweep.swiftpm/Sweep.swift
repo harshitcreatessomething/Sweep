@@ -276,9 +276,11 @@ struct Plan: View {
         })
         .clipped()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rooms ? "Floor plan, " + frame.mapSummary : "Reported walls")
+        .accessibilityLabel(rooms ? "Floor plan, " + frame.mapSummary :
+                            (frame.walls.isEmpty ? "No reported walls" : "Reported walls"))
         .accessibilityValue(mapValue)
-        .accessibilityHint("Swipe up or down to zoom. Use Rooms to hear names and sizes.")
+        .accessibilityHint(frame.directory("").isEmpty ? "Swipe up or down to zoom." :
+            "Swipe up or down to zoom. Use Rooms to hear names and sizes.")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: scale = min(5, scale + 0.5)
@@ -554,10 +556,14 @@ struct Dashboard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !stale, let level = frame.battery, (0...100).contains(level) {
-                    Label("\(level)%",systemImage:"battery.\(min(100,max(0,level/25*25)))percent")
-                        .foregroundStyle(palette.accent).monospacedDigit().fixedSize()
-                        .accessibilityLabel("Battery")
-                        .accessibilityValue("\(level) percent")
+                    ViewThatFits(in: .horizontal) {
+                        Label("\(level)%", systemImage: "battery.\(level/25*25)percent").fixedSize()
+                        Text("Battery \(level)%").fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(palette.accent).monospacedDigit().layoutPriority(1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Battery")
+                    .accessibilityValue("\(level) percent")
                 }
             }
             HStack(spacing: 12) {
