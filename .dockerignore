@@ -54,3 +54,7 @@
 
 !web-language.js
 !ios/Sweep.swiftpm/SweepText.json
+!web-demo.cjs
+!web-demo-api.js
+!web-demo-launch.html
+!web-demo.html

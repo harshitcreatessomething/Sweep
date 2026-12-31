@@ -40,7 +40,14 @@ These addresses use the app’s current host. Verify both on the approved public
 
 ## App Review notes for the submission owner
 
-Supply a working, isolated demo environment or dedicated review access through App Store Connect. Explain how to get past verification, inspect a synthetic map, review history, open Checks and exercise deletion without controlling a household robot. Document which hardware, regions and service features the submission supports. The current offline layout fixture is a developer test and does not provide review access.
+On the signed-out Sweep page, choose **Try demo**. No account, verification code or Cube is needed. The initial sign-in page must load first. The demo then runs in memory in an isolated frame.
+
+1. Choose **Clean all**. Watch the marker visit the rooms. Use **Pause**, **Resume**, **Stop** and **Dock** to see the simulated responses.
+2. Choose **3D**, inspect the marked zones, and return to the flat map. Review an area from **Clean** or plan the rooms suggested in **Today**.
+3. Choose **Show fault** to simulate a tangled brush. Open **Checks**, run the checks and choose **Clear fault**. Expand **Cleaning history** and replay a previous run.
+4. Choose **Exit demo** to return to sign-in and discard the simulation. Exported pictures are marked Demo.
+
+The demo has no account deletion, device login or widget connection. Arrange separate, isolated access for any review of those features. Verify the demo on a release build before submission.
 
 ## Decisions and materials Harshit still needs to provide
 
