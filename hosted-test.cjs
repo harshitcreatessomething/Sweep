@@ -57,6 +57,10 @@ test('HTTPS proxy, verified accounts, cross-device edits, isolation and expiry',
  const current=(await A(read)).coverage
  assert.equal(current.rooms.length,2)
  assert.equal((await A({op:'route',ids:['1'],base:'0',revision:current.revision})).after,2)
+ const priority=await A({op:'route',ids:['1','0'],base:'0',graph:current.graph,focus:['0']})
+ assert.deepEqual(priority.ids,['0','1'])
+ await A({op:'route',ids:['1'],base:'0',graph:current.graph+1,focus:['1']},400)
+ await A({op:'route',ids:['1'],base:'0',graph:current.graph,focus:['0']},400)
  await A({op:'route',ids:['99'],base:'0',revision:current.revision},400)
  await A({op:'diagnostics',batch:99},400)
  const reports=[]

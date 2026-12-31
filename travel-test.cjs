@@ -92,3 +92,14 @@ test('idle and paused locations expire, stay ephemeral and never cross floors',a
  assert.deepEqual(c.location('8'),{x:50,y:40,age:0})
  assert.equal(writes,0);c.close();assert.equal(c.location('8'),null)
 })
+
+test('room priority breaks ties without increasing the minimum number of crossings',()=>{
+ const rooms=[{id:'0',links:['1','2']},{id:'1',links:['0']},{id:'2',links:['0']}]
+ const plan=optimize(rooms,['0','1','2'],'0',['2'])
+ assert.deepEqual(plan.ids,['0','2','1'])
+ assert.equal(plan.before,4)
+ assert.equal(plan.after,4)
+ assert.equal(plan.priorityBefore,3)
+ assert.equal(plan.priorityAfter,1)
+ assert.throws(()=>optimize(rooms,['1'],'0',['2']))
+})

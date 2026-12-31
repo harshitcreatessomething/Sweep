@@ -156,3 +156,54 @@ test('travel history from a second browser adds cells without double counting or
  assert.equal(saved.last,25)
  t.close()
 })
+test('cold start retries only a session lookup, never credentials, edits or robot commands',async()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('async function requestFloor'),html.indexOf('async function api(q)'))
+ const welcome={}
+ let sent=[],responses=[]
+ const request=new Function('fetch','setTimeout','$','tabBinding',source+';return requestFloor')(
+  async(path,options)=>{
+   assert.equal(path,'/floor')
+   sent.push(JSON.parse(options.body))
+   const response=responses.shift()
+   if(response instanceof Error)throw response
+   return response
+  },done=>done(),()=>welcome,'test')
+ for(const failure of [{status:502},{status:503},{status:504},Error('timeout')]){
+  sent=[];responses=[failure,{status:200}]
+  assert.equal((await request({op:'session'},'test')).status,200)
+  assert.equal(welcome.textContent,'Waking Sweep…')
+  assert.deepEqual(sent,Array(2).fill({op:'session',binding:'test'}))
+ }
+ for(const op of ['login','verify','edit','select','restoreMap','control','logout']){
+  sent=[];responses=[Error('timeout'),{status:200}]
+  await assert.rejects(request({op},'test'),/timeout/)
+  assert.equal(sent.length,1)
+ }
+ sent=[];responses=[{status:429}]
+ assert.equal((await request({op:'session'},'test')).status,429)
+ assert.equal(sent.length,1)
+ sent=[];responses=[Error('timeout'),Error('offline')]
+ await assert.rejects(request({op:'session'},'test'),/offline/)
+ assert.equal(sent.length,2)
+})
+test('unreadable browser storage cannot overwrite the saved map or another Cube’s backup',()=>{
+ const html=require('./web-page.cjs').page()
+ const source=html.slice(html.indexOf('let tabBinding,cacheKey'),html.indexOf("const account=$('account')"))
+ let blocked=false
+ const store=new Map([['sweep.map.v1.a','saved-a'],['sweep.map.v1.b','saved-b']])
+ const {readBackup,saveBackup}=new Function('localStorage','$',source+';return {readBackup,saveBackup}')({
+  getItem(key){if(blocked)throw Error('unavailable');return store.get(key)},
+  setItem:(key,value)=>store.set(key,value)
+ },()=>({}))
+ assert.equal(readBackup('a'),'saved-a')
+ blocked=true
+ assert.equal(readBackup('b'),undefined)
+ blocked=false
+ saveBackup({value:'incomplete',version:1})
+ assert.equal(store.get('sweep.map.v1.a'),'saved-a')
+ assert.equal(store.get('sweep.map.v1.b'),'saved-b')
+ assert.equal(readBackup('b'),'saved-b')
+ saveBackup({value:'merged-b',version:2})
+ assert.equal(store.get('sweep.map.v1.b'),'merged-b')
+})

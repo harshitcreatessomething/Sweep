@@ -134,7 +134,15 @@ header{background:#f0f4fb;border:none}
 #plan polygon.included[role=button]{stroke:#2455db;stroke-width:3}
 #plan polygon.excluded{fill-opacity:.35}
 #plan polygon:focus-visible[role=button]{stroke:#2455db}
-#targets button{overflow-wrap:anywhere}
+#targets button,#routeView #result{overflow-wrap:anywhere}
+#routeView select{min-width:0;width:100%;font-size:16px;text-overflow:ellipsis}
+#routeView .between{flex-wrap:wrap;gap:4px}
+#routeView .link{min-height:44px;padding:0 4px}
+#routeView h2{margin:0}
+#routeView #compare{margin-top:14px;width:100%}
+#routeView #result:not(:empty){background:#edf3ff;border-radius:14px;padding:14px;color:#19366b;white-space:pre-line;line-height:1.55}
+#targets button[aria-pressed=true] .swatch{background:#2455db;color:white}
+#routeView #routeCount{font-size:14px;font-weight:600}
 #canvas{position:relative}
 #cubePin{position:absolute;pointer-events:none;width:22px;height:22px;border:2px solid white;border-radius:50%;background:#2455db;box-shadow:0 1px 5px #10292080,0 0 0 6px #2455db50;transform:translate(-50%,-50%)}
 #cubePin:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#ffffff}
@@ -165,12 +173,20 @@ header{background:#f0f4fb;border:none}
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
+<button hidden class="primary" id="retrySession">Try again</button>
 <button hidden id="back">Sign out</button></section>
 <!--client-->
 let tabBinding,cacheKey,backupVersion,recovering=false
 const backupKey=id=>id?'sweep.map.v1.'+id:null
 function readBackup(id){
- try{return localStorage.getItem(backupKey(id))||undefined}catch{return undefined}
+ // Only authorize writes after reading this device's existing copy successfully.
+ cacheKey=backupVersion=undefined
+ if(!id)return
+ try{
+  const key=backupKey(id),value=localStorage.getItem(key)
+  cacheKey=key
+  return value||undefined
+ }catch{return undefined}
 }
 function saveBackup(packet){
  if(!packet||!cacheKey)return
@@ -194,7 +210,15 @@ summary.querySelector('#portrait').append(portrait)
 const toolsPanel=document.createElement('section')
 toolsPanel.id='toolsPanel'
 toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><button aria-pressed="true">Rooms</button><button aria-pressed="false">Route</button><button aria-pressed="false">Checks</button></div>
-<section id="routeView" hidden><h2>Plan a route</h2><p>Tap rooms on the map or list in order. Comparing routes won’t move your Cube.</p><label>Start and finish<select id="baseRoom"></select></label><div id="targets"></div><button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p></section>
+<section id="routeView" hidden><h2>Plan a route</h2>
+<p>Tap rooms in order. This preview won’t move your Cube.</p>
+<label>Start and finish<select id="baseRoom"></select></label>
+<div class="between"><span id="routeCount"></span><button class="link" id="routeAll">Select all</button></div>
+<div id="targets"></div>
+<label id="priorityRow" hidden>Priority room<select id="priorityRoom" aria-describedby="priorityHelp"></select></label>
+<small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
+<button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
+<button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
 <section id="checksView" hidden><div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
 <p id="fwResult" role="status"></p>
@@ -235,9 +259,37 @@ pickRoom=function(room){
  $('targets').children[i]?.click()
 }
 new MutationObserver(highlightRoute).observe($('plan'),{childList:true})
+let suggestedOrder=null
+function clearPlan(){
+ comparison++;suggestedOrder=null
+ $('useOrder').hidden=true;$('result').textContent=''
+}
+$('routeAll').onclick=()=>{
+ const rooms=cover.rooms||[]
+ chosen=chosen.length?[]:rooms.slice(0,12).map(r=>r.id)
+ clearPlan();routes(false)
+}
+$('useOrder').onclick=()=>{
+ if(!suggestedOrder)return
+ const prior=chosen
+ chosen=suggestedOrder
+ clearPlan();routes(false)
+ suggestedOrder=prior
+ $('useOrder').textContent=$('useOrder').textContent==='Undo order'?'Preview suggested order':'Undo order'
+ $('useOrder').hidden=false
+ $('result').textContent=chosen.map(names).join(' → ')
+}
 function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
- if(reset){chosen=[];$('result').textContent=''}
+ if(reset){chosen=[];clearPlan()}
+ const priority=$('priorityRoom'),previous=reset?'':priority.value
+ priority.replaceChildren(new Option('No preference',''))
+ if(chosen.length>1)for(const id of chosen)priority.add(new Option(names(id),id))
+ if(chosen.length>1&&chosen.includes(previous))priority.value=previous
+ $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2
+ $('routeCount').textContent=chosen.length+' selected'
+ $('routeAll').hidden=!rooms.length||(!chosen.length&&rooms.length>12)
+ $('routeAll').textContent=chosen.length?'Clear':'Select all'
  $('baseRoom').replaceChildren(new Option('Choose a room',''));$('targets').replaceChildren()
  for(const r of rooms){
   $('baseRoom').add(new Option(names(r.id),r.id))
@@ -250,7 +302,7 @@ function routes(reset){
    if(i>=0)chosen.splice(i,1)
    else if(chosen.length<12)chosen.push(r.id)
    else{$('result').textContent='Choose up to 12 rooms.';return}
-   $('result').textContent='';routes(false);$('targets').children[rooms.indexOf(r)]?.focus({preventScroll:true})
+   clearPlan();routes(false);$('targets').children[rooms.indexOf(r)]?.focus({preventScroll:true})
   }
   $('targets').append(b)
  }
@@ -259,15 +311,26 @@ function routes(reset){
  $('compare').disabled=!chosen.length||!$('baseRoom').value
  if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
 }
-$('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;$('result').textContent=''}
+$('priorityRoom').onchange=clearPlan
+$('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;clearPlan()}
 $('compare').onclick=async()=>{
- const attempt=++comparison
- const request={op:'route',base:$('baseRoom').value,ids:[...chosen],graph:cover.graph,revision:cover.revision}
+ clearPlan()
+ const attempt=comparison,priority=$('priorityRoom').value
+ const request={op:'route',base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
  $('result').textContent='Comparing routes…'
  try{
   const r=await api(request)
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
-  $('result').textContent=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')+' · '+(r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings. Your order is already shortest.')
+  const path=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')
+  const changed=r.ids.join()!==chosen.join()
+  const summary=r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Already a shortest route')
+  const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
+  $('result').textContent=summary+'\n'+path+earlier
+  if(changed){
+   suggestedOrder=[...r.ids]
+   $('useOrder').textContent='Preview suggested order'
+   $('useOrder').hidden=false
+  }
  }catch(e){if(attempt===comparison)$('result').textContent=e.message}
 }
 const families={
@@ -522,6 +585,7 @@ function positionView(){
  marker.hidden=false
 }
 function publishFrame(result){
+ window.sweepTrail?.(result)
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
  if(!result){bridge.postMessage(null);return}
@@ -556,6 +620,7 @@ $('fwCheck').onclick=async()=>{
  finally{if(session===fwSession)button.disabled=false}
 }
 function promptUser(){
+ clearPlan();$('priorityRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
@@ -571,15 +636,29 @@ function promptUser(){
  floor=selected=null;undoStack=[];redoStack=[];scan++;comparison++;cover={};chosen=[];showTravel=false;travel.replaceChildren();$('reports').replaceChildren();$('targets').replaceChildren();$('baseRoom').replaceChildren();$('result').textContent='';$('connection').textContent='';$('status').textContent='Checking Cube…';view(0)
  $('plan').replaceChildren();$('list').replaceChildren()
 }
+async function requestFloor(q,binding){
+ const post=()=>fetch('/floor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...q,binding}),signal:AbortSignal.timeout(35000)})
+ // A cold host may time out before it can check the cookie. Never replay a command.
+ if(q.op!=='session')return post()
+ try{
+  const response=await post()
+  if(![502,503,504].includes(response.status))return response
+ }catch{}
+ $('welcome').textContent='Waking Sweep…'
+ await new Promise(done=>setTimeout(done,2000))
+ if(binding!==tabBinding)throw Error('Session changed')
+ return post()
+}
 async function api(q){
  const binding=tabBinding
- const result=await fetch('/floor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...q,binding:tabBinding}),signal:AbortSignal.timeout(35000)})
+ const result=await requestFloor(q,binding)
  if(result.status===401&&q.op==='read'&&!recovering&&binding===tabBinding){
   recovering=true
   try{promptUser();await boot()}finally{recovering=false}
   return {reconnected:true}
  }
  if(result.status===401){if(binding!==tabBinding)throw Error('Session changed');promptUser();$('error').textContent='Your session changed. Reload Sweep.';throw Error('Sign in again.')}
+ if(result.status===409&&q.op==='login')throw Error('A session is already open. Reload Sweep to reconnect.')
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409)throw Error('The map changed. Cancel and reopen this room.')
@@ -599,8 +678,8 @@ async function sync(){
   if(sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
-   if(reset||cover.graph!==result.coverage.graph){comparison++;$('result').textContent=''}
-   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('result').textContent=''}
+   if(reset||cover.graph!==result.coverage.graph)clearPlan()
+   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren()}
    cover=result.coverage
    if(!selected){if(reset)routes(true);paint()}
   }
@@ -625,7 +704,12 @@ async function sync(){
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString()
  }catch{if(!main.hidden&&!recovering){controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{reading=false}
 }
+$('retrySession').onclick=()=>boot()
 async function boot(q={op:'session'}){
+ if(q.op==='session'){
+  $('retrySession').hidden=login.hidden=true
+  $('welcome').textContent='Opening Sweep…'
+ }
  $('error').textContent=''
  try{
   const result=await api(q)
@@ -635,10 +719,10 @@ async function boot(q={op:'session'}){
   if(result.verify){verification.hidden=false;$('welcome').textContent='Check your email';return}
   verification.hidden=true
   if(result.selected){
-   cacheKey=backupKey(result.cacheId)
-   const prior=readBackup(result.cacheId)
+   const prior=q.op==='session'?readBackup(result.cacheId):q.backup
+   if(cacheKey!==backupKey(result.cacheId))cacheKey=undefined
    if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
-   $('backupStatus').textContent=readBackup(result.cacheId)?'Checking saved map against your Cube…':'Waiting for map data'
+   $('backupStatus').textContent=!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''
    account.hidden=true;main.hidden=out.hidden=false;render();await sync();return}
   choices.hidden=false;choices.replaceChildren()
@@ -650,7 +734,14 @@ async function boot(q={op:'session'}){
    button.onclick=()=>boot({op:'select',index:d.index,backup:readBackup(d.cacheId)});choices.append(button)
   }
   if(allowed.length===1)await boot({op:'select',index:allowed[0].index,backup:readBackup(allowed[0].cacheId)})
- }catch(e){$('error').textContent=e.message;if(q.op==='session')promptUser()}
+ }catch(e){
+  if(q.op!=='session'){$('error').textContent=e.message;return}
+  promptUser()
+  login.hidden=true
+  $('welcome').textContent='Couldn’t reconnect'
+  $('error').textContent='Check your connection and try again to reopen your session.'
+  $('retrySession').hidden=false
+ }
 }
 for(const form of [login,verification])form.onsubmit=async e=>{
  e.preventDefault()
