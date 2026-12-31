@@ -38,3 +38,34 @@ test('200 seeded random coverage cases match a direct 10 cm grid count',()=>{
   }
  }
 })
+test('a route plan stays through map updates and clears when a room name it shows changes',async()=>{
+ const run=require('node:vm')
+ const cut=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to))
+ let cleared=0,next
+ const el=()=>({hidden:true,value:'',classList:{},style:{setProperty(){}},setAttribute(){},add(){},append(){},replaceChildren(){},lastElementChild:{}})
+ const nodes={},noop=()=>{}
+ const ctx=run.createContext({main:{hidden:false},saving:false,reading:false,importing:false,recovering:false,refreshImport:false,selected:null,
+  document:{hidden:false,createElement:el,createTextNode:noop},Option:function(){},fileEpoch:0,fwSession:0,backupVersion:undefined,undoStack:[],redoStack:[],chosen:[],fix:null,
+  cover:{rooms:[{id:'1',name:'Living room'}]},$:id=>nodes[id]??=el(),api:async()=>next,clearPlan:()=>cleared++,statusLine:()=>'',
+  highlightRoute:noop,suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop})
+ run.runInContext('var shownLabels;const roomNo=id=>Number(id)+1\n'+cut('function names(id){','function highlightRoute(){')+
+  cut('function routes(reset){',"$('priorityRoom').onchange")+
+  html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))+
+  '\nfunction render(){routes(false)}',ctx)
+ async function update(floor){
+  cleared=0;next={floor,state:null,at:0}
+  await ctx.sync()
+  assert.equal(ctx.floor,floor)
+  return cleared
+ }
+ const first={revision:1,edits:{},walls:[]}
+ ctx.floor=first;ctx.render()
+ assert.equal(await update({...first,revision:2,runs:1}),0)
+ assert.equal(await update({...first,revision:3,walls:[{points:[[0,0],[1000,0]]}]}),0)
+ // A rename saved in this tab renders without a sync.
+ ctx.floor={...ctx.floor,revision:4,edits:{1:{names:['Den']}}};cleared=0;ctx.render()
+ assert.equal(cleared,1)
+ // A rename saved elsewhere arrives by sync, and an unconfirmed floor hides custom names.
+ assert.equal(await update({...first,revision:5,edits:{1:{names:['Study']}}}),1)
+ assert.equal(await update({...ctx.floor,revision:'previous',previous:true}),1)
+})

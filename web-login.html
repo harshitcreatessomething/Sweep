@@ -366,7 +366,7 @@ function itinerary(legs){
   list.append(row)
  }
 }
-let suggestedOrder=null,shownRoute=null
+let suggestedOrder=null,shownRoute=null,shownLabels
 function clearPlan(){
  comparison++;suggestedOrder=shownRoute=null;itinerary(null);$('trip').open=false
  $('useOrder').hidden=true;$('result').textContent=''
@@ -389,7 +389,11 @@ $('useOrder').onclick=()=>{
 }
 function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
- if(reset){chosen=[];clearPlan()}
+ // A plan names rooms. Other map updates leave it; doorway changes reset it through coverage.
+ const labels=JSON.stringify(rooms.map(r=>names(r.id))),renamed=labels!==shownLabels
+ shownLabels=labels
+ if(reset)chosen=[]
+ if(reset||renamed)clearPlan()
  const priority=$('priorityRoom'),previous=reset?'':priority.value
  priority.replaceChildren(new Option('No preference',''))
  if(chosen.length>1)for(const id of chosen)priority.add(new Option(names(id),id))
@@ -908,7 +912,6 @@ async function sync(){
    if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }
   if(!selected&&!saving&&!result.same&&result.floor!==floor){
-   if(floor&&floor.revision!==result.floor?.revision)clearPlan()
    floor=result.floor;undoStack=[];redoStack=[];render()
   }
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
