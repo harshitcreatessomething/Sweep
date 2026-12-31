@@ -13,7 +13,7 @@ function extend(base,points,separate){
 }
 const moving=s=>['clean','cleaning','working'].includes(s)
 const terminal=s=>['idle','goCharge','goCharging'].includes(s)
-function coverage(read,store,clock={}){
+function coverage(read,store,clock={},first=0){
  let survey,requested=0
  // Ephemeral, one reader per robot. Never add idle positions to the cleaning record.
  const now=clock.now||Date.now
@@ -65,7 +65,8 @@ function coverage(read,store,clock={}){
   const age=latest?now()-latest.at:Infinity
   return age>=0&&age<120000?{x:latest.x,y:latest.y,age}:null
  }
- let graph=0,floorVersion=0,closed=false,mid,grid,projection,catalog=[],revision=0,pending=false,next=0,selected=false
+ // Two connections must never use the same numbers for different maps. See hosted.cjs.
+ let graph=first,floorVersion=first,closed=false,mid,grid,projection,catalog=[],revision=first,pending=false,next=0,selected=false
  // Keep decoded settings out of the shared status, floor history and route previews.
  let settings={}
  function profiles(ids,source=settings){

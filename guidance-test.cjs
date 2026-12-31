@@ -47,10 +47,10 @@ test('a route plan stays through map updates and clears when a room name it show
  const ctx=run.createContext({main:{hidden:false},saving:false,reading:false,importing:false,recovering:false,refreshImport:false,selected:null,
   document:{hidden:false,createElement:el,createTextNode:noop},avoided:new Set(),Option:function(){},fileEpoch:0,fwSession:0,backupVersion:undefined,undoStack:[],redoStack:[],chosen:[],fix:null,
   cover:{rooms:[{id:'1',name:'Living room'}]},$:id=>nodes[id]??=el(),api:async()=>next,clearPlan:()=>cleared++,statusLine:()=>'',
-  highlightRoute:noop,doctor:{read:noop},noticeVersion:noop,cubePanel:{read:noop},zoneEditor:{read:noop},testRecord:{role:noop},schedulePanel:{read:noop},suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,avoidance:noop,resetAvoidance:noop})
+  highlightRoute:noop,doctor:{read:noop},noticeVersion:noop,cubePanel:{read:noop},zoneEditor:{read:noop},testRecord:{role:noop},noStop:{},panel:{},couldStop:false,schedulePanel:{read:noop},suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,avoidance:noop,resetAvoidance:noop})
  run.runInContext('var shownLabels;const roomNo=id=>Number(id)+1\n'+cut('function reportedName(id){','function highlightRoute(){')+
   cut('function routes(reset){',"$('priorityRoom').onchange")+
-  html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))+
+  html.slice(html.indexOf('async function sync(',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))+
   '\nfunction render(){routes(false)}',ctx)
  async function update(floor){
   cleared=0;next={floor,state:null,at:0}
@@ -75,8 +75,8 @@ test('the map and room list use the Cube’s room names until one is saved in Sw
  let next
  const ctx=run.createContext({main:{hidden:false},saving:false,reading:false,importing:false,recovering:false,refreshImport:false,selected:null,chosen:[],fix:null,backupVersion:undefined,undoStack:[],redoStack:[],fileEpoch:0,fwSession:0,
   document:{hidden:false},$:id=>nodes[id]??=el(),api:async()=>next,floor:null,cover:{rooms:[],revision:0},statusLine:()=>'',clearPlan:noop,routes:noop,render:()=>drawn.push(ctx.label('6')),
-  suggestRoom:noop,doctor:{read:noop},noticeVersion:noop,cubePanel:{read:noop},zoneEditor:{read:noop},testRecord:{role:noop},schedulePanel:{read:noop},showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,resetAvoidance:noop})
- const sync=html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))
+  suggestRoom:noop,doctor:{read:noop},noticeVersion:noop,cubePanel:{read:noop},zoneEditor:{read:noop},testRecord:{role:noop},noStop:{},panel:{},couldStop:false,schedulePanel:{read:noop},showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,resetAvoidance:noop})
+ const sync=html.slice(html.indexOf('async function sync(',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))
  run.runInContext('const roomNo=id=>Number(id)+1\n'+html.slice(html.indexOf('function reportedName(id){'),html.indexOf('function highlightRoute(){'))+sync+"\nfunction label(id){return roomLabel({room:id})}",ctx)
  const floor={revision:1,edits:{},walls:[]}
  next={floor,state:null,at:0,coverage:{revision:1,floorVersion:1,rooms:[]}}

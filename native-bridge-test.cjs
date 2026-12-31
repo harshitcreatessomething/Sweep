@@ -101,12 +101,12 @@ test('a native frame carries the status age, not just a fresh page timestamp',()
 test('a failed read signals reconnection without signing out or repeating a command',async()=>{
  const events=[],requests=[]
  const window={webkit:{messageHandlers:{sweepFrame:{postMessage:v=>events.push(v)}}}}
- const code=html.slice(html.indexOf('async function sync(){'),html.indexOf("$('retrySession').onclick"))
+ const code=html.slice(html.indexOf('async function sync('),html.indexOf("$('retrySession').onclick"))
  const run=new Function('window','api',`
  let main={hidden:false},saving=false,reading=false,importing=false,document={hidden:false},
      fwSession=1,fileEpoch=1,floor=null,cover={},backupVersion,controlTicket='old',recovering=false
  let settingsKnown=true,schedulesKnown=true
- const schedulePanel={reset(){schedulesKnown=false}}
+ const schedulePanel={reset(){schedulesKnown=false}},noStop={hidden:true},panel={hidden:false},couldStop=true
  const $=()=>({hidden:true}),disarm=()=>{},resetSettings=()=>{settingsKnown=false}
  ${code}
  return async()=>{await sync();return {controlTicket,settingsKnown,schedulesKnown}}

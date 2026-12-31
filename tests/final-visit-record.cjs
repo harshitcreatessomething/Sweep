@@ -92,3 +92,16 @@ test('a malformed reply cannot make recording throw or change the next Stop',()=
  assert.match(v.text(),/ANSWER +clean_V2 code 0/)
  assert.deepEqual(stop,{act:'stop'})
 })
+
+test('renewal: protocol field names inside opaque schedule metadata are not protocol values',()=>{
+ const v=visit(()=>0),map={mid:'7',rooms:[]},sid='18000000000001'
+ const rows=[{sid,mid:'7',hour:8,minute:25,repeat:'0001000',enable:1,state:0,trigger:'app',
+  content:{name:'clean',jsonStr:'{"router":"plan","content":{"type":"auto"}}'},
+  rooms:[{code:43210}],info:{router:'876'}}]
+ const {version,items}=schedules.list(rows,map)
+ assert.ok(items[0].editable)
+ const {name,data}=schedules.build(rows,map,{do:'toggle',confirm:true,sid,version,enabled:false})
+ v.wire('getSched_V2')(reply(rows))
+ v.wire(name,data)(reply({}))
+ assert.doesNotMatch(v.text(),/43210|876/)
+})

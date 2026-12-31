@@ -333,3 +333,96 @@ for(const action of ['Stop','Pause'])test('eight-second warning needs a real hos
  t.diagnostic('elapsed and sample milliseconds '+JSON.stringify(samples))
  assert.ok(samples.some(([elapsed,at])=>elapsed<=10000&&at>=8000),'no qualifying sample at the first poll after 8 s')
 })
+
+// Follow-up for c67ab20. Run with node --test --test-name-pattern=renewal: tests/final-visit-host.cjs
+test('renewal: an uncertain Start retains its 25 second guard across a successful swap',async t=>{
+ const w=await rig(t),a=await w.phone()
+ await a(record)
+ cloud.silent.add('clean_V2')
+ assert.equal((await w.start(a)).status,400)
+ cloud.silent.clear()
+ w.expired.add('mock-1')
+ const b=await w.phone()
+ await w.advance(1000)
+ for(const phone of [a,b])assert.match((await w.start(phone)).error,/already sent/)
+ assert.deepEqual(w.attempts,['start'])
+ await w.advance(23900)
+ assert.match((await w.start(b)).error,/already sent/)
+ assert.equal((await a(stop)).ack,true)
+ assert.deepEqual(w.attempts,['start','stop'])
+ assert.deepEqual(w.delivered,['stop'])
+ assert.match((await b(copy)).text,/SENT +clean_V2 .*stop/)
+})
+
+test('renewal: a second selection cannot replace an in-flight Start or issue a duplicate',async t=>{
+ const w=await rig(t),a=await w.phone()
+ cloud.silent.add('clean_V2')
+ assert.equal((await a(stop)).status,400)
+ cloud.silent.clear()
+ await w.advance(800)
+ let b
+ const first=await w.hold('clean_V2',()=>w.start(a),async()=>{
+  b=await w.phone()
+  assert.equal((await b(read)).ticket,undefined)
+  assert.equal((await w.start(b)).status,400)
+  assert.deepEqual(w.attempts,['stop','start'])
+ })
+ assert.equal(first.ack,true)
+ await w.advance(1000)
+ assert.match((await w.start(b)).error,/already sent/)
+ assert.equal((await b(stop)).ack,true)
+ assert.deepEqual(w.delivered,['start','stop'])
+})
+
+for(const held of ['control','minute poll'])test('renewal: fresh login during an expired '+held+' must retain a working Stop path',async t=>{
+ const w=await rig(t)
+ w.moving=true
+ const a=await w.phone()
+ w.expired.add('mock-1')
+ // Establish a real failed command while the cached status is still non-null.
+ assert.equal((await a(stop)).status,400)
+ let b
+ const poll=held==='minute poll'
+ if(poll)await w.advance(20000) // finish the five post-command readings before holding tick()
+ const first=await w.hold(poll?'getBattery':'clean_V2',
+  ()=>poll?w.advance(40000):a(stop),
+  async()=>{b=await w.phone()})
+ if(!poll)assert.equal(first.status,400)
+ await w.advance(1000)
+ const next=await b(stop)
+ assert.deepEqual(w.attempts,poll?['stop','stop']:['stop','stop','stop'])
+ // A new explicit press, after the old request has settled. Never retry automatically.
+ assert.deepEqual([next.status,w.moving,w.delivered],[200,false,['stop']])
+})
+
+test('renewal: a failed status preflight on an expired connection must not discard the fresh owner',async t=>{
+ const w=await rig(t),a=await w.phone()
+ w.expired.add('mock-1')
+ const r=await w.start(a)
+ assert.equal(r.status,400)
+ assert.match(r.error,/Command cancelled/)
+ assert.deepEqual(w.attempts,[])
+ // Simulate a job already running when a second phone signs in.
+ w.moving=true
+ const b=await w.phone()
+ const latest=(await b(read)).state?.clean
+ const result=await b(stop)
+ assert.deepEqual(w.attempts,['stop'])
+ assert.deepEqual([latest,result.status,w.delivered],['clean',200,['stop']])
+})
+
+test('renewal: a distinct account on this Cube cannot supply the owner connection or read the record',async t=>{
+ const w=await rig(t),a=await w.phone()
+ await a(record)
+ w.expired.add('mock-1')
+ assert.equal((await a(stop)).status,400)
+ const other=await w.phone(helper)
+ assert.equal((await other(copy)).status,403)
+ assert.equal((await a(stop)).status,400)
+ assert.equal((await other(stop)).ack,true)
+ assert.equal((await a(stop)).status,400)
+ const b=await w.phone()
+ assert.equal((await a(stop)).ack,true)
+ assert.equal((await b(copy)).on,true)
+ assert.deepEqual(w.delivered,['stop','stop'])
+})

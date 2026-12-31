@@ -360,6 +360,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubePart h3{margin:20px 0 8px}
 #cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 #cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
+#noStop{margin:12px 16px;padding:14px 16px;border-radius:14px;background:var(--stop);color:var(--on-brand);font-weight:700}
 #cubeRead,#cubeLog button,#testRecord button{min-height:44px;margin-top:10px}
 #testRecord textarea{width:100%;margin-top:10px;font:12px/1.4 ui-monospace,monospace}
 #cubeLog h3{margin:22px 0 4px}
@@ -1953,6 +1954,7 @@ function updateRemote(result,sent){
  if(todayCard.parentNode!==home){if(controls)home.prepend(todayCard);else toolsPanel.after(todayCard)}
  todayCard.hidden=!controls&&activeView!==0
  panel.hidden=!controls&&result.canStop!==true
+ couldStop=!panel.hidden
  cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
  driveTab.hidden=!controls||!ownsMap()
  spot.hidden=driveTab.hidden||result.zoneEnabled!==true
@@ -2376,8 +2378,13 @@ async function api(q){
 }
 /*END_LIVE*/
 /*TRANSPORT*/
-let caughtUp=-Infinity
-async function sync(){
+// Shown in place of Stop while the page reconnects. The Cube may be moving.
+const noStop=document.createElement('p')
+noStop.id='noStop';noStop.hidden=true
+noStop.textContent='Reconnecting. To stop the Cube now, use the button on it.'
+main.prepend(noStop)
+let couldStop=false
+async function sync(followUp){
  if(main.hidden||saving||reading||importing||document.hidden)return
  reading=true
  let again=false
@@ -2385,7 +2392,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   // After a reconnection Stop comes back with the next reading. Do not wait for the poll.
-  again=result.reconnected===true
+  again=result.reconnected===true&&followUp!==true
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
   doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);/*END_LIVE*/cubePanel.read(result);zoneEditor.read(result);testRecord.role()
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
@@ -2422,7 +2429,9 @@ async function sync(){
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString(document.documentElement?.lang||undefined)
  }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/schedulePanel.reset();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{
   reading=false
-  if(again&&performance.now()-caughtUp>4000){caughtUp=performance.now();void sync()}
+  noStop.hidden=!couldStop||!panel.hidden
+  // One extra reading for each interruption. After that the poll takes over again.
+  if(again)void sync(true)
  }
 }
 /*LIVE_ONLY*/

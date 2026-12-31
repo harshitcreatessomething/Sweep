@@ -99,13 +99,17 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  function withdraw(id){
   for(const peer of [...sessions.values()])if(peer.guest&&peer.grant===id)forget(peer)
  }
+ // A page keeps the map numbers it was shown. A renewed connection counts from another
+ // million, so an old room choice can never match a newer map by accident.
+ let connections=0
  function start(country,saved,member){
   let mapStore
-  const hosted={remote,zones,cubeSettings:cubed,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
+  const first=connections++%1e6*1e6
+  const hosted={first,remote,zones,cubeSettings:cubed,track:()=>mapStore,deviceId:saved?.deviceId||crypto.randomBytes(16).toString('hex'),open(uid,did){
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    mapStore=boxes.cache(alias,floorStore(country,uid,alias))
-   return book(mapStore,Date.now)
+   return book(mapStore,Date.now,first)
   }}
   return {guest:member?.email,grant:member?.id,expires:member?.until??Infinity,role:member?.role??'owner',client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
@@ -375,6 +379,18 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
  let stopping=false,retired=false
+ // Take the connection of a newer sign-in to the same account and Cube when the old one no
+ // longer works. Never while a command or a reading is open on the old one.
+ function renewed(r){
+  const {spare}=r
+  if(!spare||r.busy||r.gate.pending)return
+  r.spare=null
+  if(r.state&&!r.failed||spare.s.closed||r.erasing||!r.users.size)return spare.client.disconnect()
+  r.client.disconnect()
+  Object.assign(r,{client:spare.client,archive:spare.archive,state:spare.state,at:spare.at,cloud:null,startWatch:null,failed:false})
+  for(const peer of r.users){peer.client=r.client;peer.plan=peer.schedules=peer.cubePass=null;peer.tickets?.clear()}
+  if(r.visit)r.client.note(r.visit.wire)
+ }
  function forget(s){
   if(s.closed)return
   sessions.delete(s.token)
@@ -388,7 +404,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const gate=r.gate
     gate.peers.delete(r)
     if(!gate.peers.size&&gate.startUntil>now())starts.set(gate.id,gate.startUntil)
-    active.delete(r.id);r.client.disconnect()
+    active.delete(r.id);r.client.disconnect();r.spare?.client.disconnect();r.spare=null
    }
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
@@ -424,7 +440,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(current()&&r.state)void syncCloud(r)
     // Another server may have deleted this account's data. Notice within a minute.
     if(archive&&current()&&await deleted(r,client).catch(()=>false)&&current())retire(r)
-   }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
+   }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false;renewed(r)})
   }
  }
  const timer=setInterval(tick,60000);timer.unref()
@@ -713,21 +729,20 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
      // So can one whose last command failed: an expired account cannot stop the Cube.
-     if((!robot.state||robot.failed)&&!robot.busy&&!robot.gate.pending){
-      robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now();robot.failed=false
-      for(const peer of robot.users)peer.client=s.client
-      if(robot.visit)robot.client.note(robot.visit.wire)
-     }else{s.client.disconnect();s.client=robot.client}
+     // While a command or reading is still open, the new connection waits for its end.
+     robot.spare?.client.disconnect()
+     robot.spare={s,client:s.client,archive:s.archive,state,at:now()}
+     s.client=robot.client
     }
     else{
-     robot={id,gate:interlock(s.client.device()),country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
+     robot={id,gate:interlock(s.client.device()),settled(){renewed(this)},country:s.country,archive:s.archive,users:new Set(),client:s.client,state,at:now(),since}
      const gate=robot.gate
      if(starts.has(gate.id)){gate.startUntil=starts.get(gate.id);starts.delete(gate.id)}
      gate.peers.add(robot)
      active.set(id,robot)
      alerts?.watch(robot)
     }
-    robot.users.add(s);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
+    robot.users.add(s);renewed(robot);s.robot=robot;s.cacheId=s.devices.find(d=>d.index===q.index).cacheId
     if(asked){
      await asked
      if(s.closed)return send(401)

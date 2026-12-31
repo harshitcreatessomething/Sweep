@@ -91,8 +91,8 @@ const trim=(rooms,data)=>{
 }
 // A copy stamped by a clock that ran ahead must not outrank live readings.
 const when=at=>at<=Date.now()+300000?at:0
-function book(store,clock){
- let floor,data,rev=0,warning=false,run=false
+function book(store,clock,first=0){
+ let floor,data,rev=first,warning=false,run=false
  let runs,sample=0,changed=false
  // Hand off only bounded summaries. A different floor's geometry and track
  // must never be borrowed from the active cache during an archive flush.
