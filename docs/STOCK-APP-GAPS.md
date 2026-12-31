@@ -21,4 +21,4 @@ Owners like the quick setup, simple layout, room cleaning, no-go zones, per-room
 
 Still behind the stock app: schedules that run by themselves, editing no-go zones on the robot, voice assistants, notices when the app is closed.
 
-Main sources: the App Store pages of `id1509407909` in nine countries, Google Play `com.yeedi.app`, Best Buy, TechRadar, Top Ten Reviews, 9to5Google, Trusted Reviews and The Ambient.
+Main sources: the App Store pages of `id1509407909` in eight countries, Google Play `com.yeedi.app`, Best Buy, TechRadar, Top Ten Reviews, 9to5Google, Trusted Reviews and The Ambient.
