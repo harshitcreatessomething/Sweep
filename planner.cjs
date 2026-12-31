@@ -92,7 +92,8 @@ async function rooms(read,preview=false){
  return response
 }
 // Minimum doorway crossings, including the return to the chosen base room.
-function optimize(rooms,ids,base,focus=[]){
+function optimize(rooms,ids,base,focus=[],last){
+ if(last!==undefined&&(typeof last!=='string'||!ids.includes(last)))reject('Choose a final room from this route.')
  if(!Array.isArray(focus)||focus.length>12||focus.some(id=>!ids.includes(id)))reject('Choose priority rooms from this route.')
  const targets=new Set(focus)
  const near=new Map(rooms.map(r=>[r.id,new Set()]))
@@ -115,20 +116,27 @@ function optimize(rooms,ids,base,focus=[]){
  }
  const d=(i,j)=>dist.get(i).get(j)??Infinity
  if(ids.some(i=>!Number.isFinite(d(i,base))))reject('Incomplete doorway connections. Use your manual order instead.')
+ // Compute the unconstrained minimum in the same subset search. The final
+ // stop constraint applies to cleaning order, never to transit or return.
+ const lastBit=last===undefined?0:1<<ids.indexOf(last)
  const cache=new Map()
  function solve(at,mask){
-  if(!mask)return {cost:d(at,base),delay:0,priority:0,path:[]}
+  if(!mask)return {cost:d(at,base),free:d(at,base),delay:0,priority:0,path:[]}
   const key=at+':'+mask
   if(cache.has(key))return cache.get(key)
-  let best={cost:Infinity}
+  let best={cost:Infinity},free=Infinity
   for(let i=0;i<ids.length;i++)if(mask&(1<<i)){
-   const next=solve(ids[i],mask^(1<<i)),cost=d(at,ids[i])+next.cost
+   const next=solve(ids[i],mask^(1<<i)),leg=d(at,ids[i])
+   free=Math.min(free,leg+next.free)
+   if(lastBit===(1<<i)&&mask!==lastBit)continue
+   const cost=leg+next.cost
    // Same round trip? Visit more selected rooms earlier.
-   const delay=next.delay+d(at,ids[i])*(next.path.length+1)
+   const delay=next.delay+leg*(next.path.length+1)
    const remaining=next.path.reduce((n,id)=>n+Number(targets.has(id)),Number(targets.has(ids[i])))
-   const priority=next.priority+d(at,ids[i])*remaining
+   const priority=next.priority+leg*remaining
    if(cost<best.cost||cost===best.cost&&(priority<best.priority||priority===best.priority&&delay<best.delay))best={cost,priority,delay,path:[ids[i],...next.path]}
   }
+  best.free=free
   cache.set(key,best);return best
  }
  const before=ids.concat(base).reduce((s,i,k)=>s+d(k?ids[k-1]:base,i),0)
@@ -136,7 +144,7 @@ function optimize(rooms,ids,base,focus=[]){
  const delay=ids.reduce((s,id,i)=>s+d(i?ids[i-1]:base,id)*(ids.length-i),0)
  let distance=0,priorityBefore=0
  ids.forEach((id,i)=>{distance+=d(i?ids[i-1]:base,id);if(targets.has(id))priorityBefore+=distance})
- const changed=best.cost<before||best.priority<priorityBefore||best.delay<delay
+ const changed=(lastBit!==0&&ids.at(-1)!==last)||best.cost<before||best.priority<priorityBefore||best.delay<delay
  // A transit room is never added to the selected stop list. The final leg
  // returns to the base, even if it was also selected as a cleaning stop.
  const order=changed?best.path:ids
@@ -150,7 +158,7 @@ function optimize(rooms,ids,base,focus=[]){
   arrival+=crossings
   return {from,to,via:via.reverse(),crossings,arrival,kind:k===order.length?'return':'stop'}
  })
- return {before,after:best.cost,ids:order,legs,arrivalBefore:delay,arrivalAfter:best.delay,...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
+ return {before,after:best.cost,ids:order,legs,arrivalBefore:delay,arrivalAfter:best.delay,...(lastBit?{last,unconstrained:best.free}:{}),...(targets.size?{priorityBefore,priorityAfter:best.priority}:{})}
 }
 const profiles={
  Thorough:[['WorkMode','mode',0],['WaterInfo','amount',2],['Speed','speed',1],['AdvancedMode','enable',1],['CleanCount','count',2]],

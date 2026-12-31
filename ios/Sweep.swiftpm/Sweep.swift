@@ -1,29 +1,6 @@
 import SwiftUI
 import WebKit
 
-struct FloorFrame: Decodable {
-    struct Fix: Decodable {
-        let x, y, age: Double
-    }
-    struct Anchor: Decodable { let x, y, width: Double }
-    struct Room: Decodable {
-        let anchor: Anchor
-        let name: String
-        let points: [[Double]]
-    }
-    let state: String
-    let battery: Int?
-    let location: Fix?
-    let walls: [[[Double]]]
-    let rooms: [Room]
-    var received = Date()
-    enum CodingKeys: String, CodingKey { case state, battery, location, walls, rooms }
-    func age(_ now: Date) -> Int {
-        guard let location else { return 120 }
-        return Int(min(120, max(0, now.timeIntervalSince(received) + location.age / 1000)))
-    }
-}
-
 // The existing sign-in and controls stay inside their original HTTPS origin.
 // The native view receives a display frame, never a credential or control ticket.
 struct Portal: UIViewRepresentable {
@@ -62,9 +39,7 @@ struct Portal: UIViewRepresentable {
                   let bytes = try? JSONSerialization.data(withJSONObject: message.body),
                   bytes.count < 3_000_000,
                   let next = try? JSONDecoder().decode(FloorFrame.self, from: bytes),
-                  (next.walls + next.rooms.map(\.points)).allSatisfy({ line in
-                      line.allSatisfy { $0.count == 2 && $0.allSatisfy { abs($0) < 1_000_000 } }
-                  }) else { return }
+                  next.isValid else { return }
             if owner.frame == nil { owner.showing = false }
             owner.frame = next
         }
@@ -110,7 +85,27 @@ enum Finish: String, CaseIterable {
 
 struct Plan: View {
     let frame: FloorFrame
-    let age: Int
+    let date: Date
+    let showTrail: Bool
+    private var age: Int { frame.age(date) }
+    @State private var following = false
+    @State private var focus: CGPoint?
+    private var target: CGPoint? {
+        guard age < 15, let fix = frame.location else { return nil }
+        return CGPoint(x: fix.x, y: fix.y)
+    }
+    private var roomSummary: String {
+        frame.rooms.map { room in
+            guard let area = room.area, area > 0 else { return room.name }
+            return room.name + ", " + area.formatted(.number.precision(.fractionLength(1))) + " square metres"
+        }.joined(separator: ", ")
+    }
+    private func fit() {
+        following = false
+        scale = 1
+        offset = .zero
+        focus = nil
+    }
     let rooms: Bool
     let finish: Finish
     @State private var scale: CGFloat = 1
@@ -124,11 +119,12 @@ struct Plan: View {
                 let xs = points.map { $0[0] }, ys = points.map { $0[1] }
                 guard let left = xs.min(), let right = xs.max(),
                       let top = ys.max(), let bottom = ys.min() else { return }
-                let unit = max(0.01, min((size.width - 56) / max(1, right-left),
+                let unit = max(0.000001, min((size.width - 56) / max(1, right-left),
                                          (size.height - 56) / max(1, top-bottom))) * min(5, max(1, scale * pinch))
+                let centre = focus ?? CGPoint(x:(left+right)/2, y:(top+bottom)/2)
                 func project(_ x: Double, _ y: Double) -> CGPoint {
-                    CGPoint(x: size.width/2 + offset.width + drag.width + (x-(left+right)/2)*unit,
-                            y: size.height/2 + offset.height + drag.height - (y-(top+bottom)/2)*unit)
+                    CGPoint(x: size.width/2 + offset.width + drag.width + (x-centre.x)*unit,
+                            y: size.height/2 + offset.height + drag.height - (y-centre.y)*unit)
                 }
                 func line(_ points: [[Double]]) -> Path {
                     var path = Path()
@@ -139,6 +135,16 @@ struct Plan: View {
                     let palette = finish.rooms
                     for (index, room) in frame.rooms.enumerated() {
                         context.fill(line(room.points), with: .color(palette[index % palette.count]))
+                    }
+                }
+                if showTrail {
+                    for sample in frame.recent(at: date) {
+                        let p = project(sample.x, sample.y)
+                        let dot = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
+                        let elapsed = max(0, date.timeIntervalSince(frame.received))
+                        let opacity = 1 - 0.72 * (sample.age / 1000 + elapsed) / 300
+                        context.fill(dot, with: .color(finish.accent.opacity(opacity)))
+                        context.stroke(dot, with: .color(.white.opacity(opacity)), lineWidth: 1)
                     }
                 }
                 // Each reported wall is an open path. No closing strokes across doors.
@@ -183,11 +189,21 @@ struct Plan: View {
             .simultaneousGesture(DragGesture().updating($drag) { value, state, _ in
                 state = value.translation
             }.onEnded {
+                following = false
                 offset.width += $0.translation.width
                 offset.height += $0.translation.height
             })
             .clipped()
-            .accessibilityLabel("Floor plan, "+frame.rooms.map(\.name).joined(separator: ", "))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(rooms ? "Floor plan, " + roomSummary : "Reported walls")
+            .accessibilityValue("Zoom \(Int(scale * 100)) percent")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: scale = min(5, scale + 0.5)
+                case .decrement: scale = max(1, scale - 0.5)
+                @unknown default: break
+                }
+            }
             if frame.walls.isEmpty && (!rooms || frame.rooms.isEmpty) {
                 VStack(spacing:12) {
                     Image(systemName:"square.dashed").font(.system(size:36, weight:.medium))
@@ -200,10 +216,37 @@ struct Plan: View {
                 }.allowsHitTesting(false)
             }
         }
-        .overlay(alignment:.bottomTrailing) {
-            Button { scale = 1; offset = .zero } label: {
-                Image(systemName:"scope").frame(width:46,height:46)
-            }.foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3).accessibilityLabel("Fit floor").padding(16)
+        .onChange(of: target) { _, next in
+            guard following else { return }
+            if let next { focus = next } else { following = false }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            HStack(spacing: 8) {
+                Button(action: fit) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 46, height: 46).background(.white, in: Circle())
+                }.accessibilityLabel("Fit floor")
+                Button {
+                    guard let target else { return }
+                    following.toggle()
+                    if following {
+                        focus = target
+                        scale = max(2, scale)
+                        offset = .zero
+                    }
+                } label: {
+                    Image(systemName: following ? "location.fill" : "location")
+                        .frame(width: 46, height: 46)
+                        .foregroundStyle(following ? Color.white : finish.accent)
+                        .background(following ? finish.accent : Color.white, in: Circle())
+                }
+                .disabled(target == nil)
+                .opacity(target == nil ? 0.42 : 1)
+                .accessibilityLabel(following ? "Stop following robot" : "Follow robot")
+                .accessibilityHint("Centres the map on fresh positions. Drag to stop following.")
+            }
+            .foregroundStyle(finish.accent)
+            .shadow(color: finish.ink.opacity(0.10), radius: 7, y: 3).padding(16)
         }
     }
 }
@@ -211,11 +254,13 @@ struct Plan: View {
 struct Dashboard: View {
     let frame: FloorFrame
     @Binding var showing: Bool
+    @AppStorage("sweep.showTrail") private var showTrail = true
     @State private var showRooms = true
     @AppStorage("sweep.finish") private var finish: Finish = .cloud
     var body: some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let age = frame.age(tick.date)
+            let place = frame.room(at: tick.date)?.name ?? "Position received"
             let stale = tick.date.timeIntervalSince(frame.received) >= 15
             VStack(spacing:0) {
                 HStack {
@@ -227,6 +272,7 @@ struct Dashboard: View {
                     Spacer()
                     Menu {
                         Toggle("Room colours",isOn:$showRooms)
+                        Toggle("Recent positions · 5 min", isOn: $showTrail)
                         Picker("Appearance",selection:$finish) {
                             ForEach(Finish.allCases,id: \.self) { style in
                                 Text(style.rawValue).tag(style)
@@ -237,7 +283,8 @@ struct Dashboard: View {
                             .foregroundStyle(finish.accent).background(.white,in:Circle()).shadow(color:finish.ink.opacity(0.07),radius:7,y:3)
                     }.accessibilityLabel("Map layers and appearance")
                 }.padding(.horizontal,22)
-                Plan(frame:frame,age:age,rooms:showRooms,finish:finish)
+                Plan(frame:frame,date:tick.date,showTrail:showTrail,rooms:showRooms,finish:finish)
+                    .id(frame.floorVersion)
                 VStack(alignment:.leading,spacing:16) {
                     HStack {
                         VStack(alignment:.leading,spacing:4) {
@@ -251,7 +298,7 @@ struct Dashboard: View {
                         }
                     }
                     Label(age >= 120 ? "Position unavailable" :
-                            (age >= 15 || stale ? "Last seen \(age)s ago" : "Position received \(age)s ago"),
+                            (age >= 15 || stale ? "Last seen \(age)s ago" : "\(place) · \(age)s ago"),
                           systemImage:"location.fill").font(.subheadline).monospacedDigit()
                         .foregroundStyle(age < 15 && !stale ? finish.accent : finish.muted)
                     Button { showing = true } label: {

@@ -239,6 +239,8 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small id="priorityHelp" hidden>Among the shortest routes, visit this room as early as possible.</small>
 <small id="coverageHint" hidden></small>
 <button class="link" id="leastCovered" hidden></button>
+<label id="lastRow" hidden>Clean last<select id="lastRoom" aria-describedby="lastHelp"></select></label>
+<small id="lastHelp" hidden>The Cube may pass through this room earlier.</small>
 <button class="primary" id="compare">Compare routes</button><p id="result" role="status"></p>
 <details hidden id="trip"><summary>Doorway directions</summary><p>Numbered rooms are stops. “Via” rooms are for transit only.</p><ol id="legList"></ol></details>
 <button class="secondary" id="useOrder" hidden>Preview suggested order</button></section>
@@ -345,7 +347,7 @@ function suggestRoom(){
  note.textContent=range+', about '+least.percent+'% of '+names(least.id)+' has track coverage. Gaps may be furniture or missing readings.'
  note.hidden=false
  btn.textContent='Prioritize '+names(least.id)
- btn.hidden=$('priorityRoom').value===least.id
+ btn.hidden=$('priorityRoom').value===least.id||$('lastRoom').value===least.id
  btn.onclick=()=>{clearPlan();$('priorityRoom').value=least.id;suggestRoom();$('priorityRoom').focus({preventScroll:true})}
 }
 function itinerary(legs){
@@ -391,9 +393,15 @@ function routes(reset){
  const rooms=cover.rooms||[],base=$('baseRoom').value
  if(reset){chosen=[];clearPlan()}
  const priority=$('priorityRoom'),previous=reset?'':priority.value
+ const last=$('lastRoom'),previousLast=reset?'':last.value
+ last.replaceChildren(new Option('No preference',''))
+ if(chosen.length>1)for(const id of chosen)last.add(new Option(names(id),id))
+ if(chosen.length>1&&chosen.includes(previousLast))last.value=previousLast
+ $('lastRow').hidden=chosen.length<2
+ $('lastHelp').hidden=!last.value
  priority.replaceChildren(new Option('No preference',''))
- if(chosen.length>1)for(const id of chosen)priority.add(new Option(names(id),id))
- if(chosen.length>1&&chosen.includes(previous))priority.value=previous
+ if(chosen.length>1)for(const id of chosen)if(id!==last.value)priority.add(new Option(names(id),id))
+ if(chosen.length>1&&chosen.includes(previous)&&previous!==last.value)priority.value=previous
  $('priorityRow').hidden=$('priorityHelp').hidden=chosen.length<2
  suggestRoom()
  $('routeCount').textContent=chosen.length+' selected'
@@ -420,19 +428,22 @@ function routes(reset){
  $('compare').disabled=!chosen.length||!$('baseRoom').value
  if(!rooms.length)$('result').textContent='Waiting for the Cube’s room connections.'
 }
+$('lastRoom').onchange=()=>{clearPlan();routes(false)}
 $('priorityRoom').onchange=()=>{clearPlan();suggestRoom()}
 $('baseRoom').onchange=()=>{$('compare').disabled=!chosen.length||!$('baseRoom').value;clearPlan()}
 $('compare').onclick=async()=>{
  clearPlan()
  const attempt=comparison,priority=$('priorityRoom').value
- const request={op:'route',base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
+ const last=$('lastRoom').value
+ const request={op:'route',...(last?{last}:{}),base:$('baseRoom').value,ids:[...chosen],focus:priority?[priority]:[],graph:cover.graph,revision:cover.revision}
  $('result').textContent='Comparing routes…'
  try{
   const r=await api(request)
   if(attempt!==comparison||request.base!==$('baseRoom').value||request.ids.join()!==chosen.join()||request.graph!==cover.graph)return
   const path=[request.base,...r.ids,request.base].filter((id,i,a)=>id!==a[i-1]).map(names).join(' → ')
   const changed=r.ids.join()!==chosen.join()
-  const summary=r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Shortest route')
+  const extra=r.after-r.unconstrained
+  const summary=last?names(last)+' last · '+(r.before===r.after?'':r.before+' → ')+r.after+' doorway crossings\n'+(extra?extra+' extra '+(extra===1?'crossing':'crossings')+' to finish there.':'No extra crossings.'):r.after<r.before?r.before+' → '+r.after+' doorway crossings':r.after+' doorway crossings · '+(changed?'Tied for shortest':'Shortest route')
   const earlier=r.priorityAfter<r.priorityBefore?'\n'+names(priority)+' reached '+(r.priorityBefore-r.priorityAfter)+((r.priorityBefore-r.priorityAfter)===1?' crossing':' crossings')+' earlier.':''
   $('result').textContent=summary+'\n'+path+earlier
   shownRoute=r;itinerary(r.legs)
@@ -801,18 +812,25 @@ function positionView(){
  marker.classList.toggle('stale',age>=15)
  marker.hidden=false
 }
-function publishFrame(result){
- window.sweepTrail?.(result)
+function publishFrame(result,sent=Date.now()){
+ const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
  if(!result){bridge.postMessage(null);return}
- const valid=floor&&!floor.previous&&!selected
+ const valid=floor&&!floor.previous&&!selected&&!cover.waiting
+ const floorVersion=valid&&Number.isSafeInteger(cover.floorVersion)&&cover.floorVersion>0?cover.floorVersion:null
  bridge.postMessage({
+  floorVersion,trail:floorVersion?trail:[],
   state:result.state?statusLine(result.state,true):'Status unavailable',
   battery:result.state?.battery??null,
   location:valid&&fix?{x:fix.x,y:fix.y,age:Math.max(0,Date.now()-fix.time)}:null,
   walls:valid?floor.walls.map(w=>w.points):[],
-  rooms:valid?floor.rooms.filter(r=>r.closed).map(r=>({name:floor.edits[r.room]?.names?.join(' / ')||roomLabel(r),points:r.points,anchor:labelPoint(r.points)})):[]
+  rooms:valid?floor.rooms.filter(r=>r.closed).flatMap(r=>{
+   const edit=floor.edits[r.room],parts=pieces(r,edit)
+   return (parts||[r.points]).map((points,i)=>({
+    name:(parts&&edit?.names?.[i])||roomLabel(r),points,anchor:labelPoint(points),area:area(points)
+   }))
+  }):[]
  })
 }
 setInterval(()=>{if(!document.hidden&&!main.hidden)positionView()},1000)
@@ -838,7 +856,7 @@ $('fwCheck').onclick=async()=>{
 }
 function promptUser(){
  resetFiles()
- clearPlan();$('priorityRoom').replaceChildren()
+ clearPlan();$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
@@ -903,7 +921,7 @@ async function sync(){
   if(result.coverage&&result.coverage.revision!==cover.revision){
    const reset=result.coverage.floorVersion!==cover.floorVersion||JSON.stringify(result.coverage.rooms)!==JSON.stringify(cover.rooms)
    if(reset||cover.graph!==result.coverage.graph)clearPlan()
-   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren()}
+   if(reset){chosen=[];showTravel=false;$('baseRoom').value='';$('priorityRoom').replaceChildren();$('lastRoom').replaceChildren()}
    cover=result.coverage
    if(!selected){if(reset)routes(true);else suggestRoom();paint()}
   }
@@ -916,7 +934,7 @@ async function sync(){
   updateRemote(result)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age}:null
-  positionView();publishFrame(result)
+  positionView();publishFrame(result,sent)
   if(result.state?.installed)showInstalled(result.state.installed)
   $('status').textContent=statusLine(result.state,true)
   const power=result.state?.battery

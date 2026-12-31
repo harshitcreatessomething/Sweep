@@ -19,3 +19,16 @@ Use the repository's npm test on Node 24. Validate the iOS build separately in X
 ## Appearance
 
 Open Map layers and appearance to choose Cloud blue or Warm clay. The native dashboard remembers your choice on this device. The hosted controls retain their existing design.
+
+## Follow the Cube
+
+Tap the location arrow to centre the map on new readings. Drag to explore, or tap Fit floor to reset. Following stops after 15 seconds without a fresh fix. A room name appears only when a fresh position falls clearly inside one reported or edited room. VoiceOver can adjust zoom on the floor plan and reads room sizes when available.
+
+Recent positions shows up to 100 reported samples from the past five minutes of cleaning as fading dots. Gaps stay empty. The dots do not measure cleaned area. Hide them from Map layers and appearance. This preference stays on the device.
+
+Run the offline checks on a machine with Swift 5.9 or newer from the repository root.
+
+```sh
+swiftc ios/Sweep.swiftpm/FloorFrame.swift ios/Tests/TrackingChecks.swift -o /tmp/sweep-checks
+/tmp/sweep-checks
+```

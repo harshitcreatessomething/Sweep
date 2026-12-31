@@ -152,7 +152,7 @@ function coverage(read,store,clock={}){
   },
   route(q){
    if(!catalog.length||(q.graph===undefined?q.revision!==revision:q.graph!==graph)||!Array.isArray(q.ids)||!q.ids.length||q.ids.length>12||typeof q.base!=='string'||!q.ids.every(id=>typeof id==='string'))throw Error()
-   return optimize(catalog,q.ids,q.base,q.focus)
+   return optimize(catalog,q.ids,q.base,q.focus,q.last)
   },
   close(){closed=true;latest=null;clearTrack();tracker.stop(true);grid=projection=null;catalog=[]}
  }

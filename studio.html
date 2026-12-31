@@ -35,6 +35,12 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 #edit .segments button{padding-inline:3px}
 #edit .segments{margin-top:5px}
 #edit #measure{margin-top:10px}
+#targetRow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:12px}
+#targetRow input{margin:0;min-width:0;padding:10px 8px;min-height:44px}
+#targetRow button{border-radius:13px;padding-inline:10px;background:#edf3ff;color:#1740ac;font-size:14px}
+#targetResult{display:block;font-size:14px;color:#354666}
+#targetResult:not(:empty){margin-top:6px}
+#targetRow:has([aria-invalid=true])+output{color:#a62a27}
 </style>
 <header><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M33 5H17A13 13 0 0 0 4 18M3 31h16a13 13 0 0 0 13-13M30 12H18a6 6 0 0 0-6 6m-6 6h12a6 6 0 0 0 6-6"/></svg>Sweep</div><span id="badge">Map editor</span></header>
 <section id="pair" hidden><h1>Open your floor plan</h1><p>On the computer running Sweep, choose Pair a device in Report. Enter the code within two minutes.</p><form><label>Pairing code<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{8}" maxlength="8"></label><div class="actions"><button class="primary">Connect</button></div></form><p id="error" role="alert"></p></section>
@@ -52,6 +58,12 @@ label{font-size:14px;font-weight:600;display:block;margin-top:16px}input{width:1
 <div id="slide" hidden>
 <div class="between"><label for="ratio" id="ratioValue">Divider position</label><button class="link" id="balance">Balance areas</button></div>
 <div id="dividerKeys"><button id="backStep">−</button><input type="range" id="ratio" min="10" max="90" value="50" aria-label="Divider position"><button id="nextStep">+</button></div>
+<div id="targetRow">
+<label for="targetArea" id="targetLabel">Left (m²)</label>
+<input id="targetArea" inputmode="decimal" enterkeyhint="done" maxlength="10" autocomplete="off" aria-describedby="targetResult">
+<button id="previewArea" type="button">Preview</button>
+</div>
+<output id="targetResult" for="targetArea" aria-live="polite"></output>
 <p id="splitIssue" role="status"></p>
 </div>
 <div id="measure"></div><label id="firstLabel"><span>Room name</span><input id="first" maxlength="32" autocomplete="off"></label><label id="secondLabel"><span>Second area</span><input id="second" maxlength="32" autocomplete="off"></label>
@@ -80,12 +92,19 @@ function roomNo(id){return Number(id)+1}
 function roomLabel(r){return r.name||'Room '+roomNo(r.room)}
 // The Cube uses upward-positive Y. Display distance from the top on screen.
 function dividerPercent(direction,percent){return direction==='y'?100-percent:percent}
-function balancedSplit(points,direction){
+function areaTarget(value,total){
+ const text=value.trim().replace(',','.')
+ if(!/^(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)$/.test(text))return null
+ const n=Number(text)
+ return n>0&&n<total?n:null
+}
+function balancedSplit(points,direction,target=null){
  let best=null,gap=Infinity
  for(let percent=10;percent<=90;percent++){
   const halves=splitRoom(points,direction,percent)
   if(!halves)continue
-  const difference=Math.abs(area(halves[0])-area(halves[1]))
+  const difference=target===null?Math.abs(area(halves[0])-area(halves[1])):
+   Math.abs(area(halves[direction==='y'?1:0])-target)
   if(difference<gap){gap=difference;best=percent}
  }
  return best
@@ -172,7 +191,7 @@ function draw(){
    $('splitIssue').textContent=shapes?'':balancedAt===null?'Try the other direction. This cut cannot make two connected areas.':'Move the divider or tap Balance areas to keep both sides connected.'
    shapes?.forEach((points,n)=>{
     const tag=document.createElement('span')
-    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+units(area(points));tag.style.background=color(i,n);$('measure').append(tag)
+    tag.textContent=(axis?(axis==='x'?['Left','Right']:['Top','Bottom'])[n]+' · ':'')+(axis?area(points).toFixed(2)+' m²':units(area(points)));tag.style.background=color(i,n);$('measure').append(tag)
    })
    if(axis&&shapes){
     const k=axis==='x'?0:1
@@ -232,7 +251,7 @@ function draw(){
   $('undoCut').disabled=saving||!cutSteps.canUndo
   $('redoCut').disabled=saving||!cutSteps.canRedo
   $('ratio').setAttribute('aria-invalid',String(!valid))
-  $('save').disabled=saving||!valid||draft().names.some(n=>!n.trim())
+  $('save').disabled=saving||!valid||!!$('targetArea').value.trim()||draft().names.some(n=>!n.trim())
  }
 }
 $('plan').onpointermove=e=>{
@@ -247,6 +266,37 @@ $('plan').onlostpointercapture=$('plan').onpointercancel=$('plan').onpointerup=(
  if(moved)recordCut()
 }
 window.addEventListener('resize',()=>{if(floor&&!drag)draw()})
+function resetTarget(){
+ $('targetArea').value=''
+ $('targetArea').removeAttribute('aria-invalid')
+ $('targetResult').textContent=''
+}
+function previewArea(){
+ if(!selected||saving||!axis)return
+ const total=area(selected.points),target=areaTarget($('targetArea').value,total)
+ if(target===null){
+  $('targetArea').setAttribute('aria-invalid','true')
+  $('targetResult').textContent='Enter a positive area smaller than the room ('+total.toFixed(2)+' m²).'
+  return
+ }
+ const percent=balancedSplit(selected.points,axis,target)
+ if(percent===null){
+  $('targetResult').textContent='No connected split. Try the other direction.'
+  return
+ }
+ applyCut({direction:axis,position:dividerPercent(axis,percent)})
+ const actual=area(pieces(selected,draft())[0])
+ $('targetResult').textContent=(Math.abs(actual-target)<1e-8?'Exact match':'Closest connected split to '+target+' m²')+
+  ' · '+(axis==='x'?'Left':'Top')+' '+actual.toFixed(2)+' m²'
+ $('targetArea').blur()
+}
+$('previewArea').onclick=previewArea
+$('targetArea').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();previewArea()}}
+$('targetArea').oninput=()=>{
+ $('targetArea').removeAttribute('aria-invalid')
+ $('targetResult').textContent=$('targetArea').value.trim()?'Preview the nearest connected split before saving.':''
+ draw()
+}
 function render(){
  const complete=floor?.rooms.filter(r=>r.closed)||[]
  $('total').textContent=complete.length?complete.length+(complete.length===1?' room · ≈ ':' rooms · ≈ ')+units(complete.reduce((sum,r)=>sum+area(r.points),0)):''
@@ -270,6 +320,8 @@ function render(){
  draw()
 }
 function mode(value){
+ resetTarget()
+ $('targetLabel').textContent=value==='y'?'Top (m²)':'Left (m²)'
  axis=value
  balancedAt=axis?splitPlan[axis]:null
  $('suggestCut').hidden=!!axis||!splitPlan.best
@@ -301,6 +353,7 @@ function edit(r){
 }
 function recordCut(){
  if(!selected||saving)return
+ resetTarget()
  cutSteps.record({direction:axis,position:Number($('ratio').value)})
  draw()
 }
@@ -317,7 +370,8 @@ $('suggestCut').onclick=()=>{
 $('undoCut').onclick=()=>applyCut(cutSteps.move(-1),false)
 $('redoCut').onclick=()=>applyCut(cutSteps.move(1),false)
 for(const k of ['one','x','y'])$(k).onclick=()=>applyCut({direction:k==='one'?'':k,position:Number($('ratio').value)})
-for(const k of ['ratio','first','second'])$(k).oninput=draw
+$('ratio').oninput=()=>{resetTarget();draw()}
+for(const k of ['first','second'])$(k).oninput=draw
 $('ratio').onchange=recordCut
 $('backStep').onclick=()=>{$('ratio').stepDown();recordCut()}
 $('nextStep').onclick=()=>{$('ratio').stepUp();recordCut()}
