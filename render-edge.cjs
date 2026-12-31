@@ -57,6 +57,6 @@ if(require.main===module){
  app.listen(0,'127.0.0.1',()=>{
   const edge=proxy(host,app.address().port,process.env.SWEEP_CUSTOM_HOST)
   edge.listen(port,'0.0.0.0')
-  process.once('SIGTERM',()=>edge.close(()=>app.close(()=>fs.rmSync(dir,{recursive:true,force:true}))))
+  process.once('SIGTERM',()=>app.sync().catch(()=>{}).finally(()=>edge.close(()=>app.close(()=>fs.rmSync(dir,{recursive:true,force:true})))))
  })
 }

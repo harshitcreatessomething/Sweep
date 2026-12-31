@@ -336,6 +336,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   }catch(e){return send(400,{error:e.userMessage||'Could not complete the request. Check your Yeedi account and region.'})}
   finally{if(locked)s.lock=false}
  })
+ // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
+ server.sync=()=>Promise.all([...active.values()].map(r=>syncCloud(r,true)))
  server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }

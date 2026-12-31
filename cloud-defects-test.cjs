@@ -91,3 +91,12 @@ test('an edit that meets a newer cloud row merges and saves in the same request'
  assert.deepEqual(row(net).floor.edits['1'].names,['Study'])
  assert.deepEqual(row(net).floor.edits['2'].names,['Hall'])
 })
+test('shutdown sends tracking that was still waiting for the next minute',async t=>{
+ const {net,proc,b}=await home(t)
+ await b.name(proc,'1',['Study'])
+ await drive(proc,Array.from({length:20},(_,i)=>[i*200,0]))
+ assert.equal((await b.read(proc)).cloud,'pending')
+ assert.equal(row(net).grid,null)
+ await proc.server.sync()
+ assert.ok(Object.keys(row(net).grid.cells).length>30)
+})
