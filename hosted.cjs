@@ -154,11 +154,16 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
-   if(r.busy)continue
+   if(r.busy||r.pending)continue
    r.busy=true
-   r.client.handle({op:'mapFeed',since:-1}).then(result=>{r.receiver=result.status})
-    .then(()=>r.client.handle({op:'read'})).then(state=>{r.state=state;r.at=now();void syncCloud(r)})
-    .catch(()=>{r.state=null}).finally(()=>{r.busy=false})
+   const client=r.client,epoch=r.epoch,sample=r.sample=(r.sample||0)+1
+   const current=()=>client===r.client&&epoch===r.epoch&&sample===r.sample&&r.users.size
+   client.handle({op:'mapFeed',since:-1}).then(async result=>{
+    if(!current())return
+    r.receiver=result.status
+    const state=await client.handle({op:'read'})
+    if(current()){r.state=state;r.at=now();void syncCloud(r)}
+   }).catch(()=>{if(current())r.state=null}).finally(()=>{r.busy=false})
   }
  }
  const timer=setInterval(tick,60000);timer.unref()
@@ -274,7 +279,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     if(!remote||!r||s.verify||!r.users.has(s))return send(403)
     if(!interrupt(q.action)){
      const ticket=s.tickets?.get(q.ticket)
-     if(!ticket||ticket.until<now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
+     if(!ticket||ticket.until<=now()||ticket.epoch!==r.epoch)return send(400,{error:'Controls expired. Wait for a fresh status.'})
      s.tickets.clear()
      if(!limit(hash('controls',r.id),160))return send(429)
     }
@@ -341,7 +346,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     const location=r.client.coverage()?.location(r.client.floor()?.active())??null
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
     const info={cloud,location,trail,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
-    if(remote){
+    if(remote)info.remoteEnabled=true
+    if(remote&&!r.pending){
      s.tickets??=new Map()
      for(const [id,t] of s.tickets)if(t.until<now()||t.epoch!==r.epoch)s.tickets.delete(id)
      if(s.tickets.size>=16)s.tickets.delete(s.tickets.keys().next().value)
@@ -362,7 +368,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
    }
    if(q.op==='route'){
     if(!limit(hash('plans',r.id),45))return send(429)
-    try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
+    try{return send(200,r.client.coverage().route(q))}catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
     // This browser's only copy may be of another floor. Leave it alone, and allow

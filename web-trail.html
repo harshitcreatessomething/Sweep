@@ -82,7 +82,7 @@
   button.setAttribute('aria-pressed',String(enabled))
   redraw()
  }
- window.sweepTrail=result=>{
+ window.sweepTrail=(result,sent)=>{
   const invalid=!result||main.hidden||floor?.previous||!Number.isInteger(cover.floorVersion)||cover.floorVersion<1
   if(invalid||version!==cover.floorVersion||survey!==cover.surveyAt||cover.waiting)points=[]
   version=cover.floorVersion
@@ -91,11 +91,13 @@
   if(!invalid&&!cover.waiting&&['clean','cleaning','working'].includes(result.state?.clean)){
    const now=Date.now()
    if('trail' in result){
-    const anchor=fix&&Number.isFinite(result.location?.age)?fix.time+result.location.age:now
+    const anchor=Number.isFinite(sent)?sent:fix&&Number.isFinite(result.location?.age)?fix.time+result.location.age:now
     points=received(result.trail,anchor,now)
    }else points=recent(points,fix,now)
   }else points=[]
   redraw()
+  const delivered=Date.now()
+  return points.map(({x,y,time})=>({x,y,age:delivered-time})).filter(p=>p.age>=0&&p.age<lifetime)
  }
  // The base maps replace their SVG children when redrawn. Ignore our own
  // insertions and removals so a redraw cannot trigger a feedback loop.

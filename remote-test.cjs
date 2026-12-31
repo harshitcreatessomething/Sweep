@@ -39,7 +39,7 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  await login(a);await login(b)
  await a({op:'act',action:'Start'},400)
  await a(await cmd('setMapSet_V2'),400)
- const stale=await cmd('Start');time+=16000;await a(stale,400)
+ const stale=await cmd('Start');time+=15000;await a(stale,400)
  const first=await cmd('Start',{survey:true})
  await b(first,400);await a({...first,binding:'bad'},401)
  assert.deepEqual(cloud.writes(),[])
@@ -61,13 +61,27 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  const before=cloud.writes().length
  await a(await cmd('Forward',{nearby:true}),400)
  assert.equal(cloud.writes().length,before+2)
- time+=1000
- cloud.slow.getBattery=180
+ // Finish the previous start hold. Pause this exact request at its status
+ // check, independent of how quickly the test runner schedules the second tab.
+ time+=25000
+ const started=Promise.withResolvers(),release=Promise.withResolvers(),mockFetch=global.fetch
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getBattery'){
+   started.resolve()
+   await release.promise
+  }
+  return mockFetch(url,options)
+ }
+ t.after(()=>{release.resolve();global.fetch=mockFetch})
  const calls=[]
  cloud.data.clean_V2=d=>{calls.push(d.act);return {}}
  const late=a(await cmd('Start'),400)
- await new Promise(r=>setTimeout(r,50))
+ await Promise.race([started.promise,late.then(()=>assert.fail('Start never reached status check'))])
+ const pending=await b(read)
+ assert.equal(pending.remoteEnabled,true)
+ assert.equal(pending.ticket,undefined)
  await b({op:'control',action:'Stop'})
+ release.resolve();global.fetch=mockFetch
  await late
  assert.deepEqual(calls,['stop'])
  cloud.slow={}
@@ -81,4 +95,96 @@ test('remote controls are bound to one session, expire, stop and never replay',a
  await a(await cmd('Dock'))
  assert.deepEqual(calls,['stop','resume','pause'])
  assert.equal(cloud.writes().at(-1),'charge')
+})
+
+const {control}=require('./remote.cjs')
+test('an interrupt cannot release the gate or confirm the old start before it settles',async()=>{
+ let clock=1000
+ const sent=[],started=Promise.withResolvers(),late=Promise.withResolvers()
+ const r={users:new Set(),client:{
+  async handle(){return {clean:'idle',dock:'charging'}},
+  async remote(action){
+   sent.push(action)
+   if(action==='Start'){started.resolve();await late.promise}
+  }
+ }}
+ const run=action=>control(r,{action},()=>true,()=>clock)
+ const old=run('Start')
+ await started.promise
+ await run('Stop')
+ clock+=2000
+ await assert.rejects(run('Start'),{userMessage:/Wait/})
+ assert.deepEqual(sent,['Start','Stop'])
+ late.resolve()
+ await assert.rejects(old,{userMessage:/interrupted/})
+ await assert.rejects(run('Start'),{userMessage:/Wait/})
+ clock+=701
+ await run('Start')
+ assert.deepEqual(sent,['Start','Stop','Start'])
+})
+test('a superseded steering request always brakes, even after its browser goes away',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const sent=[],started=Promise.withResolvers()
+ let current=true
+ const r={users:new Set(),client:{
+  async handle(){return {clean:'idle',dock:'not charging'}},
+  async remote(action){sent.push(action);started.resolve()}
+ }}
+ const old=control(r,{action:'Left',nearby:true},()=>current,()=>100)
+ await started.promise
+ current=false
+ await control(r,{action:'Stop'},()=>true,()=>100)
+ t.mock.timers.tick(350)
+ await assert.rejects(old,{userMessage:/interrupted/})
+ assert.deepEqual(sent,['Left','Stop','Brake'])
+})
+test('start and resume need a current dock reading and a stable clock',async()=>{
+ const sent=[]
+ for(const action of ['Start','Resume']){
+  for(const [dock,delta] of [[undefined,0],['unknown',0],['charging',-100],['charging',4001]]){
+   let clock=5000
+   const r={users:new Set(),client:{
+    async handle(){clock+=delta;return {dock,clean:action==='Start'?'idle':'paused'}},
+    async remote(a){sent.push(a)}
+   }}
+   await assert.rejects(control(r,{action},()=>true,()=>clock),{userMessage:/Dock status|cancelled/})
+  }
+ }
+ assert.deepEqual(sent,[])
+})
+test('delayed status cannot overwrite a newer post-control refresh',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const late=Promise.withResolvers()
+ let reads=0
+ const r={users:new Set([{}]),client:{
+  async handle(){return ++reads===1?late.promise:{clean:'idle'}},
+  async remote(){}
+ }}
+ await control(r,{action:'Stop'},()=>true,()=>100)
+ t.mock.timers.tick(6500)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(reads,2)
+ assert.equal(r.state.clean,'idle')
+ late.resolve({clean:'clean'})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(r.state.clean,'idle')
+})
+
+test('two tabs cannot repeat an unconfirmed start, even with a new ticket',async()=>{
+ for(const lost of [true,false]){
+  const sent=[]
+  let clock=1000
+  const r={users:new Set(),client:{
+   async handle(){return {clean:'idle',dock:'charging'}},
+   async remote(action){sent.push(action);if(lost&&action==='Start')throw Error()}
+  }}
+  const run=action=>control(r,{action},()=>true,()=>clock)
+  if(lost)await assert.rejects(run('Start'))
+  else await run('Start')
+  clock+=16000
+  for(const action of ['Start','Resume'])await assert.rejects(run(action),{userMessage:/already sent/})
+  await run('Stop')
+  assert.deepEqual(sent,['Start','Stop'])
+  assert.equal(r.startUntil,0)
+ }
 })

@@ -13,7 +13,7 @@ let package = Package(
             displayVersion: "0.1",
             bundleVersion: "1",
             appIcon: .placeholder(icon: .home),
-            accentColor: .presetColor(.mint),
+            accentColor: .presetColor(.blue),
             supportedDeviceFamilies: [.phone, .pad],
             supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight]
         )

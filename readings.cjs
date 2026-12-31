@@ -28,7 +28,7 @@ async function probe(read,mid,roomId){
 function job(data){
  const motion=data?.cleanState?.motionState
  // The top-level state stays "clean" while a job is paused or the robot is driving home.
- const state=['pause','paused'].includes(motion)?'paused':['goCharging','goCharge'].includes(motion)?'goCharging':data?.state??data?.status
+ const state=data?.trigger==='alert'?'error':['pause','paused'].includes(motion)?'paused':['goCharging','goCharge'].includes(motion)?'goCharging':data?.state??data?.status
  const content=data?.cleanState?.content
  const value=content?.value
  const ids=content?.type==='spotArea'&&typeof value==='string'&&/^\d{1,8}(,\d{1,8}){0,79}$/.test(value)?value.split(','):[]
@@ -37,13 +37,17 @@ function job(data){
  return {state,ids,...(zone&&{zone})}
 }
 function parts(data){
- const labels={brush:'Main brush',sideBrush:'Side brush',heap:'Filter',filter:'Filter',roundMop:'Mop pad'}
+ const labels={brush:'Main brush',sideBrush:'Side brush',heap:'Filter',filter:'Filter',roundMop:'Mop pad',unitCare:'Unit care',dModule:'Air freshener'}
  const result={}
  const numeric=n=>typeof n==='number'?Number.isFinite(n):typeof n==='string'&&/^\d{1,12}$/.test(n)
  for(const entry of Array.isArray(data)?data:[]){
-  if(!entry||!Object.hasOwn(labels,entry.type)||!numeric(entry.left)||!numeric(entry.total))continue
+  if(!entry||typeof entry.type!=='string'||!Object.hasOwn(labels,entry.type)||!numeric(entry.left)||!numeric(entry.total))continue
   const left=Number(entry.left),total=Number(entry.total)
-  if(total>0&&left>=0&&left<=total)result[labels[entry.type]]=Math.round(100*left/total)
+  // A duplicated or aliased reading must not hide a part near replacement.
+  if(total>0&&left>=0&&left<=total){
+   const name=labels[entry.type]
+   result[name]=Math.min(result[name]??100,Math.round((left/total)*100))
+  }
  }
  return result
 }

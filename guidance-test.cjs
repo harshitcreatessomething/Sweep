@@ -42,12 +42,12 @@ test('a route plan stays through map updates and clears when a room name it show
  const run=require('node:vm')
  const cut=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to))
  let cleared=0,next
- const el=()=>({hidden:true,value:'',classList:{},style:{setProperty(){}},setAttribute(){},add(){},append(){},replaceChildren(){},lastElementChild:{}})
+ const el=()=>({hidden:true,value:'',classList:{},style:{setProperty(){}},setAttribute(){},add(){},append(){},replaceChildren(){},lastElementChild:{},options:[]})
  const nodes={},noop=()=>{}
  const ctx=run.createContext({main:{hidden:false},saving:false,reading:false,importing:false,recovering:false,refreshImport:false,selected:null,
-  document:{hidden:false,createElement:el,createTextNode:noop},Option:function(){},fileEpoch:0,fwSession:0,backupVersion:undefined,undoStack:[],redoStack:[],chosen:[],fix:null,
+  document:{hidden:false,createElement:el,createTextNode:noop},avoided:new Set(),Option:function(){},fileEpoch:0,fwSession:0,backupVersion:undefined,undoStack:[],redoStack:[],chosen:[],fix:null,
   cover:{rooms:[{id:'1',name:'Living room'}]},$:id=>nodes[id]??=el(),api:async()=>next,clearPlan:()=>cleared++,statusLine:()=>'',
-  highlightRoute:noop,suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop})
+  highlightRoute:noop,suggestRoom:noop,showCloud:noop,clearFile:noop,paint:noop,updateRemote:noop,positionView:noop,publishFrame:noop,showInstalled:noop,disarm:noop,avoidance:noop,resetAvoidance:noop})
  run.runInContext('var shownLabels;const roomNo=id=>Number(id)+1\n'+cut('function names(id){','function highlightRoute(){')+
   cut('function routes(reset){',"$('priorityRoom').onchange")+
   html.slice(html.indexOf('async function sync(){',html.indexOf('function promptUser(')),html.indexOf("$('retrySession').onclick"))+

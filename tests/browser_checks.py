@@ -1,0 +1,331 @@
+"""Offline browser regression checks. Run from the repository root with Python Playwright."""
+import json
+import os
+import subprocess
+from playwright.sync_api import sync_playwright
+HTML = subprocess.check_output(['node', '-p', "require('./web-page.cjs').page()"]).decode()
+
+def check_editor(t):
+    errors = []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(6500)
+    room = dict(room='3', closed=True, name='Bedroom', points=[[0, 0], [4000, 0], [4000, 4000], [2800, 4000], [2800, 1200], [1200, 1200], [1200, 4000], [0, 4000], [0, 0]])
+    floor = dict(revision=1, rooms=[room], walls=[], at=132, edits={})
+    frame = dict(state=dict(clean='idle', battery=65), at=123, floor=floor, location=None, coverage=dict(revision=1, rooms=[]))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        op = q['op']
+        assert op in ['session', 'read', 'edit']
+        if op == 'edit':
+            if q.get('reset'):
+                floor['edits'] = {}
+            else:
+                floor['edits']['3'] = dict(names=q['names'], axis=q['axis'], percent=q['percent'])
+            floor['revision'] += 1
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame if q.get('revision') != floor['revision'] else dict(same=True), edit=dict(floor=floor))[op])
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.click('#list .room')
+    assert t.is_visible('#suggestCut')
+    t.click('#suggestCut')
+    assert t.input_value('#ratio') == '50'
+    t.fill('#targetArea', '12a')
+    assert t.is_disabled('#save')
+    t.click('#previewArea')
+    assert t.get_attribute('#targetArea', 'aria-invalid') == 'true'
+    t.fill('#targetArea', '3,2')
+    t.press('#targetArea', 'Enter')
+    assert t.input_value('#ratio') == '20'
+    assert '3.20' in t.inner_text('#targetResult')
+    assert t.is_enabled('#save')
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('#undoCut')
+    assert not t.inner_text('#targetResult')
+    t.fill('#second', 'Office')
+    t.click('#swapNames')
+    assert t.input_value('#first') == 'Office'
+    assert t.input_value('#second') == 'Bedroom'
+    t.fill('#second', 'Kitchen')
+    t.click('#nextStep')
+    t.click('#undoCut')
+    assert t.input_value('#first') == 'Office'
+    t.click('#undoCut')
+    assert t.input_value('#first') == 'Kitchen'
+    assert t.input_value('#second') == 'Office'
+    t.click('#redoCut')
+    assert t.input_value('#second') == 'Kitchen'
+    assert not floor['edits']
+    t.click('#undoCut')
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert t.evaluate("document.querySelector('#first').getBoundingClientRect().top >= document.querySelector('#swapNames').getBoundingClientRect().bottom")
+    t.click('#nextStep')
+    assert t.input_value('#ratio') == '51'
+    t.click('#undoCut')
+    assert t.input_value('#ratio') == '50'
+    t.click('#undoCut')
+    assert t.is_visible('#suggestCut')
+    t.click('#redoCut')
+    assert t.is_visible('#ratio')
+    assert t.input_value('#second') == 'Office'
+    t.click('#y')
+    assert t.is_disabled('#redoCut')
+    assert not floor['edits']
+    assert t.locator('#save').is_disabled()
+    assert t.is_visible('#splitIssue')
+    t.fill('#targetArea', '1')
+    t.click('#previewArea')
+    assert t.input_value('#ratio') == '71'
+    assert 'Closest' in t.inner_text('#targetResult')
+    t.click('#undoCut')
+    t.click('#balance')
+    assert t.locator('#save').is_enabled()
+    assert t.input_value('#ratio') == '71', t.input_value('#ratio')
+    t.click('#nextStep')
+    assert t.input_value('#ratio') == '72'
+    assert t.inner_text('#ratioValue') == '72% from top'
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert t.locator('.reportedWall').count() == 0
+
+    def begin(dx, dy):
+        t.locator('.knob').scroll_into_view_if_needed()
+        r = t.locator('.knob').bounding_box()
+        x, y = (r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
+        t.mouse.move(x, y)
+        t.mouse.down()
+        t.mouse.move(x + dx, y + dy, steps=4)
+    t.locator('.knob').scroll_into_view_if_needed()
+    r = t.locator('.knob').bounding_box()
+    touch = t.context.new_cdp_session(t)
+    for event, dy in [('touchStart', 0), ('touchMove', 26), ('touchCancel', None)]:
+        points = [] if dy is None else [dict(x=r['x'] + r['width'] / 2, y=r['y'] + r['height'] / 2)]
+        if points:
+            points[0]['y'] += dy
+        touch.send('Input.dispatchTouchEvent', dict(type=event, touchPoints=points))
+        t.wait_for_timeout(100)
+        if dy:
+            assert int(t.input_value('#ratio')) > 72
+    assert t.input_value('#ratio') == '72'
+    begin(0, -50)
+    t.mouse.up()
+    assert t.input_value('#ratio') == '71', t.input_value('#ratio')
+    assert 'Snapped' in t.inner_text('#snapHint')
+    t.click('#undoCut')
+    assert t.input_value('#ratio') == '72'
+    begin(0, 20)
+    assert int(t.input_value('#ratio')) > 72
+    t.keyboard.press('Escape')
+    t.mouse.up()
+    assert t.input_value('#ratio') == '72'
+    assert t.is_enabled('#redoCut')
+    t.click('#plus')
+    begin(0, 20)
+    assert int(t.input_value('#ratio')) > 72
+    t.mouse.up()
+    t.click('#undoCut')
+    assert t.input_value('#ratio') == '72'
+    assert not floor['edits']
+    t.click('#save')
+    t.wait_for_selector('#undo')
+    assert floor['edits']['3']['percent'] == 28
+    t.click('#list .room')
+    assert t.input_value('#ratio') == '72'
+    t.click('#cancel')
+    t.click('#undo')
+    t.wait_for_selector('#redo')
+    assert floor['edits'] == {}
+    t.click('#redo')
+    t.wait_for_selector('#undo')
+    assert floor['edits']['3']['percent'] == 28
+    t.click('#list .room')
+    t.click('#x')
+    t.click('#balance')
+    assert t.input_value('#ratio') == '50'
+    for v in [10, 90]:
+        t.locator('#ratio').press('Home' if v == 10 else 'End')
+        assert t.locator('#backStep' if v == 10 else '#nextStep').is_disabled()
+    assert not errors, errors
+
+PLANNER = """
+const [rooms, q] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+const {optimize} = require('./planner.cjs')
+try {
+  console.log(JSON.stringify(optimize(rooms,q.ids,q.base,q.focus,q.last,q.avoid,q.first)))
+} catch (error) {
+  if (!error.userMessage) throw error
+  console.log(JSON.stringify({error:error.userMessage}))
+}
+"""
+
+
+def check_route(t):
+    errors = []
+    ops = []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(6500)
+    rooms = [dict(id=str(i), name=n, links=['1', '2', '3'] if i == 0 else ['0']) for i, n in enumerate(['Hall', 'Office', 'Study', 'Entry'])]
+    rooms.append(dict(id='4', name='Passage', links=['1', '2', '3']))
+    outlines = [dict(room=str(i), closed=True, name=r['name'], points=[[x, 0], [x + 1000, 0], [x + 1000, 1000], [x, 1000], [x, 0]]) for i, r in enumerate(rooms) for x in [i * 1000]]
+    frame = dict(state=dict(clean='idle', battery=88, dock='not charging'), ticket='sim', at=123, floor=dict(revision=1, rooms=outlines, walls=[], at=132, edits={}), coverage=dict(revision=1, graph=3, floorVersion=1, rooms=rooms, learning=dict(cell=100, loose=[[10, i, 13] for i in range(10)], rooms=[], area=1.3)))
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        op = q['op']
+        ops.append(op)
+        if op == 'route':
+            assert q['last'] == '1' and q['first'] == '2' and (q['focus'] == []) and (q['ids'] == ['1', '2'])
+            assert q['avoid'] in [['0'], ['0', '4']]
+            result = subprocess.check_output(['node', '-e', PLANNER], input=json.dumps([rooms, q]).encode())
+            data = json.loads(result)
+            return r.fulfill(status=400 if 'error' in data else 200, json=data)
+        if op not in ['session', 'read']:
+            return r.abort()
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[op])
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button', has_text='Route').click()
+    assert t.is_disabled('#go') and t.is_disabled('[data-cmd=Dock]')
+    t.select_option('#baseRoom', '3')
+    for n in [1, 2]:
+        t.locator('#targets button').nth(n).click()
+    assert '30%' in t.inner_text('#coverageHint')
+    t.select_option('#lastRoom', '2')
+    assert not t.is_visible('#leastCovered')
+    t.select_option('#lastRoom', '1')
+    t.click('#leastCovered')
+    t.select_option('#firstRoom', '2')
+    assert t.locator('#lastRoom option[value="2"]').count() == 0
+    assert not t.is_visible('#priorityRow')
+    t.click('#avoidPanel summary')
+    t.check('#avoidList input[value="0"]')
+    assert t.locator('#targets button').first.is_disabled()
+    t.check('#avoidList input[value="4"]')
+    t.click('#compare')
+    t.wait_for_function("document.querySelector('#result').textContent.includes('No route')")
+    assert not t.is_visible('#trip')
+    t.uncheck('#avoidList input[value="4"]')
+    t.click('#compare')
+    t.wait_for_selector('#useOrder')
+    assert 'Study first' in t.inner_text('#result')
+    assert 'Office last' in t.inner_text('#result')
+    t.click('#trip summary')
+    assert t.locator('#legList li').count() == 3
+    assert t.locator('#legList small').all_text_contents() == ['Via Passage'] * 3
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    t.click('#useOrder')
+    assert t.evaluate('chosen.join()') == '2,1'
+    t.click('#useOrder')
+    assert t.evaluate('chosen.join()') == '1,2'
+    frame['coverage'].update(graph=4, revision=2, floorVersion=2)
+    t.evaluate('sync()')
+    assert not t.is_visible('#trip') and (not t.is_visible('#useOrder'))
+    assert t.evaluate('avoided.size===0') and (not t.input_value('#firstRoom'))
+    assert not errors and set(ops) == {'session', 'read', 'route'}, (errors, ops)
+def check_controls(t):
+    """Only a synthetic response can receive an action. Reject every other URL."""
+    errors, actions = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(5000)
+    room = dict(room='1', closed=True, name='Private Study', points=[[0,0],[4000,0],[4000,3000],[0,3000],[0,0]])
+    floor = dict(revision=1, rooms=[room], walls=[dict(points=[[0,0],[4000,0]])], edits={}, at=120)
+    state = dict(clean='idle', battery=80)
+    frame = dict(state=state, ticket='mock', at=100, floor=floor, coverage=dict(revision=1, rooms=[]))
+    rows = [
+        dict(key='Battery', status='reported', values=dict(value=5,isLow=1)),
+        dict(key='Position', status='unavailable', values={}),
+        dict(key='Faults', status='reported', values=dict(code=[])),
+        dict(key='Consumables', status='reported', values=dict(Filter=4)),
+        dict(key='Cleaning', status='reported', values=dict(reading='paused')),
+        dict(key='Coverage', status='reported', values=dict(time=95, area=12))
+    ]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op'] == 'control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True, at=101))
+        if q['op'] == 'diagnostics':
+            i = 2*q['batch']
+            return r.fulfill(json=dict(rows=rows[i:i+2],total=len(rows),more=i+2<len(rows)))
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.wait_for_selector('#go')
+    assert t.is_disabled('#go') and 'Dock status unknown' in t.inner_text('#controlNote')
+    state['dock'] = 'not charging'
+    t.evaluate('sync()')
+    t.locator('#tabs button', has_text='Drive').click()
+    heights = t.eval_on_selector_all('#minus, #fit, #plus, #arm', 'all => all.map(e => e.getBoundingClientRect().height)')
+    assert len(heights) == 4 and min(heights) >= 44, heights
+    t.check('#nearby')
+    assert t.is_enabled('[data-cmd=Forward]')
+    t.evaluate("window.dispatchEvent(new Event('blur'))")
+    assert t.is_disabled('[data-cmd=Forward]') and not t.is_checked('#nearby')
+    t.check('#nearby')
+    t.evaluate('ticketUntil=Date.now()-1;expireControls()')
+    assert t.is_disabled('[data-cmd=Forward]') and t.is_enabled('[data-cmd=Brake]')
+    t.evaluate('sync()')
+    t.locator('#tabs button',has_text='Clean').click()
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    t.evaluate('sync()')
+    assert t.is_disabled('#go') and t.is_enabled('[data-cmd=Stop]')
+    t.evaluate('expect.time-=26000;expireControls()')
+    assert '25 seconds' in t.inner_text('#feedback') and actions == ['Start']
+    frame.update(at=110, state=dict(clean='paused',dock='charging',battery=83))
+    t.evaluate('sync()')
+    assert t.inner_text('#go').strip() == 'Resume'
+    assert 'Paused job on dock' in t.inner_text('#status')
+    t.locator('#tabs button',has_text='Checks').click()
+    t.click('#runChecks')
+    t.wait_for_function("document.querySelector('#progress').textContent.includes('Snapshot')")
+    assert '1 min 35 s' in t.inner_text('#reports')
+    t.click('[data-filter=attention]')
+    assert t.locator('#reports [data-kind]:visible').count() == 2
+    t.click('[data-filter=missing]')
+    assert t.locator('#reports [data-kind]:visible').count() == 1
+    assert 'No reply' in t.inner_text('#reports')
+    t.click('#offlineCopy summary')
+    assert not t.is_checked('#includeNames')
+    t.evaluate("""() => {
+      window.labels=[]
+      const draw=CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText=function(...args){window.labels.push(args[0]);return draw.apply(this,args)}
+    }""")
+    with t.expect_download() as event:
+        t.click('#exportFloor')
+    assert event.value.path().read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    assert 'Private Study' not in str(t.evaluate('window.labels'))
+    t.check('#includeNames')
+    with t.expect_download() as event:
+        t.click('#exportFloor')
+    assert 'Private Study' in str(t.evaluate('window.labels'))
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert not errors and actions == ['Start'], (errors,actions)
+
+
+if __name__ == '__main__':
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        for width in (320, 390, 820, 1366):
+            for check in (check_controls, check_editor, check_route):
+                page = browser.new_page(viewport={'width': width, 'height': 844}, has_touch=True, service_workers='block')
+                try:
+                    check(page)
+                    print(check.__name__, width, 'passed', flush=True)
+                finally:
+                    page.close()
+        browser.close()

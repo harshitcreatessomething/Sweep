@@ -15,6 +15,7 @@ async function control(r,q,current,now){
  if(!allowed.includes(a))reject('Unknown control.')
  if(!halt){
   if(r.pending||r.cool>now())reject('Wait for the last command to finish.')
+  if(['Start','Resume'].includes(a)&&r.startUntil>now())reject('A start was already sent. Check the Cube before trying again.')
   if(manual&&q.nearby!==true)reject('Confirm you can see the robot.')
  }
  const id=r.epoch=(r.epoch||0)+1
@@ -24,7 +25,9 @@ async function control(r,q,current,now){
   try{await client.remote(action)}
   catch{reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
- r.pending=true
+ // An interrupt may finish first. Keep the gate closed until all earlier
+ // operations (including the independent steering brake) settle as well.
+ r.pending=(r.pending||0)+1
  try{
   if(!halt){
    const start=now()
@@ -33,9 +36,11 @@ async function control(r,q,current,now){
     if(!valid())reject('Mapping cancelled.')
    }
    const state=await client.handle({op:'read'}).catch(()=>null)
-   if(!valid()||now()-start>4000||!state)reject('Command cancelled. Check robot status.')
+   const elapsed=now()-start
+   if(!valid()||elapsed<0||elapsed>4000||!state)reject('Command cancelled. Check robot status.')
    r.state=state;r.at=now()
    if(a==='Resume'?state.clean!=='paused':a!=='Dock'&&state.clean!=='idle')reject('Robot status changed. Check the current job.')
+   if(['Start','Resume'].includes(a)&&!['charging','not charging'].includes(state.dock))reject('Dock status unavailable. Refresh before starting.')
    if(a==='Dock'&&(state.dock!=='not charging'||!['paused','clean','cleaning','working','idle'].includes(state.clean)))reject('Check the dock and robot status first.')
    if(manual&&state.dock!=='not charging')reject('Place the idle Cube on a clear floor off the dock.')
    if(manual){
@@ -43,20 +48,29 @@ async function control(r,q,current,now){
     const stop=new Promise(resolve=>setTimeout(resolve,350)).then(()=>send('Brake'))
     const results=await Promise.allSettled([send(a),stop])
     if(results.some(x=>x.status==='rejected'))reject('Movement or stop unconfirmed. Check your Cube now and stop it by hand if needed.')
+    if(!valid())reject('Control interrupted. Check the Cube before trying again.')
     return {ack:true}
    }
   }
   const began=now()
+  // A fresh browser ticket cannot establish that a delayed start failed.
+  // Hold across tabs even if the acknowledgement was lost.
+  if(a==='Start'||a==='Resume')r.startUntil=began+25000
   await send(a)
-  if(a==='Start'&&q.survey===true&&valid())client.coverage()?.beginSurvey(began)
+  if((a==='Pause'||a==='Stop')&&valid())r.startUntil=0
+  if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
+  if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
  }finally{
-  if(id===r.epoch){
-   r.pending=false;r.cool=now()+700
+  r.pending--
+  if(!r.pending){
+   r.cool=now()+700
+   const epoch=r.epoch
    const refresh=async()=>{
-    if(r.epoch!==id||!r.users.size||r.client!==client)return
+    if(r.epoch!==epoch||!r.users.size||r.client!==client)return
+    const request=r.sample=(r.sample||0)+1
     const state=await client.handle({op:'read'}).catch(()=>null)
-    if(r.epoch===id&&client===r.client){r.state=state;r.at=now()}
+    if(request===r.sample&&r.epoch===epoch&&client===r.client&&r.users.size){r.state=state;r.at=now()}
    }
    for(const ms of [850,6500,17000])setTimeout(refresh,ms).unref()
   }
