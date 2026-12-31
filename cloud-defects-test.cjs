@@ -63,3 +63,21 @@ test('an older copy still holding a set aside name does not lock its browser, re
  proc.draw([square('1')]);await other.open(proc);await other.read(proc)
  assert.deepEqual(other.names(),{2:'Hall'})
 })
+test('a browser copy of another floor stays protected but does not lock names on this floor',async t=>{
+ const {net,proc,b,start}=await home(t),old=b.backup
+ await proc.stop()
+ const next=await start({mid:'2'})
+ await b.open(next);next.draw([square('1')])
+ assert.deepEqual((await b.read(next)).backup,{held:true})
+ const r=await b.name(next,'1',['Loft'])
+ assert.equal(r.status,200);assert.equal(r.cloud,'saved');assert.deepEqual(r.backup,{held:true})
+ assert.equal(b.backup,old)
+ assert.deepEqual(row(net,'2').floor.edits['1'].names,['Loft'])
+ assert.deepEqual(row(net,'1').floor.edits['1'].names,['Den'])
+ await next.stop()
+ // Without a confirmed cloud row for this floor there is nowhere else to keep the edit.
+ net.mode='down'
+ const off=await start({mid:'3'})
+ await b.open(off);off.draw([square('1')]);await b.read(off)
+ assert.equal((await b.name(off,'1',['Attic'])).status,400)
+})

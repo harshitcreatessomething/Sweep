@@ -58,7 +58,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   const task=async()=>{
    const alias=hash('map',r.country,client.identity(),client.device())
    const id=hash('archive-v1',alias,mid)
-   if(r.cloud?.id!==id)r.cloud={id}
+   if(r.cloud?.id!==id)r.cloud={id,mid}
    const c=r.cloud
    if(c.retry>now())return c.status
    if(c.expected===undefined){
@@ -94,7 +94,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   r.syncing=task().catch(()=>{
    // A timeout may have occurred after a successful commit. Re-read before
    // attempting another conditional write. Never replace unknown ciphertext.
-   r.cloud={id:r.cloud?.id,retry:now()+30000,status:'unavailable'}
+   r.cloud={id:r.cloud?.id,mid:r.cloud?.mid,retry:now()+30000,status:'unavailable'}
    return 'unavailable'
   }).finally(()=>{r.syncing=null})
   return r.syncing
@@ -319,9 +319,12 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
     try{return send(200,r.client.coverage().route(q))}catch{return send(400,{error:'Check the selected rooms and their connections, then try again.'})}
    }
    if(q.op==='edit'){
-    if(!settle(s))return send(400,{error:'Saved map differs. This browser copy is protected.'})
+    // This browser's only copy may be of another floor. Leave it alone, and allow
+    // edits here once this floor has its own confirmed cloud row to hold them.
+    const mid=r.client.floor()?.active(),other=!!(s.pending&&mid&&s.pending.mid!==mid&&r.cloud?.saved&&r.cloud.mid===mid)
+    if(!settle(s)&&!other)return send(400,{error:'Saved map differs. This browser copy is protected.'})
     try{
-     const floor=r.client.floor().edit(q),backup=r.archive()
+     const floor=r.client.floor().edit(q),backup=other?{held:true}:r.archive()
      const cloud=await syncCloud(r,true)
      if(s.closed)return send(401)
      return send(200,{floor,backup,cloud})
