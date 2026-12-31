@@ -143,6 +143,23 @@ test('Stop cancels a schedule change that was not sent yet, and only the owner h
  await off({op:'cubeSchedule',do:'list'},403)
 })
 
+test('the cleaning log is read only, bounded and free of addresses and IDs',async t=>{
+ const {person}=await home(t,{cubeSettings:false,enableRemote:false}),ask=await person('one@example.com'),member=await person('two@example.com')
+ const day=1700000000
+ cloud.data.GetCleanLogs={ret:'ok',logs:[
+  {ts:day,last:2345,area:35,id:'secret@1',imageUrl:'https://private.invalid/a',type:'auto',stopReason:1},
+  {ts:day+9000,last:'605',area:'12',id:'secret@2',imageUrl:'https://private.invalid/b',type:'spotArea',stopReason:2},
+  {ts:day+18000,last:-4,area:'x',type:'constructor',stopReason:'toString'},{ts:'soon'},null,{ts:day,last:2345,area:35,type:'auto',stopReason:1},{ts:9999999999}]}
+ // The test clock stands in 1970, so the log is parsed against the real one.
+ const {rows}=await ask({op:'cubeLog'})
+ assert.deepEqual(rows,[{at:(day+18000)*1000,seconds:null,area:null,kind:null,end:null},{at:(day+9000)*1000,seconds:605,area:12,kind:'rooms',end:'stopped'},{at:day*1000,seconds:2345,area:35,kind:'home',end:'finished'}])
+ await member({op:'cubeLog'},403)
+ for(const bad of [{ret:'fail'},{ret:'ok'},{ret:'ok',logs:{}}]){cloud.data.GetCleanLogs=bad;await ask({op:'cubeLog'},503)}
+ cloud.data.GetCleanLogs={ret:'ok',logs:[]};assert.deepEqual(await ask({op:'cubeLog'}),{rows:[]})
+ cloud.down.add('GetCleanLogs');await ask({op:'cubeLog'},503)
+ assert.deepEqual(cloud.writes(),[])
+})
+
 test('the page and every reading carry the same label, which changes only with the page',async t=>{
  const {person,page}=await home(t),label=/const pageBuild='([0-9a-f]{12})'/
  const [,mine]=label.exec(await page())

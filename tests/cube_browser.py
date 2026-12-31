@@ -12,7 +12,7 @@ def check(t, role='owner', shot=None):
     t.set_default_timeout(4500)
     sent, errors, held = [], [], []
     values, parts = dict(START), [dict(type='brush', name='Main brush', left=5), dict(type='heap', name='Filter', left=56)]
-    answer = {}
+    answer, logs = {}, []
     room = dict(room='1', closed=True, points=[[0, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 0]])
     frame = dict(role=role, canStop=True, at=100, build='aaaaaaaaaaaa', state=dict(clean='idle', dock='charging', battery=90),
                  coverage=dict(revision=1, floorVersion=1, graph=2, rooms=[dict(id='1', name='Studio')]),
@@ -21,6 +21,8 @@ def check(t, role='owner', shot=None):
         frame.update(remoteEnabled=True, ticket='fake')
     if role == 'owner':
         frame['cubeEnabled'] = True
+    day = 1767000000000
+    frame['history'] = [dict(at=day + 60000, seconds=600, area=9, rooms=['1'], partial=False, observed=False)]
     session = dict(binding='test', role=role, cacheId='fake', selected=True)
 
     def stub(route):
@@ -30,8 +32,12 @@ def check(t, role='owner', shot=None):
             return route.abort()
         q = route.request.post_data_json
         op = q['op']
-        if op.startswith('cube') or op == 'control':
+        if op.startswith('cube') and op != 'cubeLog' or op == 'control':
             sent.append({k: v for k, v in q.items() if k != 'binding'})
+        if op == 'cubeLog':
+            logs.append(q)
+            return route.fulfill(json=dict(rows=[dict(at=day + 86400000, seconds=1500, area=31, kind='home', end='finished'),
+                dict(at=day, seconds=700, area=9, kind='rooms', end='finished'), dict(at=day - 86400000, seconds=None, area=None, kind='rooms', end='stopped')]))
         if op == 'cube':
             return route.fulfill(json=dict(values=values, parts=parts))
         if op == 'cubeSet':
@@ -56,10 +62,16 @@ def check(t, role='owner', shot=None):
     t.wait_for_function('!!floor')
     t.locator('#tabs button', has_text='Checks').click()
     part, note = t.locator('#cubePart'), t.locator('#cubeNote')
+    t.locator('#cleaningHistory summary').click()
     if role != 'owner':
-        assert part.is_hidden()
+        assert part.is_hidden() and t.locator('#cubeLog').is_hidden() and not logs
         assert not errors, errors
         return
+    # The run that Sweep saw a minute later is not listed twice.
+    t.wait_for_selector('#cubeLog li')
+    facts = t.locator('#cubeLog li').all_inner_texts()
+    assert len(facts) == 2 and '25 min reported' in facts[0] and 'Whole home · Finished' in facts[0] and 'Stopped early' in facts[1], facts
+    assert len(logs) == 1 and t.locator('#runHistory li').count() == 1
     part.locator('summary').click()
     t.wait_for_selector('.cubeRow')
     assert sent == [dict(op='cube')]
@@ -135,7 +147,7 @@ def check(t, role='owner', shot=None):
     # Every text of the panel exists in all languages and fits.
     answer.clear()
     t.locator('#cubeParts button').first.click()
-    texts = "()=>[...document.querySelectorAll('#cubePart *')].filter(e=>e.offsetParent).flatMap(e=>[e.getAttribute('aria-label'),...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent)]).filter(s=>s&&/[A-Za-z]{2}/.test(s)).map(s=>s.trim())"
+    texts = "()=>[...document.querySelectorAll('#cubePart *,#cubeLog *')].filter(e=>e.offsetParent&&e.tagName!=='TIME').flatMap(e=>[e.getAttribute('aria-label'),...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent)]).filter(s=>s&&/[A-Za-z]{2}/.test(s)).map(s=>s.trim())"
     english = t.evaluate(texts)
     assert len(english) > 30, english
     for code in ('fr', 'es', 'de', 'hi', 'gu'):

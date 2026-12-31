@@ -25,9 +25,9 @@ body{background:var(--page)}
 #reports [data-kind=missing] span{color:var(--muted)}
 #reports section>div>*{min-width:0;overflow-wrap:anywhere}
 #cleaningHistory small{display:block;line-height:1.45;color:var(--muted)}
-#runHistory{list-style:none;margin:8px 0;padding:0}
-#runHistory time{font-weight:650}
-#runHistory span{display:block;font-variant-numeric:tabular-nums}
+#runHistory,#cubeLog ol{list-style:none;margin:8px 0;padding:0}
+#runHistory time,#cubeLog time{font-weight:650}
+#runHistory span,#cubeLog span{display:block;font-variant-numeric:tabular-nums}
 #feedback:empty,#steerNote:empty{display:none}
 #feedback,#steerNote,#driveReady{color:var(--info)}
 #feedback[data-alert=true],#steerNote[data-alert=true]{color:var(--bad)}
@@ -360,7 +360,10 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubePart h3{margin:20px 0 8px}
 #cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 #cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
-#cubeRead{min-height:44px;margin-top:10px}
+#cubeRead,#cubeLog button{min-height:44px;margin-top:10px}
+#cubeLog h3{margin:22px 0 4px}
+#cubeLog p{font-size:14px;margin:4px 0;color:var(--info)}
+#cubeLog p:empty{display:none}
 #cubeAsk{margin:12px 0;padding:12px 14px;background:var(--track);border-radius:12px}
 #cubeAsk[hidden],#cubeJobs[hidden],#cubeParts[hidden],#cubeRows[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.flip::after{transition:none}}
@@ -375,7 +378,7 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #eraseData summary{color:var(--bad)}
 #spot>.between{margin-top:10px}
 #weekSummary+#cleaningHistory,#runsPart details{border-top:1px solid var(--line);margin-top:10px}
-#runHistory li{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#runHistory li,#cubeLog li{padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 #connection{margin-top:10px}
 #runHint,#calendarNote{margin:8px 0}
 #runNow{width:100%}
@@ -2016,6 +2019,7 @@ function historyDate(time){
 function historyLanguage(){
  for(const time of $('runHistory').querySelectorAll('time'))historyDate(time)
  if(runLog)showWeeks()
+ /*LIVE_ONLY*/cubeLog.language()/*END_LIVE*/
  window.sweepReplay?.language?.()
 }
 function showHistory(rows,replays=[]){
@@ -2047,6 +2051,7 @@ function showHistory(rows,replays=[]){
   historyDate(time)
   list.append(item)
  }
+ /*LIVE_ONLY*/cubeLog.draw()/*END_LIVE*/
 }
 // Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
 function historyRows(rows){
@@ -2193,7 +2198,7 @@ function promptUser(){
  fix=null;marker.hidden=true;locationLine.textContent='';publishFrame(null)
  $('charge').hidden=true
  fwSession++;showInstalled(null);$('fwResult').textContent='';$('fwCheck').disabled=false
- newVersion.hidden=true;cubePanel.reset()
+ newVersion.hidden=true;cubePanel.reset();cubeLog.reset()
  hideRun();serial++;busy=false;expect=null;remoteState=controlTicket=null;preferMap=true;disarm();feedback('');$('dismiss').click()
  nearStop.hidden=panel.hidden=cleanTab.hidden=driveTab.hidden=true
  main.hidden=out.hidden=choices.hidden=verification.hidden=$('back').hidden=true
