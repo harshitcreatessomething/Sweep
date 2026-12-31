@@ -17,7 +17,7 @@
  // tap goes through the same pickRoom as the flat map.
  const box=$('canvas'),plan=$('plan'),stage=document.querySelector('.stage')
  const RISE=1000 // 40% of a 2.5 m wall, so rooms stay visible behind it.
- const THICK=120,BASE=160,HOME={yaw:22,pitch:52,zoom:1,x:0,y:0}
+ const BAR=320,THICK=120,BASE=160,HOME={yaw:22,pitch:52,zoom:1,x:0,y:0}
  const canvas=document.createElement('canvas'),pen=canvas.getContext('2d')
  canvas.id='solidView';canvas.hidden=true;canvas.tabIndex=0
  canvas.setAttribute('role','img')
@@ -70,13 +70,18 @@
     return {a,b,n:[(b[1]-a[1])*s,(a[0]-b[0])*s]}
    })
   })
-  return {shapes,dividers,edges,open:outlines.filter(o=>o.open&&o.points.length>1).map(o=>o.points),closed,
-   rim:hull(all),box:extent(all),tree:wallTree(wallSegments(closed,walls))}
+  // Zones: barriers stand in the wall tree, so walls hide them in the right order.
+  const zones=zoneMarks.list(floor)
+  const bars=zones.filter(z=>z.key==='go').flatMap(z=>z.points.flatMap((b,i)=>i||!z.line?[[z.points.at(i-1),b]]:[]))
+   .map(([a,b])=>({a,b,kind:'bar',whole:[a,b]}))
+  canvas.setAttribute('aria-label','3D view of your floor.'+(zones.length?' It shows '+zoneMarks.words(zones)+', set in the Yeedi app.':'')+' Drag or use the arrow keys to turn it. Use the room list to choose rooms.')
+  return {zones,shapes,dividers,edges,open:outlines.filter(o=>o.open&&o.points.length>1).map(o=>o.points),closed,
+   rim:hull(all),box:extent(all),tree:wallTree([...wallSegments(closed,walls),...bars])}
  }
  // Rebuild geometry only for a new outline, edit or name. The flat map redraws more often.
  function refreshScene(){
   if(!floor||main.hidden){scene=null;sceneKey='';dock=null;return}
-  const key=JSON.stringify([floor.rooms.map(r=>[r.room,r.closed,r.points,roomLabel(r),r===selected?draft():floor.edits[r.room]]),floor.walls.map(w=>w.points)])
+  const key=JSON.stringify([floor.rooms.map(r=>[r.room,r.closed,r.points,roomLabel(r),r===selected?draft():floor.edits[r.room]]),floor.walls.map(w=>w.points),zoneMarks.list(floor)])
   if(key===sceneKey)return
   sceneKey=key;scene=build();dirty=true
  }
@@ -146,7 +151,7 @@
   // Wall shadows, merged in one path so that they never add up where they cross.
   for(const part of quick?[.55,1]:[.4,.55,.7,.85,1]){
    c.beginPath()
-   for(const s of scene.all)if(s.kind!=='gap'){
+   for(const s of scene.all)if(s.kind!=='gap'&&s.kind!=='bar'){
     const dx=sun[0]*RISE*rise*part,dy=sun[1]*RISE*rise*part
     const ring=[s.a,s.b,[s.b[0]+dx,s.b[1]+dy],[s.a[0]+dx,s.a[1]+dy]]
     if((s.b[0]-s.a[0])*dy-(s.b[1]-s.a[1])*dx<0)ring.reverse()
@@ -156,7 +161,7 @@
   }
   // Floors darken a little where they meet a wall.
   for(const [size,alpha] of quick?[[430,.04],[170,.06]]:[[560,.016],[430,.018],[310,.02],[200,.026],[110,.03]]){
-   c.beginPath();for(const s of scene.all)trace(c,[s.a,s.b],0,false)
+   c.beginPath();for(const s of scene.all)if(s.kind!=='bar')trace(c,[s.a,s.b],0,false)
    c.lineWidth=size*cam.scale;c.lineCap='butt';c.strokeStyle=css(ink.cast,alpha*(ink.dark?2:1));c.stroke()
   }
   for(const shape of shapes){
@@ -175,6 +180,33 @@
    c.beginPath();trace(c,line,0,false);c.setLineDash([3,6]);c.lineWidth=2;c.strokeStyle=css(mix(ink.ink,ink.back,.45));c.stroke()
   }
   c.setLineDash([])
+  paintZones(c,ink)
+ }
+ // On the floor: stripes for no-go, dots and a dashed edge for no-mop.
+ function paintZones(c,ink){
+  const red=ink.dark?[255,128,134]:[180,35,44],blue=ink.dark?[108,200,238]:[10,95,128]
+  for(const zone of scene.zones){
+   const tone=zone.key==='go'?red:blue
+   c.beginPath();trace(c,zone.points,0,!zone.line)
+   if(!zone.line){
+    const spots=zone.points.map(p=>cam.project(p))
+    const xs=spots.map(p=>p[0]),ys=spots.map(p=>p[1]),left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),low=Math.max(...ys)
+    c.save();c.clip()
+    c.fillStyle=css(tone,.16);c.fill()
+    if(zone.key==='go'){
+     c.beginPath()
+     for(let x=left-(low-top);x<right;x+=10){c.moveTo(x,low);c.lineTo(x+low-top,top)}
+     c.lineWidth=3;c.strokeStyle=css(tone,.5);c.stroke()
+    }else{
+     c.fillStyle=css(tone,.95)
+     for(let y=top+4,row=0;y<low;y+=8,row++)for(let x=left+(row%2?8:4);x<right;x+=10){c.beginPath();c.arc(x,y,1.7,0,Math.PI*2);c.fill()}
+    }
+    c.restore()
+    c.beginPath();trace(c,zone.points)
+   }
+   c.lineCap='butt';c.lineWidth=zone.line?4:2.5;c.strokeStyle=css(tone)
+   c.setLineDash(zone.key==='mop'?[7,4]:[]);c.stroke();c.setLineDash([])
+  }
  }
  // Decals keep the slant of the floor but never shrink below a readable size.
  function disc(c,p,radius,z=0,size=1){
@@ -206,6 +238,7 @@
  }
  function paintWalls(c,ink,sun,list){
   for(const s of list){
+   if(s.kind==='bar'){paintBarrier(c,ink,s);continue}
    const height=RISE*rise*(s.kind==='gap'?.07:1)
    if(height<4)continue
    const {top,faces}=wallBox(s,cam.eye,THICK),solid=s.kind==='wall'
@@ -220,6 +253,16 @@
    c.beginPath();trace(c,top,height);c.fillStyle=css(solid?ink.wallCap:ink.cap);c.fill()
    if(!solid){c.lineWidth=.6;c.strokeStyle=css(mix(ink.shade,ink.cap,.35));c.stroke()}
   }
+ }
+ // A low see-through barrier with posts. The floor stays visible behind it.
+ function paintBarrier(c,ink,{a,b,openA,openB}){
+  const height=BAR*rise,red=ink.dark?[255,128,134]:[180,35,44]
+  if(height<4)return
+  quad(c,a,b,0,height);c.fillStyle=css(red,.3);c.fill()
+  c.lineCap='round';c.strokeStyle=css(red);c.lineWidth=2.5
+  c.beginPath();trace(c,[a,b],height,false);c.stroke()
+  // Posts only at real ends, not where the drawing order cuts a barrier.
+  for(const [end,cut] of [[a,openA],[b,openB]])if(!cut){c.beginPath();const foot=cam.project(end);c.moveTo(...foot);c.lineTo(...cam.project(end,height));c.stroke()}
  }
  function paintPulse(c,ink,now){
   if(!live.pulse)return
@@ -273,7 +316,7 @@
   if(live.dock){const [x,y]=cam.project([live.dock.x,live.dock.y]),r=robotRadius()*1.7;placed.push({x,y,w:2*r,h:1.6*r})}
   const covers=p=>{
    const floorPoint=cam.ground(p)
-   return !floorPoint||paintOrder(scene.tree,cam.eye,floorPoint).before.some(s=>s.kind!=='gap'&&
+   return !floorPoint||paintOrder(scene.tree,cam.eye,floorPoint).before.some(s=>s.kind!=='gap'&&s.kind!=='bar'&&
     inside([cam.project(s.a),cam.project(s.b),cam.project(s.b,RISE*rise),cam.project(s.a,RISE*rise)],p))
   }
   const clear=(x,y)=>!covers([x,y])
@@ -526,7 +569,7 @@
  window.sweepSolid={
   // Draw a full frame now and wait for its pixels, to time it.
   time:(full=false)=>{const from=performance.now();look.yaw+=1;drawScene(fitCanvas(full),from,full);pen.getImageData(0,0,1,1);return performance.now()-from},
-  read:()=>({shown,sharp,frames,cost,look:{...look},moving:!!(move||spin),live:structuredClone(live),labels:scene?.shapes.map(s=>s.label)||[]}),
+  read:()=>({shown,sharp,frames,cost,look:{...look},moving:!!(move||spin),live:structuredClone(live),labels:scene?.shapes.map(s=>s.label)||[],zones:scene?.zones.length||0}),
   locate:(p,z)=>{const r=canvas.getBoundingClientRect(),[x,y]=cam.project(p,z);return [r.left+x,r.top+y]}
  }
  update()

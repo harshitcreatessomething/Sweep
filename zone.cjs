@@ -75,6 +75,7 @@ function hostedPlan(corners,floor){
   }
  }
  if(!room)redraw()
+ if(require('./zone-marks.cjs').spot(floor,box).noGo)fail('This spot overlaps a no-go area set in the Yeedi app. Draw it outside that area.')
  return {box,room}
 }
 const command=box=>['clean_V2',{act:'start',content:{type:'customArea',value:box.join(',')}}]
