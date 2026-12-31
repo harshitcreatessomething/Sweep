@@ -80,7 +80,8 @@ def check_reach(b, width, height):
     t.locator('#list .room').first.click()
     t.wait_for_selector('#edit')
     until(t, '('+REACH+')()')
-    t.click('#nearStop button')
+    # The controls stay pinned where they fit. The extra Stop shows only without them.
+    t.click('#nearStop button' if t.is_visible('#nearStop button') else '#deck [data-cmd="Stop"]')
     until(t, '!!expect')
     assert t.writes == ['RoomRun', 'Stop'], t.writes
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
