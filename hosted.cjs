@@ -712,9 +712,11 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     let robot=active.get(id)
     if(robot){
      // A new verified login can renew a stale backend connection for all tabs.
-     if(!robot.state&&!robot.busy&&!robot.gate.pending){
-      robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now()
+     // So can one whose last command failed: an expired account cannot stop the Cube.
+     if((!robot.state||robot.failed)&&!robot.busy&&!robot.gate.pending){
+      robot.client.disconnect();robot.cloud=null;robot.startWatch=null;robot.client=s.client;robot.archive=s.archive;robot.state=state;robot.at=now();robot.failed=false
       for(const peer of robot.users)peer.client=s.client
+      if(robot.visit)robot.client.note(robot.visit.wire)
      }else{s.client.disconnect();s.client=robot.client}
     }
     else{
@@ -756,7 +758,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(q.op==='visit'){
     if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
     if(!['start','read','end'].includes(q.do)||Object.keys(q).some(k=>!['op','binding','do'].includes(k)))return send(400)
-    if(!limit(hash('visit',r.id),60))return send(429)
+    if(q.do!=='end'&&!limit(hash('visit',r.id),60))return send(429)
     if(q.do!=='read')r.visit=q.do==='start'?require('./visit.cjs').visit(now):null
     r.client.note(r.visit?.wire??null)
     return send(200,r.visit?{on:true,full:r.visit.full(),text:'Sweep '+build+'\n'+r.visit.text()}:{on:false})

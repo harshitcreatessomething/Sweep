@@ -730,6 +730,7 @@
   "Recent rooms": ["Pièces récentes", "Salas recientes", "Letzte Räume", "हाल के कमरे", "તાજેતરના રૂમ"],
   "Recheck current room IDs before cleaning.": ["Revérifiez les numéros de pièce avant le nettoyage.", "Vuelve a comprobar los números de sala antes de limpiar.", "Raumnummern vor der Reinigung erneut prüfen.", "सफ़ाई से पहले कमरों के नंबर फिर जाँचें।", "સફાઈ પહેલાં રૂમના નંબર ફરી તપાસો."],
   "Reconnecting": ["Reconnexion en cours", "Reconectando", "Verbindung wird wiederhergestellt", "फिर से जुड़ रहा है", "ફરી જોડાઈ રહ્યું છે"],
+  "Reconnecting. To stop the Cube now, use the button on it.": ["Reconnexion… Pour arrêter le Cube maintenant, utilisez son bouton.", "Reconectando. Para detener el Cube ahora, usa su botón.", "Verbindung wird wiederhergestellt. Zum Stoppen jetzt die Taste am Cube benutzen.", "फिर से कनेक्ट हो रहा है। Cube को अभी रोकने के लिए उस पर लगा बटन दबाएँ।", "ફરી કનેક્ટ થઈ રહ્યું છે. Cubeને હમણાં રોકવા તેના પરનું બટન દબાવો."],
   "Reconnecting…": ["Reconnexion…", "Reconectando…", "Verbinde erneut…", "फिर जुड़ रहे हैं…", "ફરી જોડાઈ રહ્યા છીએ…"],
   "Record a test": ["Enregistrer un test", "Grabar una prueba", "Test aufzeichnen", "टेस्ट रिकॉर्ड करें", "ટેસ્ટ રેકોર્ડ કરો"],
   "Recording. Do the test, then copy the record.": ["Enregistrement en cours. Faites le test, puis copiez l’enregistrement.", "Grabando. Haz la prueba y copia el registro.", "Aufzeichnung läuft. Test durchführen, dann das Protokoll kopieren.", "रिकॉर्डिंग चालू है। टेस्ट करें, फिर रिकॉर्ड कॉपी करें।", "રેકોર્ડિંગ ચાલુ છે. ટેસ્ટ કરો, પછી રેકોર્ડ કૉપિ કરો."],
