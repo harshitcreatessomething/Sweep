@@ -4,10 +4,11 @@ const http=require('node:http'),crypto=require('node:crypto'),path=require('node
 const {controller}=require('./server.cjs'),{book,privateStore}=require('./floor-book.cjs')
 const {subscribe,trustedCA}=require('./map-feed.cjs')
 const {page}=require('./web-page.cjs')
+const {documents,publicPageRequest,policy}=require('./public-pages.cjs')
 const cookie='__Host-sweep'
 const {ticketWindow}=require('./sleep.cjs')
 const {mergeHistory}=require('./cleaning-history.cjs')
-function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null}){
+function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,guests=[],roomRuns=false,zoneRuns=false,enableRemote=false,archive=null,supportEmail=null}){
  if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!Buffer.isBuffer(key)||key.length!==32||!path.isAbsolute(dir))throw Error('Configure host, key and data directory')
  const invited=new Set(guests.map(v=>v.toLowerCase().trim()))
  if(invited.size>10||[...invited].some(v=>!testEmail||!/^\S+@\S+$/.test(v)||v===testEmail||v.length>254))throw Error('Invalid guest list')
@@ -22,6 +23,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  const sessions=new Map(),active=new Map(),attempts=new Map(),signedOut=new Map()
  const hash=(...fields)=>crypto.createHmac('sha256',key).update(JSON.stringify(fields)).digest('hex')
  const roomView=client=>hash('room-view',client.floor()?.active(),client.floor()?.snapshot()?.edits)
+ const pages=documents({supportEmail,archive:!!archive,render:origin.endsWith('.onrender.com')})
  const html=testEmail?page().replace('Use the same account and region you use in Yeedi.','Private test · Use your invited Yeedi account and region.'):page()
  const disk=alias=>privateStore(alias,dir,Buffer.from(hash('storage',alias),'hex'))
  // What this server itself keeps for an account: the list of its floor files, and the
@@ -355,6 +357,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const send=(code,obj={})=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(obj))
   const issue=(token,seconds)=>res.setHeader('Set-Cookie',cookie+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds)
   if(req.headers.host!==new URL(origin).host||req.headers['x-forwarded-proto']!=='https')return send(403)
+  if(publicPageRequest(req.method,req.url)){
+   res.setHeader('Content-Security-Policy',policy)
+   return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages[req.url])
+  }
   if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html)
   if(req.method==='GET'&&req.url==='/health')return send(200,{ok:true})
   if(req.method!=='POST'||req.url!=='/floor'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return send(403)
@@ -678,5 +684,5 @@ if(require.main===module){
  trustedCA(process.env.SWEEP_MQTT_CA)
  const {SWEEP_HOST:host,SWEEP_KEY:secret}=process.env
  if(!/^[0-9a-f]{64}$/.test(secret||'')||!host)throw Error('Missing host or key')
- create({archive:require('./cloud-store.cjs').storage(process.env),origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
+ create({supportEmail:process.env.SWEEP_SUPPORT_EMAIL,archive:require('./cloud-store.cjs').storage(process.env),origin:'https://'+host,key:Buffer.from(secret,'hex'),dir:'/var/lib/sweep'}).listen(46175,'127.0.0.1')
 }

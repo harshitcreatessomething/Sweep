@@ -251,6 +251,9 @@ header{background:#f0f4fb;border:none}
 #spot input{width:20px;height:20px;flex:none;margin:0;accent-color:#2455db}
 #zoneNow{width:100%}
 #zoneInfo{color:#1740ac}
+.publicLinks{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:8px}
+.publicLinks a{display:inline-flex;align-items:center;min-height:44px;font-size:15px;color:#1646bc;text-underline-offset:3px}
+#account .independent{display:block;color:#52627a;margin:8px 0 0;font-size:13px;line-height:1.45}
 </style>
 <section id="account"><svg class="cubeArt" aria-hidden="true" viewBox="0 0 100 100">
 <defs><linearGradient id="shell" x2=".8" y2="1"><stop stop-color="#4d535b"/><stop offset=".48" stop-color="#191d23"/><stop offset="1" stop-color="#34383d"/></linearGradient></defs>
@@ -273,7 +276,9 @@ header{background:#f0f4fb;border:none}
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
 <button hidden class="primary" id="retrySession">Try again</button>
-<button hidden id="back">Sign out</button></section>
+<button hidden id="back">Sign out</button>
+<small class="independent">Sweep is an unofficial companion. It is not affiliated with Yeedi or Ecovacs.</small>
+<nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>
 <!--client-->
 let tabBinding,cacheKey,backupVersion,recovering=false
 const backupKey=id=>id?'sweep.map.v1.'+id:null
@@ -367,7 +372,8 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <p id="checkEmpty" hidden></p><section id="firmware"><div class="between"><h3>Firmware</h3><button class="link" id="fwCheck">Read details</button></div>
 <strong id="fwInstalled">Installed version unavailable</strong>
 <p id="fwResult" role="status"></p>
-<small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section><div id="reports"></div></section>`
+<small>Reads your Cube’s update settings. Sweep can’t verify the latest release or install updates.</small></section><div id="reports"></div>
+<nav class="publicLinks" aria-label="Sweep help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/support" target="_blank" rel="noopener noreferrer">Support</a></nav></section>`
 $('overview').prepend(toolsPanel)
 const tabs=[...toolsPanel.querySelectorAll('#tabs button')]
 let cover={},chosen=[],scan=0

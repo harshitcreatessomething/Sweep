@@ -8,7 +8,7 @@ struct Portal: UIViewRepresentable {
     @Binding var showing: Bool
     @Binding var connection: PortalState
     @Binding var offline: Bool
-    static let host = "sweep.harshitpatel.me"
+    static let host = SweepLinks.host
 
     final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let owner: Portal
@@ -34,6 +34,13 @@ struct Portal: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             let url = action.request.url
+            // Leave the sign-in form, edits and stop controls mounted when reading help.
+            if active, action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+               action.targetFrame == nil, let page = SweepLinks.publicPage(url) {
+                decisionHandler(.cancel)
+                UIApplication.shared.open(page)
+                return
+            }
             let permitted = url?.scheme == "https" && url?.host == Portal.host
                 && (url?.port ?? 443) == 443 && action.targetFrame?.isMainFrame == true
             decisionHandler(active && permitted ? .allow : .cancel)
@@ -640,6 +647,11 @@ struct Home: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityHint("Opens the sign-in page without starting a cleaning.")
+                HStack(spacing: 24) {
+                    Link("Privacy", destination: SweepLinks.privacy).frame(minHeight: 44)
+                    Link("Support", destination: SweepLinks.support).frame(minHeight: 44)
+                }
+                .frame(maxWidth: .infinity)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(24).frame(maxWidth: 560)

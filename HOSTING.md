@@ -163,3 +163,9 @@ In **Clean**, choose **Draw a spot**. Drag or tap two opposite corners on a conf
 A single-use plan expires in one minute and requires a fresh control ticket. Sweep rechecks the selected floor, room data, idle state, dock and battery before a single send. A new plan replaces the old one. Stop and Pause remain available. A missing or different reported area warrants a check of the Cube. The feature is tested only against synthetic devices.
 
 Run `node --test remote-test.cjs web-zone-test.cjs` and `python tests/zone_browser.py` from the root with the normal test dependencies. The browser fixture intercepts every request.
+
+### Public help and privacy
+
+The hosted service and Render edge serve `/privacy` and `/support` before sign-in. Both are informational. Visiting either page must not open a session, read a map or send a robot request. Open both signed out on a phone and verify their links and contact details before publishing.
+
+Set `SWEEP_SUPPORT_EMAIL` only to an approved, monitored public mailbox. Never reuse a pilot invitation address as an automatic fallback. An unconfigured contact is acceptable only for the private pilot. Before App Store submission, confirm the actual hosting and archive configuration, recovery and access-log policies and legacy deletion process with the operator. See `ios/APP-STORE.md`.
