@@ -572,7 +572,7 @@ async function remotePair(t,now,options={},lines){
   await c({op:'login',country:'ca',email:'one@example.com',password:'fake'})
   await c({op:'select',index:0})
  }
- return {a,b,read,login,draw:lines=>redraw({mid:'1',at:101,lines})}
+ return {a,b,read,login,server,draw:lines=>redraw({mid:'1',at:101,lines})}
 }
 
 test('settings readback excludes viewers and reads only the four hosted preferences',async t=>{
@@ -1362,6 +1362,47 @@ test('household removal cancels an in-flight Start before dispatch and ends repe
  await pending
  assert.deepEqual(cloud.writes(),[])
  assert.equal((await a(read)).role,'owner')
+})
+
+test('a server that is being replaced drops a Start in flight, starts nothing new and still sends Stop',async t=>{
+ cloud.reset()
+ const mockFetch=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers(),acts=[]
+ t.after(()=>{release.resolve();global.fetch=mockFetch;cloud.reset()})
+ cloud.data.clean_V2=d=>{acts.push(d.act);return {}}
+ let time=100000
+ const {a,read,login,server}=await remotePair(t,()=>time)
+ await login(a)
+ let {ticket}=await a(read)
+ global.fetch=async(url,options)=>{
+  if(JSON.parse(options.body).cmdName==='getBattery'){
+   global.fetch=mockFetch
+   entered.resolve()
+   await release.promise
+  }
+  return mockFetch(url,options)
+ }
+ const pending=a({op:'control',action:'Start',ticket},400)
+ try{
+  await Promise.race([entered.promise,pending.then(()=>assert.fail('Missing status check'))])
+  server.retire()
+ }finally{release.resolve()}
+ await pending
+ assert.deepEqual(acts,[])
+ cloud.data.getChargeState={isCharging:0}
+ for(const action of ['Start','Dock','Forward']){
+  time+=5000
+  ticket=(await a(read)).ticket
+  const {error}=await a({op:'control',action,ticket,nearby:true,allowLateBrake:true},400)
+  assert.equal(error,'Command cancelled. Check robot status.',action)
+ }
+ assert.deepEqual(cloud.writes(),[])
+ await a({op:'control',action:'Stop'})
+ assert.deepEqual(acts,['stop'])
+})
+
+test('the host signal retires the server before it saves',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'render-edge.cjs'),'utf8')
+ assert.match(source,/once\('SIGTERM',\(\)=>\{app\.retire\(\);app\.sync\(\)/)
 })
 
 test('household Stop overtakes a suspended archive check and the delayed Start cannot follow it',async t=>{

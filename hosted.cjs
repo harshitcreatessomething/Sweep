@@ -369,7 +369,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
- let stopping=false
+ let stopping=false,retired=false
  function forget(s){
   if(s.closed)return
   sessions.delete(s.token)
@@ -653,7 +653,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       alerts?.ordered(peer,q.action)
      }
     }else alerts?.ordered(r,q.action)
-    const result=await control(r,q,()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
+    const result=await control(r,q,()=>(!retired||interrupt(q.action))&&sessions.get(token)===s&&s.until>now()&&!res.destroyed&&(!plan||sameView()),now,plan,
      s.guest?()=>entitled(s).catch(()=>false):null)
     return send(200,{...result,at:now()})
    }
@@ -847,6 +847,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   }catch(e){return send(400,{error:e.userMessage||'Could not complete the request. Check your Yeedi account and region.'})}
   finally{if(locked)s.lock=false}
  })
+ // The host replaces this server. The new one may already take a Stop that this one never
+ // sees, so a start, a dock or a move that is still being checked here must not go out.
+ server.retire=()=>{retired=true}
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
  server.sync=()=>Promise.all([resend(),alerts?.sync([...active.values()]),...[...active.values()].map(r=>{
   r.client.floor()?.finishHistory()

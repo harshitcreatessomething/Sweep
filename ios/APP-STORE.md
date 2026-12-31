@@ -20,7 +20,7 @@ Try a sample home without signing in. Turn the floor plan in 3D, follow a cleani
 
 Where did your Cube go? Follow its last reported position on a map, find a room by name or turn the floor plan in 3D. Choose “Try demo” to explore a fictional home without signing in. To use your own Yeedi Cube you need a Yeedi account, an invitation to Sweep and an internet connection.
 
-Review up to 30 cleanings per floor and replay reported positions for up to 6 recent runs. Gaps mean readings are missing. A run can go unrecorded while the server sleeps. Coverage estimates cannot tell you how clean the floor is.
+Review up to 30 cleanings per floor and replay reported positions for up to 6 recent runs. Sweep leaves gaps when positions are missing or too far apart. On long runs it saves fewer points. A run can go unrecorded while the server sleeps. Coverage estimates cannot tell you how clean the floor is.
 
 Today suggests rooms based on the runs Sweep saw. Compare routes and see weekly totals. Room names and dividers you edit in Sweep stay in Sweep. The Cube chooses its own path. Controls depend on your role and the service settings. Stay with the Cube when using them.
 
@@ -50,7 +50,7 @@ Explorez un logement fictif sans vous connecter. Faites pivoter le plan en 3D, s
 
 Où est passé votre Cube ? Retrouvez sa dernière position signalée sur le plan, cherchez une pièce par son nom ou faites pivoter le plan en 3D. La démo vous donne accès à un logement fictif sans connexion à un compte. Pour utiliser votre Yeedi Cube, il vous faut un compte Yeedi, une invitation à Sweep et une connexion Internet.
 
-Consultez jusqu’à 30 nettoyages par étage et revoyez les positions relevées pour 6 passages récents au maximum. Les interruptions du tracé indiquent des relevés manquants. Un nettoyage peut manquer si le serveur était en veille. La surface estimée ne permet pas de juger de la propreté du sol.
+Consultez jusqu’à 30 nettoyages par étage et revoyez les positions relevées pour 6 passages récents au maximum. Le tracé s’interrompt si des positions manquent ou sont trop éloignées. Pour les longs nettoyages, Sweep enregistre moins de points. Un nettoyage peut manquer si le serveur était en veille. La surface estimée ne permet pas de juger de la propreté du sol.
 
 La rubrique Aujourd’hui suggère des pièces selon les passages observés. Comparez les trajets et consultez les totaux par semaine. Vos modifications de noms et de séparations restent dans Sweep. Le Cube choisit son chemin. Les commandes dépendent de votre rôle et des réglages du service. Restez près du Cube lorsque vous les utilisez.
 
@@ -80,7 +80,7 @@ Explora una casa de muestra sin iniciar sesión. Gira el plano en 3D, sigue la l
 
 ¿Por dónde pasó tu Cube? Consulta la última posición que comunicó, busca una sala por su nombre o gira el plano en 3D. La demo te permite explorar una casa ficticia sin iniciar sesión. Para usar tu Yeedi Cube necesitas una cuenta de Yeedi, una invitación a Sweep y conexión a internet.
 
-Consulta hasta 30 limpiezas por planta y reproduce las posiciones registradas de hasta 6 limpiezas recientes. Los huecos indican que faltan lecturas. Si el servidor está inactivo, puede que no se registre una limpieza. La cobertura estimada no mide lo limpio que está el suelo.
+Consulta hasta 30 limpiezas por planta y reproduce las posiciones registradas de hasta 6 limpiezas recientes. El trazado se interrumpe si faltan posiciones o están muy separadas. En las limpiezas largas, Sweep guarda menos puntos. Si el servidor está inactivo, puede que no se registre una limpieza. La cobertura estimada no mide lo limpio que está el suelo.
 
 Hoy sugiere salas a partir de las limpiezas que Sweep observó. Compara rutas y revisa los totales semanales. Los cambios de nombre y las divisiones solo se guardan en Sweep. El Cube elige su recorrido. Los controles dependen de tu función y de la configuración del servicio. Quédate junto al Cube cuando los uses.
 
@@ -110,7 +110,7 @@ Erkunden Sie die Beispielwohnung ohne Anmeldung. Drehen Sie den Grundriss in 3D 
 
 Wo war Ihr Cube? Sehen Sie die zuletzt gemeldete Position auf der Karte, suchen Sie Räume nach Namen oder drehen Sie den Grundriss in 3D. Die Demo zeigt Ihnen ohne Anmeldung eine Beispielwohnung. Für Ihren Yeedi Cube brauchen Sie ein Yeedi-Konto, eine Einladung zu Sweep und eine Internetverbindung.
 
-Sehen Sie bis zu 30 Reinigungen pro Etage und spielen Sie die Positionsdaten von bis zu 6 kürzlich erfassten Fahrten ab. Lücken bedeuten, dass Messwerte fehlen. Im Ruhezustand des Servers können ganze Fahrten fehlen. Die geschätzte Abdeckung sagt nichts über die Sauberkeit des Bodens aus.
+Sehen Sie bis zu 30 Reinigungen pro Etage und spielen Sie die Positionsdaten von bis zu 6 kürzlich erfassten Fahrten ab. Die Linie hat Lücken, wenn Positionen fehlen oder zu weit auseinanderliegen. Bei langen Reinigungen speichert Sweep weniger Punkte. Im Ruhezustand des Servers können ganze Fahrten fehlen. Die geschätzte Abdeckung sagt nichts über die Sauberkeit des Bodens aus.
 
 Unter „Heute“ schlägt Sweep anhand der erfassten Fahrten Räume vor. Vergleichen Sie Routen und prüfen Sie die Wochenübersicht. Geänderte Raumnamen und Trennlinien gelten nur in Sweep. Der Cube wählt seinen Weg selbst. Welche Befehle verfügbar sind, hängt von Ihrer Rolle und den Diensteinstellungen ab. Bleiben Sie bei der Bedienung beim Cube.
 
@@ -140,7 +140,7 @@ Sweep
 
 आपका Cube कहाँ गया था? नक्शे पर उसकी आखिरी दर्ज जगह देखें, नाम से कमरा खोजें या 3D नक्शा घुमाएँ। डेमो में आप बिना साइन इन किए एक काल्पनिक घर देख सकते हैं। अपना Yeedi Cube इस्तेमाल करने के लिए Yeedi खाता, Sweep का आमंत्रण और इंटरनेट कनेक्शन चाहिए।
 
-हर मंज़िल के लिए अधिकतम 30 सफ़ाइयों का इतिहास देखें। हाल की अधिकतम 6 सफ़ाइयों में Cube ने जो स्थान बताए थे, उन्हें फिर से देख सकते हैं। रास्ते में खाली जगह का मतलब है कि कुछ रीडिंग नहीं मिलीं। सर्वर निष्क्रिय होने पर पूरी सफ़ाई का रिकॉर्ड छूट सकता है। क्षेत्र के अनुमान से पता नहीं चलता कि फ़र्श कितना साफ़ है।
+हर मंज़िल के लिए अधिकतम 30 सफ़ाइयों का इतिहास देखें। हाल की अधिकतम 6 सफ़ाइयों में Cube ने जो स्थान बताए थे, उन्हें फिर से देख सकते हैं। जब जगह की जानकारी नहीं मिलती या दो बिंदु बहुत दूर होते हैं, तो रास्ते की रेखा टूट जाती है। लंबी सफ़ाई के दौरान Sweep कम बिंदु सहेजता है। सर्वर निष्क्रिय होने पर पूरी सफ़ाई का रिकॉर्ड छूट सकता है। क्षेत्र के अनुमान से पता नहीं चलता कि फ़र्श कितना साफ़ है।
 
 “आज” में Sweep पिछली दर्ज सफ़ाइयों के आधार पर कमरे सुझाता है। रास्तों की तुलना करें और हर हफ़्ते का कुल समय देखें। कमरों के नाम और विभाजन में किए बदलाव सिर्फ़ Sweep में रहते हैं। Cube अपना रास्ता खुद चुनता है। कौन से कंट्रोल मिलेंगे यह आपकी भूमिका और सेवा की सेटिंग पर निर्भर है। उनका इस्तेमाल करते समय Cube के पास रहें।
 
@@ -170,7 +170,7 @@ Sweep
 
 તમારો Cube ક્યાં ગયો હતો? નકશા પર તેનું છેલ્લું નોંધાયેલું સ્થાન જુઓ, નામથી રૂમ શોધો અથવા 3D નકશો ફેરવો. ડેમોમાં સાઇન ઇન કર્યા વિના એક કાલ્પનિક ઘર જોઈ શકો છો. તમારા Yeedi Cube માટે Yeedi એકાઉન્ટ, Sweep નું આમંત્રણ અને ઇન્ટરનેટ કનેક્શન જોઈએ.
 
-દરેક માળ પર વધુમાં વધુ 30 સફાઈનો ઇતિહાસ જુઓ. તાજેતરની વધુમાં વધુ 6 સફાઈ દરમિયાન Cube એ જણાવેલાં સ્થાન ફરી જોઈ શકો છો. માર્ગમાં ખાલી જગ્યાઓનો અર્થ છે કે અમુક રીડિંગ મળ્યાં નથી. સર્વર નિષ્ક્રિય હોય ત્યારે આખી સફાઈની નોંધ ચૂકી જવાય એવું બની શકે છે. વિસ્તારના અંદાજ પરથી ફરસ કેટલી સાફ છે તે જાણી શકાતું નથી.
+દરેક માળ પર વધુમાં વધુ 30 સફાઈનો ઇતિહાસ જુઓ. તાજેતરની વધુમાં વધુ 6 સફાઈ દરમિયાન Cube એ જણાવેલાં સ્થાન ફરી જોઈ શકો છો. સ્થાનની માહિતી ન મળે અથવા બે બિંદુ બહુ દૂર હોય ત્યારે માર્ગની રેખા તૂટી જાય છે. લાંબી સફાઈ દરમિયાન Sweep ઓછાં બિંદુ સાચવે છે. સર્વર નિષ્ક્રિય હોય ત્યારે આખી સફાઈની નોંધ ચૂકી જવાય એવું બની શકે છે. વિસ્તારના અંદાજ પરથી ફરસ કેટલી સાફ છે તે જાણી શકાતું નથી.
 
 “આજે” વિભાગમાં Sweep અગાઉની નોંધાયેલી સફાઈના આધારે રૂમ સૂચવે છે. માર્ગોની સરખામણી કરો અને દરેક અઠવાડિયાનો કુલ સમય જુઓ. રૂમનાં નામ અને વિભાજનમાં કરેલા ફેરફારો ફક્ત Sweep માં રહે છે. Cube પોતાનો માર્ગ જાતે પસંદ કરે છે. કયા કંટ્રોલ મળશે તે તમારી ભૂમિકા અને સેવાના સેટિંગ પર આધાર રાખે છે. કંટ્રોલ વાપરતી વખતે Cube ની પાસે રહો.
 
