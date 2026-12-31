@@ -1,0 +1,22 @@
+# Supervised whole-home visit at 36561c0
+
+**Yes, go ahead** with this one supervised visit. One owner beside the Cube, one phone, one server, ordinary touch input. The owner knows to use the physical button if Stop is unavailable or the Cube keeps moving. The decision covers Clean all, Stop, Pause, Resume and Dock only.
+
+The simulated checks used `36561c0bd5a5393ffbaf0ed90cd461d99c78e7b7`. I found no failure likely to justify holding this specific visit. These results cannot establish how the physical Cube will respond.
+
+## Next version, highest weight first
+
+1. **Do not let an old Idle reply erase a newer Dock.** Tap Clean all, then Stop, and confirm Idle. Hold the server’s next Idle response. Tap Dock 17 to 19 seconds after Clean all, while that response is in flight. Deliver the older Idle at 30.4 seconds from Clean all and reload before another reading. The stored time was gone. I reproduced this twice. Even 15 seconds into a delayed session lookup in the second run, there was neither Stop nor a visible instruction to use the button. Releasing the lookup restored Stop and confirmed the Cube was returning. Only Start, Stop and Dock arrived, once each. This needed a delayed pre-Dock reading, a reload before the next reading and a stalled lookup. The owner in this visit already knows the fallback. In [noteMoving](https://github.com/harshitcreatessomething/Sweep/blob/36561c0bd5a5393ffbaf0ed90cd461d99c78e7b7/web-login.html#L2421), the 20-second throttle also suppresses the new command timestamp. Always refresh it on a movement command and ignore older reads for clearing it.
+2. **Make the Stop warning independent of incoming readings.** After Dock, let the simulated Cube acknowledge Stop and keep returning. Hold the first following status request. At 10.8 seconds the phone still said “Sent. Checking robot status…” with no physical-button guidance. By 17.7 seconds the connection card supplied that guidance. Releasing the reading showed the dedicated warning. Stop was tappable throughout and a second explicit press reached the simulated Cube once. The nine-second check runs inside `updateRemote` in `web-login.html`. Check this deadline in the existing timer as well.
+3. **Keep separate records for simultaneous pen and touch input.** On a touch-enabled Chromium phone viewport, hold a finger on Stop. Tap and release a pen on the non-control header at (12, 12), then release the finger. One trusted Stop click produced two accepted requests and two Stop deliveries. The second pointer replaces the single `gesture` record. The original touch fallback and click can then both send. I reproduced this with simulated mixed input, outside the ordinary touch sequence. A second resting finger, keyboard interruption and a delayed click all passed their checks.
+4. **Clarify the failed Dock row.** The general rule in `docs/FIRST-RUN-TOGETHER.md` says never to carry a Cube that might move. Repeat the standstill condition in the Dock row and its matching scenarios so the short instruction makes sense on its own.
+5. **Separate the large-floor speed check from concurrent browser load.** The first Node run missed the 1.5-second limit in `zone-edit-test.cjs` while browser tests were running. This concerns area calculations outside the visit. The full rerun passed.
+
+## Evidence
+
+- All six previous failures passed in `one_phone_browser.py` (16/16 total). These covered reload before the first cleaning or return report, full storage, a 401 while a finger was down, keyboard interruption and the late Dock notice.
+- The full Node rerun passed 890/890 with no skips. The focused selection passed 44/44. The bar, recovery and visit browser files passed 5/5, 3/3 and 7/7. Ignored Stop and Pause, moving-page presses, cancellation and multiple-finger checks passed at the tested phone and desktop sizes.
+- Held the successful Start or Resume reply, pressed Stop, then released or dropped the older reply. All four cases ended at Idle with Stop accessible and one simulated delivery per explicit action.
+- During recovery, a touch beginning on another target sent nothing when Stop, Pause or Dock appeared underneath. Three separate Stop taps produced three Stops.
+
+The delayed Idle, stalled reading and mixed-input cases came from additional simulations outside those passing suites. The mixed-input check expected one Stop and received two. All accounts were synthetic. The hosted tests used only loopback, and the external connection check was simulated offline. No robot, live service, deployment or merge.
