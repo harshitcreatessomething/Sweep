@@ -100,3 +100,35 @@ test('shutdown sends tracking that was still waiting for the next minute',async 
  await proc.server.sync()
  assert.ok(Object.keys(row(net).grid.cells).length>30)
 })
+test('a copied remembered cookie stays signed out after a restart, and an unreachable archive fails closed',async t=>{
+ const {net,proc,start}=await home(t)
+ const owner=browser(),copy=browser(custom),keep=browser()
+ await keep.open(proc,true);await owner.open(proc,true)
+ copy.cookie=owner.cookie
+ assert.match(owner.cookie,/[.]/)
+ assert.equal((await owner.call(proc,{op:'logout'})).status,200)
+ await proc.stop()
+ const next=await start(),ticket=keep.cookie
+ const denied=await copy.call(next,{op:'session'})
+ assert.equal(denied.expired,true);assert.equal(copy.cookie,'__Host-sweep=')
+ net.mode='down'
+ const blind=await keep.raw(next,{op:'session'})
+ assert.equal(blind.status,503)
+ assert.equal(blind.header,undefined) // The cookie stays, so a retry can still resume.
+ net.mode=null
+ assert.equal(keep.cookie,ticket)
+ assert.equal((await keep.call(next,{op:'session'})).resumable,true)
+ // Rows hold no ticket, account or readable date.
+ const rows=JSON.stringify(net.rows())
+ for(const word of ['fake','until','synthetic',ticket.slice(14,60)])assert.ok(!rows.includes(word))
+})
+test('a sign-out during an archive outage is recorded once the archive answers',async t=>{
+ const {net,proc,start,later}=await home(t),owner=browser(),copy=browser()
+ await owner.open(proc,true);copy.cookie=owner.cookie
+ net.mode='down'
+ assert.equal((await owner.call(proc,{op:'logout'})).status,200)
+ assert.equal(owner.cookie,'__Host-sweep=')
+ net.mode=null;later();proc.tick();await wait(30)
+ await proc.stop()
+ assert.equal((await copy.call(await start(),{op:'session'})).expired,true)
+})

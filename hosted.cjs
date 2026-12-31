@@ -101,6 +101,20 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   }).finally(()=>{r.syncing=null})
   return r.syncing
  }
+ // Signing out must outlive this process. One sealed row per ticket family, under an
+ // opaque key, refuses every copy and renewal of that ticket. Rows never change.
+ const unsent=new Map(),revocation=family=>hash('revoked-v1',family)
+ async function revoke(family,until){
+  if(!archive)return
+  unsent.set(family,until)
+  const id=revocation(family)
+  try{
+   // False means that an earlier attempt was stored and only its reply was lost.
+   await archive.put(id,boxes.seal(id,{until}),null,crypto.randomUUID())
+   unsent.delete(family)
+  }catch{} // The minute timer and shutdown try again.
+ }
+ const resend=()=>Promise.all([...unsent].map(([family,until])=>until>now()?revoke(family,until):unsent.delete(family)))
  function deviceList(s,devices){
   return devices.map(d=>({...d,cacheId:hash('browser',s.country,s.client.identity(),s.client.deviceIdAt(d.index))}))
  }
@@ -123,6 +137,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
  function tick(){
   for(const [k,v] of signedOut)if(v<=now())signedOut.delete(k)
   for(const [k,v] of attempts)if(v.until<=now())attempts.delete(k)
+  void resend()
   for(const s of sessions.values())if(s.until<=now())forget(s)
   for(const r of active.values()){
    if(r.busy)continue
@@ -187,14 +202,21 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
       forget(peer)
      }
      signedOut.set(family,until)
-    }
-    if(s)forget(s)
+     if(s)forget(s)
+     await revoke(family,until)
+    }else if(s)forget(s)
     issue('',0);return send(200)
    }
    if(q.op==='session'&&!s&&parts?.[2]){
     const t=ticket()
     if(!t||signedOut.has(t.family||token)){issue('',0);return send(200,{login:true,expired:true})}
     if(sessions.size>=100||!limit(hash('resume',token),6))return send(429)
+    if(archive){
+     let row
+     // Unknown is not permission. Keep the cookie so the browser can retry.
+     try{row=await archive.get(revocation(t.family||token))}catch{return send(503)}
+     if(row){issue('',0);return send(200,{login:true,expired:true})}
+    }
     s=start(t.saved.country.toLowerCase(),t.saved)
     try{
      const result=await s.client.handle({op:'restore'})
@@ -337,7 +359,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,ena
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([...active.values()].map(r=>syncCloud(r,true)))
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true))])
  server.on('close',()=>{clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }
