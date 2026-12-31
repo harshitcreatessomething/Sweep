@@ -360,7 +360,8 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #cubePart h3{margin:20px 0 8px}
 #cubePart .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 #cubePart .choices button{width:auto;min-height:48px;padding:10px 12px}
-#noStop{margin:12px 16px;padding:14px 16px;border-radius:14px;background:var(--stop);color:var(--on-brand);font-weight:700}
+#noStop{position:fixed;z-index:30;left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));max-width:560px;margin:0 auto;padding:14px 16px;border-radius:16px;background:var(--stop);color:var(--on-brand);font-weight:700;box-shadow:var(--high);animation:noStop .01s .7s both}
+@keyframes noStop{from{opacity:0}}
 #cubeRead,#cubeLog button,#testRecord button{min-height:44px;margin-top:10px}
 #testRecord textarea{width:100%;margin-top:10px;font:12px/1.4 ui-monospace,monospace}
 #cubeLog h3{margin:22px 0 4px}
@@ -1954,7 +1955,7 @@ function updateRemote(result,sent){
  if(todayCard.parentNode!==home){if(controls)home.prepend(todayCard);else toolsPanel.after(todayCard)}
  todayCard.hidden=!controls&&activeView!==0
  panel.hidden=!controls&&result.canStop!==true
- couldStop=!panel.hidden
+ couldStop=!panel.hidden;awaitingStop=false
  cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
  driveTab.hidden=!controls||!ownsMap()
  spot.hidden=driveTab.hidden||result.zoneEnabled!==true
@@ -2337,7 +2338,10 @@ async function api(q){
   if(q.op!=='control')return {reconnected:true}
   // A restarted server refused this command before it reached the Cube. Bring the
   // controls back and ask for a new press. Never repeat a command by itself.
-  if(!main.hidden)feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+  if(!main.hidden){
+   feedback('Sweep had to reconnect. Nothing was sent. Check the Cube and press again.',true)
+   if(stopping(q.action))fallbackBar('Stop was not sent. Use the button on the Cube.')
+  }
   // No session came back, so the sign-in form covers the controls. Say it there.
   else $('error').textContent=((stopping(q.action)?'Stop was not sent. Use the button on the Cube. ':'Nothing was sent. ')+$('error').textContent).trim()
   throw Error('Nothing was sent.')
@@ -2378,12 +2382,17 @@ async function api(q){
 }
 /*END_LIVE*/
 /*TRANSPORT*/
-// Shown in place of Stop while the page reconnects. The Cube may be moving.
+// Shown in place of Stop until the first reading brings it back. The Cube may be moving.
 const noStop=document.createElement('p')
 noStop.id='noStop';noStop.hidden=true
-noStop.textContent='Reconnecting. To stop the Cube now, use the button on it.'
-main.prepend(noStop)
-let couldStop=false
+noStop.setAttribute('role','status')
+document.body.append(noStop)
+let couldStop=false,awaitingStop=false
+function fallbackBar(text){
+ if(text||!panel.hidden)noStop.textContent=text||''
+ noStop.textContent||='Reconnecting. To stop the Cube now, use the button on it.'
+ noStop.hidden=main.hidden||!panel.hidden||!couldStop&&!awaitingStop
+}
 async function sync(followUp){
  if(main.hidden||saving||reading||importing||document.hidden)return
  reading=true
@@ -2429,7 +2438,7 @@ async function sync(followUp){
   $('connection').textContent=(result.receiver==='Receiving outlines'?'Live map':result.receiver||'Checking map')+' · '+new Date(result.at).toLocaleTimeString(document.documentElement?.lang||undefined)
  }catch{if(!main.hidden&&!recovering){nativeCatalog=null;resetSettings();/*LIVE_ONLY*/schedulePanel.reset();window.webkit?.messageHandlers?.sweepFrame?.postMessage('reconnecting');/*END_LIVE*/if(!$('cloudMap').hidden)showCloud('unavailable');controlTicket=null;disarm();$('status').textContent='Reconnecting…';$('charge').hidden=true;$('badge').textContent='Disconnected';$('connection').textContent='Last known status · Reconnecting…'}}finally{
   reading=false
-  noStop.hidden=!couldStop||!panel.hidden
+  fallbackBar()
   // One extra reading for each interruption. After that the poll takes over again.
   if(again)void sync(true)
  }
@@ -2473,7 +2482,7 @@ async function boot(q={op:'session'}){
    if(q.op==='session'&&prior)await api({op:'restoreMap',backup:prior})
    $('backupStatus').textContent=!ownsMap()?'':!cacheKey?'Browser storage unavailable. Reload before editing to protect your saved map.':prior?'Checking saved map against your Cube…':'Waiting for map data'
    $('storage').textContent=''
-   account.hidden=true;main.hidden=out.hidden=false;render();await sync();return}
+   account.hidden=true;main.hidden=out.hidden=false;awaitingStop=true;fallbackBar();render();await sync();return}
   choices.hidden=false;choices.replaceChildren()
   $('welcome').textContent='Choose your Cube'
   const allowed=result.devices.filter(d=>d.allowed)

@@ -106,7 +106,7 @@ test('a failed read signals reconnection without signing out or repeating a comm
  let main={hidden:false},saving=false,reading=false,importing=false,document={hidden:false},
      fwSession=1,fileEpoch=1,floor=null,cover={},backupVersion,controlTicket='old',recovering=false
  let settingsKnown=true,schedulesKnown=true
- const schedulePanel={reset(){schedulesKnown=false}},noStop={hidden:true},panel={hidden:false},couldStop=true
+ const schedulePanel={reset(){schedulesKnown=false}},fallbackBar=()=>{}
  const $=()=>({hidden:true}),disarm=()=>{},resetSettings=()=>{settingsKnown=false}
  ${code}
  return async()=>{await sync();return {controlTicket,settingsKnown,schedulesKnown}}

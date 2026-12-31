@@ -57,8 +57,12 @@ async function control(r,q,current,now,plan,authorize){
  const client=r.client
  const valid=()=>id===gate.epoch&&current()&&r.client===client
  const send=async action=>{
-  try{await client.remote(action,planned?plan:undefined);r.failed=false}
-  catch{r.failed=true;reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
+  // An answer to an older command says nothing about a newer one that failed.
+  const order=r.order=(r.order||0)+1
+  try{
+   await client.remote(action,planned?plan:undefined)
+   if(order>(r.failedOrder||0))r.failed=false
+  }catch{r.failed=true;r.failedOrder=Math.max(order,r.failedOrder||0);reject('No confirmation. Check the Cube before trying again. Use its power button if needed.')}
  }
  if(halt)gate.halted=id
  // An interrupt may finish first. Keep the gate closed until all earlier
