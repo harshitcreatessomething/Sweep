@@ -87,6 +87,8 @@ def check_page(t):
             assert t.get_attribute('#solidToggle','aria-label')==label('3D view')
             assert t.get_attribute('#solidToggle','aria-pressed')=='false'
         assert t.inner_text('#go').strip()==label('Clean all')
+        # Logo, language and Sign out share one row, also with the longest words.
+        assert t.evaluate("document.querySelector('#signout').getBoundingClientRect().top<document.querySelector('.logo').getBoundingClientRect().bottom"),code
         assert t.get_attribute('#go','data-cmd')=='Start'
         assert t.inner_text('#status')==label('Charging')
         for msg in ['The Cube did not start.', 'A brief fault cleared', 'Stop all', 'Brake', 'Sending…']:

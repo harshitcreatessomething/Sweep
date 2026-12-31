@@ -315,7 +315,10 @@ body:has(#nearStop:not([hidden])) aside{padding-bottom:110px}
 #surveyButton{padding-inline:22px}
 #today{margin:0;padding:16px;background:var(--tint);border-radius:18px}
 #planDue{width:100%;margin-top:12px;background:var(--lift)}
+#overview>#today{margin:18px 0}
+#todayText{font-size:15px}
 #today summary{font-size:14px;color:var(--soft)}
+#household>summary{font-size:20px;letter-spacing:-.5px;line-height:1.25;padding-top:9px}
 #preferences summary b{display:block;font-size:20px;font-weight:700;letter-spacing:-.5px;line-height:1.25}
 #currentSettings{display:block;margin-top:4px;font-size:14px;font-weight:400;color:var(--muted)}
 /* Before the first map, setup comes first and the rest waits. */
@@ -334,6 +337,8 @@ main:has(#waiting:not([hidden])) #spot{order:0}
 #checksView[data-problem=false] .doctorChecks :is(.doctorChain,.doctorNext){display:none}
 #runChecks{background:var(--tint);border-radius:13px;padding:0 16px}
 #reports h3{margin:22px 0 2px}
+#reports section>div{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#reports b{hyphens:auto}
 #care{margin:20px 0 4px}
 #firmware{margin-top:22px}
 #firmware .between{flex-wrap:wrap}
@@ -423,7 +428,7 @@ html:not(:lang(en)) .tools button{width:auto;min-width:44px;padding-inline:5px}
  html:not(:lang(en)) .actions{flex-direction:column;align-items:stretch}
  html:not(:lang(en)) #tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr))}
  html:not(:lang(en)) #signout{max-width:92px;font-size:12px;overflow-wrap:normal}
- html:not(:lang(en)) #badge{max-width:74px}
+ html:not(:lang(en)) #badge{max-width:125px}
 }
 </style>
 <style>
@@ -1829,7 +1834,7 @@ function updateRemote(result,sent){
  // Keep Today available when there is no Clean tab. Its room choices
  // only open a route comparison and cannot authorize a room run.
  const home=controls?cleanPane:$('overview')
- if(todayCard.parentNode!==home)home.prepend(todayCard)
+ if(todayCard.parentNode!==home){if(controls)home.prepend(todayCard);else toolsPanel.after(todayCard)}
  todayCard.hidden=!controls&&activeView!==0
  panel.hidden=!controls&&result.canStop!==true
  cleanTab.hidden=$('go').hidden=panel.querySelector('[data-cmd="Dock"]').hidden=!controls
