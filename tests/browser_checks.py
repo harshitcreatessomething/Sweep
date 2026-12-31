@@ -437,6 +437,53 @@ def check_start_result(t):
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 
+def check_history(t):
+    """History arrives with status, even without room outlines. No extra reads."""
+    ops, errors = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(4500)
+    latest = dict(at=1704308400000, seconds=630, area=8.25, rooms=['1','17'], partial=False, observed=False)
+    missing = dict(at=1704200400000, seconds=120, area=None, rooms=[], partial=True, observed=True)
+    frame = dict(at=200, state=dict(clean='idle',battery=66), floor=None,
+                 coverage=dict(revision=1, floorVersion=1, rooms=[dict(id='1', name='Den')]),
+                 history=[latest,missing])
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        op = r.request.post_data_json['op']
+        ops.append(op)
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'),read=frame)[op])
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button',has_text='Checks').click()
+    t.click('#cleaningHistory summary')
+    assert 'asleep' in t.inner_text('#cleaningHistory')
+    rows = t.locator('#runHistory li')
+    assert rows.count() == 2
+    first, second = rows.all_inner_texts()
+    assert '10.5 min' in first and '8.25 m²' in first and '#1' in first and '#17' in first
+    assert rows.first.locator('time').get_attribute('datetime') == '2024-01-03T19:00:00.000Z'
+    assert 'Partial' in second and '2 min observed' in second
+    assert 'Area unknown' in second and 'Rooms unknown' in second
+    frame.update(same=True, history=[dict(latest,seconds=None,area=0,rooms=[str(i) for i in range(80)])])
+    t.evaluate('sync()')
+    assert rows.count() == 1 and 'Time unknown' in rows.first.inner_text() and '0 m²' in rows.first.inner_text()
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    frame.update(same=False, floor=dict(previous=True,revision=1,rooms=[],walls=[],edits={},at=12))
+    t.evaluate('sync()')
+    assert t.is_hidden('#cleaningHistory') and not t.text_content('#runHistory')
+    frame.update(floor=None)
+    t.evaluate('sync()')
+    assert rows.count() == 1
+    t.evaluate('promptUser()')
+    assert not t.text_content('#runHistory') and t.is_hidden('#cleaningHistory')
+    assert not errors and set(ops)=={'session','read'}, (errors,ops)
+
+
 def check_erase(t):
     """Deleting stored data needs an explicit yes, clears this browser and never hides a failure."""
     errors, sent = [], []
@@ -765,10 +812,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

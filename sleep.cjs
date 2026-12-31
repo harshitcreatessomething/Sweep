@@ -38,7 +38,7 @@ function envelopes(key,origin){
   return {
    preview(){
     if(mid||!saved?.floor?.at)return null
-    return {...saved.floor,revision:'previous',saved:true,previous:true}
+    return {...saved.floor,history:undefined,revision:'previous',saved:true,previous:true}
    },
    read(id){
     select(id)
@@ -58,7 +58,7 @@ function envelopes(key,origin){
     if(broken.size)return {failed:true}
     try{
      const floor=source.read(mid),grid=source.read('track:'+mid)
-     if(!floor?.at&&!grid?.last)return
+     if(!floor?.at&&!floor?.history?.length&&!grid?.last)return
      const raw=Buffer.from(JSON.stringify({mid,floor,grid}))
      if(raw.length>5000000)throw Error()
      const value=seal(scope,zlib.deflateSync(raw,{level:3}).toString('base64'))

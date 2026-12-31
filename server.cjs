@@ -134,7 +134,13 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(hosted.track){
     coverage=require('./travel.cjs').coverage(async(name,args)=>{
      if(selected!==bot||!coverage||!name.startsWith('get'))throw Error()
-     return request(selected,name,args,AbortSignal.timeout(6000))
+     // Reuse the recorder's job checks, including a return to dock between status polls.
+     const accept=name==='getCleanInfo_V2'?book?.captureJob?.():null
+     try{
+      const data=await request(selected,name,args,AbortSignal.timeout(6000))
+      if(accept&&selected===bot&&coverage)accept(job(data))
+      return data
+     }catch(e){if(selected===bot&&coverage)accept?.(null);throw e}
     },hosted.track())
    }
   }else if(inspectOnly&&!process.env.SWEEP_TEST){
@@ -172,6 +178,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
  const status=async(startCheck=false)=>{
+  const accept=book?.captureJob?.()
   let installed
   const reads=['getBattery','getCleanInfo_V2','getChargeState']
   if(startCheck)reads.push('getError')
@@ -181,11 +188,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(n==='getBattery')installed=versionLabel(msg.resp?.header?.fwVer)
    return data
   }))
+  const currentJob=job(c.value)
+  accept?.(currentJob)
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
   const faults=f&&project('Faults',f.value).code
-  const currentJob=job(c.value)
   lastState=currentJob.state;lastDock=charging(d.value);lastBattery=Number(battery)
   book?.state(lastState);coverage?.state(lastState)
   if(driving(lastState))follow()
@@ -455,7 +463,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    const rows=await Promise.all(slice.map(async key=>{
     try{
      const [name,,args]=checks[key]
-     const values=project(key,await request(bot,name,args))
+     const accept=key==='Coverage'?book?.captureStats?.():null
+     const report=key==='Cleaning'?book?.captureJob?.():null
+     const data=await request(bot,name,args)
+     const values=project(key,data)
+     report?.(job(data))
+     accept?.(values)
      return {key,values,status:Object.keys(values).length?'reported':'no recognized fields'}
     }catch{return {key,status:'unavailable',values:{}}}
    }))

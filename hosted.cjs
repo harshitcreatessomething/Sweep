@@ -28,7 +28,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
    if(!uid||!did)throw Error()
    const alias=hash('map',country,uid,did)
    mapStore=boxes.cache(alias,disk(alias))
-   return book(mapStore)
+   return book(mapStore,Date.now)
   }}
   return {guest,client:controller({read:()=>saved},undefined,true,listen,hosted),country,token:crypto.randomBytes(32).toString('hex'),binding:crypto.randomUUID(),archive:since=>mapStore?.export(since)}
  }
@@ -40,7 +40,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   s.pending=boxes.unpack(alias,value)
   s.hold=!s.pending
   // A copy from before the owner deleted everything must not bring it back.
-  if(s.pending&&newest(s.pending)<=(s.erasedAt||0))s.pending=null
+  if(s.pending&&s.erasedAt&&newest(s.pending)<=s.erasedAt)s.pending=null
  }
  function settle(s){
   const old=s.pending,r=s.robot
@@ -158,7 +158,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   const id=markerId(country,uid),row=archive&&await archive.get(id)
   return Math.max(erasures.get(id)||0,row&&boxes.open(id,row.value)?.at||0)
  }
- const newest=copy=>Math.max(copy.floor?.at||0,copy.floor?.wallsAt||0,copy.grid?.last||0,...Object.values(copy.floor?.editTimes||{}))
+ const newest=copy=>Math.max(copy.floor?.at||0,copy.floor?.wallsAt||0,copy.grid?.last||0,...Object.values(copy.floor?.editTimes||{}),...(copy.floor?.history||[]).map(run=>run.at))
  const moving=['clean','cleaning','working','goCharging','goCharge','washing']
  async function erase(s){
   const country=s.country,uid=s.client.identity(),marker=markerId(country,uid)
@@ -207,6 +207,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   if(s.robot){
    const r=s.robot
    r.users.delete(s)
+   if(!r.users.size)r.client.floor()?.finishHistory()
    const end=()=>{if(!r.users.size&&active.get(r.id)===r){active.delete(r.id);r.client.disconnect()}}
    // Changes may still wait for the cloud. Send them before this robot is released.
    // Every session is already closed, and the archive timeout bounds the wait.
@@ -452,9 +453,9 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(s.closed||s.until<=now())return send(401)
     renew()
     const cached=s.pending?.floor
-    const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,revision:'previous',saved:true,previous:true}:null)
+    const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,history:undefined,revision:'previous',saved:true,previous:true}:null)
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
-    const info={cloud,location,trail,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const info={cloud,location,trail,history:r.client.floor()?.history()??null,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
@@ -511,7 +512,10 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
   finally{if(locked)s.lock=false}
  })
  // Before a deploy or an idle stop wipes the disk. Never rejects, bounded by the archive timeout.
- server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>syncCloud(r,true,true))])
+ server.sync=()=>Promise.all([resend(),...[...active.values()].map(r=>{
+  r.client.floor()?.finishHistory()
+  return syncCloud(r,true,true)
+ })])
  server.on('close',()=>{stopping=true;clearInterval(timer);for(const s of sessions.values())forget(s)})
  return server
 }

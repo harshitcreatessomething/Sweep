@@ -141,3 +141,9 @@ A room preview uses an isolated browser worker bundled in the page. The service 
 ### Check a cleaning start
 
 After an acknowledged Start, Resume or room request, Sweep checks for up to 25 seconds. It reports active cleaning, a Cube still idle on its dock, or an earlier paused job. Missing or contradictory readings leave the start unconfirmed. Keep the page open. If a fault clears between page refreshes, Sweep keeps any code it sampled during this check. The code descriptions come from the adapter’s cross-model list and may differ by model. A fault between samples can be missed. Sweep never repeats a start automatically.
+
+### Cleaning history
+
+Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
+
+Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place. **Delete my Sweep data** removes the history with the maps.
