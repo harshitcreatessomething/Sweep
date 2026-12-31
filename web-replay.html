@@ -1,0 +1,441 @@
+<style>
+.replayRun{display:flex;align-items:center;gap:6px;margin-top:6px;padding:0 14px;border-radius:12px;background:#edf3ff;color:#1740ac;font-size:14px}
+.replayRun svg{width:16px;height:16px;fill:currentColor}
+#replayNote:empty,#replayPlanNote:empty,#replayImageNote:empty{display:none}
+#replayStage,#replayPanel{display:none}
+main.replaying #replayStage{display:flex;flex-direction:column;flex:1;min-height:0}
+main.replaying #replayPanel{display:block}
+main.replaying .stage>:not(#replayStage),main.replaying #overview>:not(#summary),main.replaying :is(#trailBar,#locationLine){display:none!important}
+#replayStage h2{font-size:22px}
+#replayStage h2:focus{outline:none}
+#replayStage .between{align-items:flex-start;gap:10px}
+#replayAbout{font-size:13px;color:#52627a;font-variant-numeric:tabular-nums}
+#replayClose{background:#fff;border-radius:14px;padding:0 16px;font-size:14px;flex:none;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
+#replayView{position:relative;flex:1;min-height:0;margin:8px 0}
+#replayCanvas{position:absolute;inset:0;width:100%;height:100%}
+#replayGap{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap;background:#141f36;color:#fff;border-radius:20px;padding:6px 14px;font-size:13px;font-weight:600}
+#replayGap:empty{display:none}
+#replayBar{background:#fff;border-radius:18px;padding:8px 14px 10px;box-shadow:0 2px 9px #263c3010,0 0 0 1px #23463609}
+#replayTrack{position:relative;height:36px}
+/* The thumb is 22px wide, so its middle travels between these two edges. */
+#replayStrip{position:absolute;left:11px;right:11px;top:15px;height:6px;border-radius:6px;background:#dbe3f0;overflow:hidden}
+#replayStrip i{position:absolute;top:0;bottom:0;min-width:2px;background:#7ea2ee}
+#replayStage input[type=range]{position:absolute;inset:0;margin:0;padding:0;width:100%;height:36px;min-height:0;border:0;background:none;appearance:none;-webkit-appearance:none}
+#replaySeek::-webkit-slider-runnable-track{background:none;height:22px}
+#replaySeek::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#2455db;border:3px solid #fff;box-shadow:0 1px 5px #10292080}
+#replaySeek::-moz-range-track{background:none}
+#replaySeek::-moz-range-thumb{box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:#2455db;border:3px solid #fff;box-shadow:0 1px 5px #10292080}
+#replayKeys{display:flex;align-items:center;gap:10px}
+#replayPlay{width:46px;height:46px;border-radius:50%;background:#2455db;color:#fff;display:grid;place-items:center;flex:none;padding:0}
+#replayPlay svg{fill:currentColor;width:20px;height:20px}
+#replayTime{flex:1;min-width:0;font-size:15px;font-weight:650;line-height:1.25;font-variant-numeric:tabular-nums}
+#replayTime small{display:block;font-size:12px;font-weight:500}
+#replaySpeed{display:flex;background:#f0f4fb;border-radius:13px;padding:3px}
+#replaySpeed button{min-width:38px;min-height:44px;padding:0 4px;font-size:13px;border-radius:10px;color:#52627a}
+#replaySpeed [aria-pressed=true]{background:#fff;color:#1740ac;box-shadow:0 1px 4px #0002}
+#replayPanel{border-top:1px solid #dbe3f0;padding-top:16px;margin-top:4px}
+#replayPanel h3{font-size:18px;letter-spacing:-.35px;margin:0 0 4px}
+#replayPanel p{font-size:14px;line-height:1.45;margin:4px 0 8px}
+#replayPanel label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px}
+#replayPanel input{width:21px;height:21px;margin:0;flex:none;accent-color:#2455db}
+#replayRooms{list-style:none;margin:4px 0 12px;padding:0}
+#replayRooms li{display:grid;grid-template-columns:minmax(0,1fr) 30% 44px;align-items:center;gap:10px;min-height:38px;font-size:15px}
+#replayRooms span{overflow-wrap:anywhere}
+#replayRooms b{text-align:right;font-variant-numeric:tabular-nums}
+#replayRooms i{display:block;height:8px;border-radius:8px;background:linear-gradient(90deg,#d9713c var(--share),#e8edf6 0)}
+#replayPlan,#replaySave{width:100%;color:#1740ac}
+#replayPlan:disabled{color:#52627a}
+#replayReport{border-top:1px solid #dbe3f0;margin-top:18px;padding-top:16px}
+@media(max-width:760px){
+ main.replaying .stage{height:62dvh;min-height:440px;max-height:640px}
+ #replayStage h2{font-size:20px}
+}
+@media(max-width:375px){#replayTime{font-size:13px;letter-spacing:-.3px}#replayBar{padding-inline:8px}#replayKeys{gap:7px}#replaySpeed button{min-width:33px}}
+</style>
+<script>
+;(()=>{
+ // Replays one recorded cleaning. Reported positions are samples: the floor between two
+ // of them is an estimate, and nothing here can send a command to the Cube.
+ const quiet=15000,again=30,reach='about 15 cm'
+ const calm=matchMedia('(prefers-reduced-motion: reduce)')
+ function parse(raw){
+  const breaks=new Set(raw.gaps),points=[]
+  for(let i=0;i<raw.points.length;i+=3)points.push({t:raw.points[i],x:raw.points[i+1],y:raw.points[i+2],gap:breaks.has(i/3)})
+  return {at:raw.at,points,seen:raw.seen,end:points.at(-1).t}
+ }
+ // What is known at one moment. Between two readings of one piece the marker moves in a
+ // straight line. In a gap it waits where it was last seen.
+ function moment(path,t,still){
+  const list=path.points
+  let low=0,high=list.length-1
+  while(low<high){const mid=(low+high+1)>>1;if(list[mid].t<=t)low=mid;else high=mid-1}
+  const from=list[low],to=list[low+1]
+  if(!to||t<=from.t)return {index:low,x:from.x,y:from.y,missing:0}
+  if(to.gap)return {index:low,x:from.x,y:from.y,missing:to.t-from.t}
+  const part=still?0:(t-from.t)/(to.t-from.t)
+  return {index:low,x:from.x+(to.x-from.x)*part,y:from.y+(to.y-from.y)*part,missing:0}
+ }
+ function pieceTimes(path){
+  const list=[]
+  for(const p of path.points)if(!list.length||p.gap)list.push([p.t,p.t]);else list.at(-1)[1]=p.t
+  return list
+ }
+ const span=ms=>{
+  const s=Math.round(ms/1000),m=Math.round(ms/60000)
+  return s<90?s+' seconds':m<120?m+' minutes':Math.round(m/60)+' hours'
+ }
+ // Floor cells next to a reported track lie within brush reach. The rest of a closed
+ // room was not seen. Each 10 cm cell belongs to the room that holds its center.
+ function nearby(seen){
+  const near=new Set()
+  for(let i=0;i<seen.length;i+=3)for(let y=seen[i]-1;y<seen[i]+2;y++)
+   for(let x=seen[i+1]-1;x<=seen[i+1]+seen[i+2];x++)near.add(y*10000+x)
+  return near
+ }
+ function unseen(points,near){
+  const ys=points.map(p=>p[1]),low=Math.ceil(Math.min(...ys)/100-.5),high=Math.ceil(Math.max(...ys)/100-.5)
+  const runs=[]
+  let inside=0,missed=0
+  if(high-low>2010)return null
+  for(let y=low;y<high;y++){
+   const center=(y+.5)*100,edges=[]
+   for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i]
+    if((a[1]>center)!==(b[1]>center))edges.push(Math.ceil((a[0]+(center-a[1])*(b[0]-a[0])/(b[1]-a[1]))/100-.5))
+   }
+   edges.sort((a,b)=>a-b)
+   for(let k=1;k<edges.length;k+=2)for(let x=Math.max(edges[k-1],-1010);x<Math.min(edges[k],1010);x++){
+    inside++
+    if(near.has(y*10000+x))continue
+    missed++
+    const last=runs.at(-1)
+    if(last&&last[1]===y&&last[0]+last[2]===x)last[2]++
+    else runs.push([x,y,1])
+   }
+  }
+  return inside<25?null:{percent:Math.round(100*missed/inside),runs}
+ }
+ // Compare only rooms that this run was about. A whole-floor run names none.
+ function compareRooms(rooms,run,near){
+  const wanted=run.rooms?.length?new Set(run.rooms):null
+  return rooms.filter(r=>r.closed&&(!wanted||wanted.has(String(r.room)))).flatMap(r=>{
+   const result=unseen(r.points,near)
+   return result?[{id:String(r.room),...result}]:[]
+  }).sort((a,b)=>b.percent-a.percent)
+ }
+ // One description of the floor for the screen and for the saved picture.
+ function scene(map,path,scores){
+  const rooms=(map?.rooms||[]).flatMap((r,i)=>r.closed?[{r,i}]:[]).map(({r,i},n)=>{
+   const change=map.edits[r.room],parts=pieces(r,change)
+   return {id:String(r.room),number:n+1,points:r.points,missed:scores.find(s=>s.id===String(r.room)),
+    parts:(parts||[r.points]).map((points,k)=>({points,color:color(i,k),name:(parts&&change?.names?.[k])||roomLabel(r)}))}
+  })
+  const walls=(map?.walls||[]).map(w=>w.points)
+  let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
+  for(const [x,y] of [...rooms.flatMap(r=>r.points),...walls.flat(),...path.points.map(p=>[p.x,p.y])]){
+   a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y)
+  }
+  return {rooms,walls,path,box:[a-150,c-150,b+150,d+150]}
+ }
+ // `unit` is one CSS pixel on screen and larger in the picture.
+ function project({box:[a,c,b,d]},[left,top,width,height],unit){
+  const s=Math.min(width/(b-a),height/(d-c))
+  return {s,unit,xy:(x,y)=>[left+width/2+(x-(a+b)/2)*s,top+height/2-(y-(c+d)/2)*s]}
+ }
+ function hatch(c,unit){
+  const tile=document.createElement('canvas'),n=Math.max(4,Math.round(6*unit)),g=tile.getContext('2d')
+  tile.width=tile.height=n
+  g.fillStyle='#fff1e8e6';g.fillRect(0,0,n,n)
+  g.strokeStyle='#cf5f22';g.lineWidth=Math.max(1.2,unit*1.1)
+  for(const k of [-1,0,1]){g.beginPath();g.moveTo(k*n-1,n+1);g.lineTo(k*n+n+1,-1);g.stroke()}
+  return c.createPattern(tile,'repeat')
+ }
+ function paintFloor(c,plan,map,shade){
+  const {xy,s,unit}=map
+  const outline=points=>{c.beginPath();points.forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](...xy(x,y)))}
+  const cells=runs=>{
+   c.beginPath()
+   for(const [x,y,n] of runs)c.rect(...xy(x*100,(y+1)*100),n*100*s,100*s)
+  }
+  if(!plan.rooms.length){
+   // No outline yet. Show where the track went, so that the dots have a floor.
+   const seen=plan.path.seen,runs=[]
+   for(let i=0;i<seen.length;i+=3)for(const k of [-1,0,1])runs.push([seen[i+1]-1,seen[i]+k,seen[i+2]+2])
+   cells(runs);c.fillStyle='#d4e5ff';c.fill()
+  }
+  for(const room of plan.rooms)for(const part of room.parts){outline(part.points);c.closePath();c.fillStyle=part.color;c.fill()}
+  if(shade)for(const room of plan.rooms)if(room.missed){
+   c.save();outline(room.points);c.closePath();c.clip()
+   cells(room.missed.runs);c.fillStyle=hatch(c,unit);c.fill();c.restore()
+  }
+  c.lineJoin=c.lineCap='round'
+  c.strokeStyle='#fff';c.lineWidth=2.4*unit
+  for(const room of plan.rooms)for(const part of room.parts){outline(part.points);c.stroke()}
+  c.strokeStyle='#141f36';c.lineWidth=3*unit
+  for(const wall of plan.walls){outline(wall);c.stroke()}
+ }
+ // Above the dots, so that a name stays readable.
+ function paintNames(c,plan,{xy,s,unit},label){
+  c.textAlign='center';c.textBaseline='middle'
+  for(const room of plan.rooms)for(const part of room.parts){
+   const spot=labelPoint(part.points),[x,y]=xy(spot.x,spot.y),text=String(label(part,room))
+   c.font='650 '+14*unit+'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
+   const fits=c.measureText(text).width+20*unit<spot.width*s,shown=fits?text:String(room.number)
+   const w=Math.max(24*unit,c.measureText(shown).width+14*unit),h=24*unit
+   c.fillStyle='#ffffffd9';c.beginPath();c.roundRect(x-w/2,y-h/2,w,h,h/2);c.fill()
+   c.fillStyle='#141f36';c.fillText(shown,x,y+unit)
+  }
+  c.textBaseline='alphabetic';c.textAlign='left'
+ }
+ function paintPath(c,{path},{xy,unit},last){
+  const list=path.points
+  // Join close readings only. Never across a gap, and not where thinning left out turns.
+  c.beginPath()
+  for(let i=1;i<=last;i++)if(!list[i].gap&&list[i].t-list[i-1].t<=7000){
+   c.moveTo(...xy(list[i-1].x,list[i-1].y));c.lineTo(...xy(list[i].x,list[i].y))
+  }
+  c.strokeStyle='#1740ac4d';c.lineWidth=1.5*unit;c.lineCap='round';c.stroke()
+  c.fillStyle='#1740ac'
+  c.beginPath()
+  for(let i=0;i<=last;i++){
+   const [x,y]=xy(list[i].x,list[i].y),r=2.1*unit
+   c.moveTo(x+r,y);c.arc(x,y,r,0,Math.PI*2)
+  }
+  c.fill()
+ }
+ function paintRobot(c,{xy,s,unit},robot){
+  const [x,y]=xy(robot.x,robot.y),r=Math.max(9*unit,170*s),known=robot.missing<quiet
+  c.beginPath();c.arc(x,y,r+4*unit,0,Math.PI*2);c.fillStyle=known?'#2455db40':'#363f4230';c.fill()
+  c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=known?'#2455db':'#6f7774';c.fill()
+  c.strokeStyle='#fff';c.lineWidth=2.5*unit;c.stroke()
+  c.beginPath();c.arc(x,y,r*.32,0,Math.PI*2);c.fillStyle='#fff';c.fill()
+ }
+ function reportImage({scene:plan,run,path},withNames){
+  const rooms=plan.rooms,rows=Math.ceil(rooms.length/2),image=document.createElement('canvas')
+  const [a,b,w,h]=plan.box,tall=Math.round(Math.max(620,Math.min(1312,1312*(h-b)/(w-a))))
+  const list=250+tall+60
+  image.width=1440;image.height=list+rows*54+120
+  const c=image.getContext('2d'),font=(size,bold)=>{c.font=(bold?'bold ':'')+size+'px sans-serif'}
+  const line=(text,x,y,size,color,bold)=>{font(size,bold);c.fillStyle=color;c.fillText(text,x,y,1440-64-x)}
+  c.fillStyle='#fff';c.fillRect(0,0,image.width,image.height)
+  line('Sweep  /  Cleaning report',64,80,46,'#141f36',true)
+  line(new Date(run.at).toLocaleString(undefined,{dateStyle:'full',timeStyle:'short'}),64,130,30,'#141f36')
+  line(runFacts(run)+(run.partial?'  ·  Partial':''),64,174,30,'#52627a')
+  const map=project(plan,[64,210,1312,tall],2)
+  paintFloor(c,plan,map,true)
+  paintPath(c,plan,map,path.points.length-1)
+  paintNames(c,plan,map,(part,room)=>withNames?part.name:room.number)
+  const key=250+tall
+  c.fillStyle='#1740ac';c.beginPath();c.arc(76,key-8,8,0,Math.PI*2);c.fill()
+  line('Reported position',98,key,26,'#141f36')
+  if(plan.rooms.some(r=>r.missed)){
+   c.fillStyle=hatch(c,2);c.fillRect(380,key-24,40,30)
+   line('Not seen in this run (estimate)',434,key,26,'#141f36')
+  }
+  rooms.forEach((room,i)=>{
+   const x=64+i%2*680,y=list+Math.floor(i/2)*54,name=room.parts.map(p=>p.name).join(' / ')
+   font(26)
+   c.fillStyle='#141f36'
+   c.fillText(room.number+(withNames?'  '+name:'')+'  ·  '+units(area(room.points))+(room.missed?'  ·  '+room.missed.percent+'% not seen':''),x,y+10,630)
+  })
+  line('Positions are samples and do not prove cleaning. Floor not seen can be furniture or missing readings.',64,image.height-42,24,'#52627a')
+  return image
+ }
+ const stage=document.createElement('section'),panel=document.createElement('section')
+ stage.id='replayStage';stage.setAttribute('aria-label','Replay of a cleaning')
+ stage.innerHTML=`<div class="between"><div><h2 id="replayTitle" tabindex="-1">Replay</h2><div id="replayAbout"></div></div><button id="replayClose" type="button">Close</button></div>
+<div id="replayView"><canvas id="replayCanvas" role="img"></canvas><div id="replayGap" role="status"></div></div>
+<div id="replayBar"><div id="replayTrack"><div id="replayStrip" aria-hidden="true"></div><input id="replaySeek" type="range" min="0" step="1000" aria-label="Time in this cleaning"></div>
+<div id="replayKeys"><button id="replayPlay" type="button"></button><div id="replayTime"><span></span><small></small></div>
+<div id="replaySpeed" role="group" aria-label="Speed">${[1,5,10,30].map(n=>'<button type="button" data-speed="'+n+'" aria-label="'+n+' times speed">'+n+'×</button>').join('')}</div></div></div>`
+ panel.id='replayPanel'
+ panel.innerHTML=`<h3>Not seen here</h3>
+<p id="replayScope"></p>
+<label id="replayShadeRow"><input type="checkbox" id="replayShade" checked>Shade this floor on the map</label>
+<ul id="replayRooms"></ul>
+<button id="replayPlan" type="button" class="secondary">Plan these rooms again</button>
+<p id="replayPlanNote"></p>
+<div id="replayReport"><h3>Report picture</h3>
+<p>Save this run as a PNG. It is made on this device. Anyone with the picture can see your layout.</p>
+<label><input type="checkbox" id="replayNames">Include room names</label>
+<button id="replaySave" type="button" class="secondary">Save report picture</button>
+<p id="replayImageNote" role="status"></p></div>`
+ document.querySelector('.stage').append(stage)
+ $('overview').after(panel)
+ const note=document.createElement('p')
+ note.id='replayNote';note.setAttribute('role','status')
+ $('runHistory').after(note)
+ const canvas=$('replayCanvas'),seek=$('replaySeek')
+ // `open` holds everything of one replay. Nothing of it outlives closing the view.
+ let open=null,attempt=0,time=0,speed=10,playing=0,base=null
+ function measure(){
+  const rooms=open.floor?.rooms||[]
+  open.scores=compareRooms(rooms,open.run,open.near)
+  open.scene=scene(open.floor,open.path,open.scores)
+  base=null
+ }
+ function fit(){
+  const ratio=Math.min(3,devicePixelRatio||1),w=Math.round(canvas.clientWidth*ratio),h=Math.round(canvas.clientHeight*ratio)
+  if(!w||!h)return null
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;base=null}
+  if(!base){
+   const layer=document.createElement('canvas')
+   layer.width=w;layer.height=h
+   const map=project(open.scene,[8*ratio,8*ratio,w-16*ratio,h-16*ratio],ratio)
+   paintFloor(layer.getContext('2d'),open.scene,map,$('replayShade').checked)
+   base={layer,map}
+  }
+  return base
+ }
+ function show(){
+  if(!open)return
+  const now=moment(open.path,time,calm.matches),ready=fit()
+  if(ready){
+   const c=canvas.getContext('2d')
+   c.clearRect(0,0,canvas.width,canvas.height)
+   c.drawImage(ready.layer,0,0)
+   paintPath(c,open.scene,ready.map,now.index)
+   paintNames(c,open.scene,ready.map,part=>part.name)
+   paintRobot(c,ready.map,now)
+  }
+  const clock=new Date(open.path.at+time).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'})
+  const short=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')
+  $('replayTime').firstChild.textContent=clock
+  $('replayTime').lastChild.textContent=short(time)+' of '+short(open.path.end)
+  if(Number(seek.value)!==time)seek.value=time
+  const text=now.missing>=quiet?'No readings for '+span(now.missing):''
+  if($('replayGap').textContent!==text)$('replayGap').textContent=text
+  seek.setAttribute('aria-valuetext',clock+(text?'. '+text:''))
+ }
+ function button(){
+  const on=!!playing,el=$('replayPlay')
+  el.setAttribute('aria-label',on?'Pause replay':'Play replay')
+  el.innerHTML=glyph(on?'M8 5V19M16 5V19':'M7 4L20 12 7 20Z')
+ }
+ function pause(){cancelAnimationFrame(playing);playing=0;button()}
+ function run(){
+  if(time>=open.path.end)time=0
+  let last=performance.now()
+  const frame=now=>{
+   const passed=Math.min(250,now-last),gap=moment(open.path,time,true).missing
+   last=now
+   // Nothing is known inside a gap, so a long one passes in two seconds.
+   time=Math.min(open.path.end,time+passed*Math.max(speed,gap/2000))
+   if(time>=open.path.end)playing=0
+   else playing=requestAnimationFrame(frame)
+   show();if(!playing)button()
+  }
+  playing=requestAnimationFrame(frame);button();show()
+ }
+ function speeds(){for(const b of $('replaySpeed').children)b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===speed))}
+ const weak=()=>open.scores.filter(s=>s.percent>=again).map(s=>s.id)
+ function results(){
+  const list=$('replayRooms'),ids=weak(),lost=pieceTimes(open.path).reduce((sum,p,i,all)=>i?sum+Math.max(0,p[0]-all[i-1][1]):0,0)
+  list.replaceChildren(...open.scores.map(s=>{
+   const row=document.createElement('li'),name=document.createElement('span'),bar=document.createElement('i'),value=document.createElement('b')
+   name.textContent=names(s.id);value.textContent=s.percent+'%'
+   bar.style.setProperty('--share',s.percent+'%');bar.setAttribute('aria-hidden','true')
+   row.append(name,bar,value);return row
+  }))
+  const any=open.scores.length>0
+  $('replayShadeRow').hidden=$('replayPlan').hidden=!any
+  $('replayScope').textContent=any?'Estimated share of each room more than '+reach+' from the Cube’s reported path in this run. It can be furniture or missing readings.'+
+   (lost>=60000?' Readings were missing for '+span(lost)+'.':'')+(open.run.rooms.length?' Only the rooms of this run are compared.':''):
+   'Sweep needs a complete room outline to compare this run with your rooms.'
+  const usable=ids.filter(id=>cover.rooms?.some(r=>r.id===id))
+  $('replayPlan').disabled=!usable.length||!!cover.waiting
+  $('replayPlanNote').textContent=!any?'':!ids.length?'Every room is under '+again+'%. There is nothing to suggest.':
+   !usable.length?'Waiting for the Cube’s room connections.':again+'% or more not seen: '+usable.slice(0,12).map(names).join(', ')+'. This opens Route and sends nothing to your Cube.'
+ }
+ function close(message=''){
+  attempt++
+  if(!open)return
+  const at=open.run.at
+  pause();open=base=null;canvas.width=canvas.height=0
+  main.classList.remove('replaying')
+  $('replayRooms').replaceChildren();$('replayStrip').replaceChildren()
+  for(const id of ['replayAbout','replayGap','replayScope','replayPlanNote','replayImageNote'])$(id).textContent=''
+  note.textContent=message
+  if(!main.hidden)$('runHistory').querySelector('[data-run="'+at+'"]')?.focus()
+ }
+ async function start(row,from){
+  const id=++attempt,version=cover.floorVersion
+  note.textContent='Opening replay…';from.disabled=true
+  try{
+   const {replay}=await api({op:'replay',run:row.at})
+   if(id!==attempt)return
+   if(!replay||version!==cover.floorVersion||main.hidden||selected)throw Error('The floor changed. Try again.')
+   const path=parse(replay)
+   note.textContent=''
+   open={run:row,path,near:nearby(path.seen),floor,version}
+   measure()
+   $('replayAbout').textContent=new Date(row.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+' · '+runFacts(row)+(row.partial?' · Partial':'')
+   canvas.setAttribute('aria-label','Map with '+path.points.length+' reported positions from this cleaning')
+   seek.max=path.end;time=path.end
+   $('replayStrip').replaceChildren(...pieceTimes(path).map(([a,b])=>{
+    const bar=document.createElement('i'),end=path.end||1
+    bar.style.left=100*a/end+'%';bar.style.width=100*(b-a)/end+'%';return bar
+   }))
+   $('replayShade').checked=true;$('replayNames').checked=false
+   main.classList.add('replaying')
+   button();speeds();results();show()
+   $('replayTitle').focus({preventScroll:true})
+   document.querySelector('.stage').scrollIntoView({block:'start'})
+  }catch(e){if(id===attempt)note.textContent=e.name==='Error'?e.message:'Connection lost. Try again.'}
+  finally{from.disabled=false}
+ }
+ $('replayPlay').onclick=()=>{if(playing){pause();show()}else if(open)run()}
+ seek.oninput=()=>{pause();time=Number(seek.value);if(open)time=Math.min(time,open.path.end);show()}
+ seek.onkeydown=e=>{
+  const step=({ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1})[e.key]
+  if(!step||!open)return
+  e.preventDefault();pause()
+  time=Math.max(0,Math.min(open.path.end,time+step*10000));show()
+ }
+ for(const b of $('replaySpeed').children)b.onclick=()=>{speed=Number(b.dataset.speed);speeds()}
+ $('replayShade').onchange=()=>{base=null;show()}
+ $('replayClose').onclick=()=>close()
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open)close()})
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause()})
+ if(typeof ResizeObserver==='function')new ResizeObserver(show).observe($('replayView'))
+ $('replayPlan').onclick=()=>{
+  if(!open||cover.waiting)return
+  const ids=weak().filter(id=>cover.rooms?.some(r=>r.id===id)).slice(0,12)
+  if(!ids.length)return
+  close()
+  for(const id of ids)avoided.delete(id)
+  chosen=ids
+  clearPlan();view(1,true);routes(false)
+  $('result').textContent='Rooms chosen from your replay. '+($('baseRoom').value?'Compare routes to continue.':'Choose where to start, then compare.')+' Nothing was sent to your Cube.'
+  $('baseRoom').focus({preventScroll:true})
+  $('routeView').scrollIntoView({block:'start'})
+ }
+ $('replaySave').onclick=()=>{
+  const from=open,message=$('replayImageNote')
+  if(!from)return
+  try{
+   reportImage(from,$('replayNames').checked).toBlob(blob=>{
+    if(open!==from)return
+    if(!blob){message.textContent='Could not save the picture. Try again.';return}
+    const link=document.createElement('a'),day=new Date(from.run.at)
+    link.download='Sweep-cleaning-'+[day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+'.png'
+    link.href=URL.createObjectURL(blob)
+    document.body.append(link);link.click();link.remove()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+    message.textContent='Picture prepared. Keep your floor plan private.'
+   },'image/png')
+  }catch{message.textContent='Could not prepare the picture.'}
+ }
+ window.sweepReplay={
+  open:start,
+  // After every status read. The replay belongs to one floor of one session.
+  sync(valid){
+   if(!valid||main.hidden)return close()
+   if(!open)return
+   if(cover.floorVersion!==open.version)return close('The floor changed. Open the replay again.')
+   if(floor!==open.floor){open.floor=floor;measure();show()}
+   results()
+  }
+ }
+})()
+</script>

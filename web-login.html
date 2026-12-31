@@ -257,7 +257,7 @@ header{background:#f0f4fb;border:none}
 <label>Account country code<input name="country" required maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters" autocomplete="country" placeholder="CA, US, GB…"></label>
 <label class="remember"><input type="checkbox" name="remember" checked>Stay signed in for up to 30 days</label>
 <button class="primary">Sign in to Yeedi</button>
-<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits and cleaning history in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits and cleaning history, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
+<details><summary>Privacy and session details</summary><small>Sweep uses Yeedi’s cloud for robot controls and positions. Sweep records reported positions during cleaning to estimate the floor reached, and keeps the path of up to 6 recent runs per floor for replays. Your password is used only for sign-in. An encrypted cookie renews during use for up to 30 days. After 7 days away or if Yeedi ends your session, sign in again. When cloud backup is enabled, Sweep stores encrypted maps, edits, cleaning history and replays in Cloudflare D1. Signing out does not erase those copies. This browser keeps an encrypted copy of the latest floor, edits, cleaning history and replays, even after sign-out. To erase everything, open Checks, then Delete my Sweep data. Clearing site data removes only this browser’s copy. Keep Sweep open during a run. The free server can sleep after 15 minutes of inactivity.</small></details>
 </form>
 <form hidden id="verify"><label>Code from Yeedi<input name="code" required inputmode="numeric" autocomplete="one-time-code"></label><button class="primary">Verify</button></form>
 <div id="choices" hidden></div><p role="alert" id="error"></p>
@@ -349,7 +349,7 @@ toolsPanel.innerHTML=`<div class="segments" id="tabs" aria-label="Robot views"><
 <small role="status" id="calendarNote"></small></details></section></section>
 <section id="checksView" hidden>
 <details id="cleaningHistory" hidden><summary>Cleaning history</summary>
-<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw.</small>
+<small>Up to 30 runs on this floor, dated when Sweep first saw them. Runs while Sweep was asleep are missing. Partial runs may have gaps. Observed time counts only the cleaning Sweep saw. Runs with a Replay button keep the reported positions, for up to 6 of the latest runs.</small>
 <p id="noRuns">No recorded runs yet.</p><ol id="runHistory"></ol></details>
 <div class="between"><h2>Robot checks</h2><button class="link" id="runChecks">Run checks</button></div><p id="progress" role="status">Read the latest settings, faults and sensor reports.</p><div id="checkFilters" role="group" aria-label="Filter robot checks" hidden>
 <button data-filter="all">All</button><button data-filter="attention">Needs attention</button><button data-filter="missing">Missing</button></div>
@@ -876,7 +876,7 @@ backups.innerHTML=`<h3>Map backups</h3>
 <p id="mapFileNote" role="status"></p>
 <div id="fileChoice" class="actions" hidden><button class="secondary" id="cancelFile">Cancel</button><button class="primary" id="mergeFile">Merge map</button></div>
 <details id="eraseData"><summary>Delete my Sweep data</summary>
-<p>This deletes the maps, room names, edits and cleaning history that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
+<p>This deletes the maps, room names, edits, cleaning history and replays that Sweep keeps for your Yeedi account, in the cloud and in this browser. It also signs you out on every device.</p>
 <p>Your Cube, the map inside it and your Yeedi account stay as they are. Files you saved stay on your device. If you sign in again, Sweep starts a new map.</p>
 <label><input type="checkbox" id="eraseConfirm">I understand that this can’t be undone.</label>
 <button id="eraseNow" disabled>Delete my Sweep data</button>
@@ -1390,9 +1390,12 @@ function positionView(){
  marker.hidden=false
 }
 let renderedHistory
-function showHistory(rows){
+const runFacts=run=>(run.seconds===null?'Time unknown':
+ (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported'))+
+ ' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+function showHistory(rows,replays=[]){
  const panel=$('cleaningHistory'),list=$('runHistory')
- const key=JSON.stringify(rows)
+ const key=JSON.stringify([rows,replays])
  if(key===renderedHistory)return
  renderedHistory=key
  panel.hidden=!rows
@@ -1405,11 +1408,17 @@ function showHistory(rows){
   const date=new Date(run.at)
   time.dateTime=date.toISOString()
   time.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
-  const minutes=run.seconds===null?'Time unknown':
-   (run.seconds>0&&run.seconds<60?'<1':Math.round(run.seconds/6)/10)+' min'+(run.observed?' observed':' reported')
-  details.textContent=minutes+' · '+(run.area===null?'Area unknown':run.area+' m² reported')
+  details.textContent=runFacts(run)
   rooms.textContent=run.rooms.length?'Rooms '+run.rooms.map(id=>'#'+id).join(', '):'Rooms unknown'
   item.append(time,run.partial?' · Partial':'',details,rooms)
+  if(replays.includes(run.at)){
+   const again=document.createElement('button')
+   again.type='button';again.className='replayRun';again.dataset.run=run.at
+   again.innerHTML=glyph('M7 4L20 12 7 20Z')+'Replay'
+   again.setAttribute('aria-label','Replay the cleaning of '+time.textContent)
+   again.onclick=()=>window.sweepReplay.open(run,again)
+   item.append(again)
+  }
   list.append(item)
  }
 }
@@ -1424,7 +1433,8 @@ function historyRows(rows){
 }
 function publishFrame(result,sent=Date.now()){
  const history=historyRows(result?.history)
- showHistory(history)
+ showHistory(history,Array.isArray(result?.replays)?result.replays:[])
+ window.sweepReplay?.sync(!!history)
  const trail=window.sweepTrail?.(result,sent)||[]
  const bridge=window.webkit?.messageHandlers?.sweepFrame
  if(!bridge)return
@@ -1515,6 +1525,7 @@ async function api(q){
  if(result.status===409&&q.op==='firmware')throw Error('Another check is running. Try again shortly.')
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
+ if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if(result.status===409&&!['erase','control'].includes(q.op))throw Error('The map changed. Cancel and reopen this room.')
  if(result.status===429)throw Error('Too many attempts. Please try again in ten minutes.')
  const data=await result.json()

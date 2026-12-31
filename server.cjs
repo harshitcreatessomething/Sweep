@@ -142,6 +142,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
       return data
      }catch(e){if(selected===bot&&coverage)accept?.(null);throw e}
     },hosted.track())
+    coverage.follow(()=>book?.running()??null)
    }
   }else if(inspectOnly&&!process.env.SWEEP_TEST){
    const lib=require('./floor-book.cjs')

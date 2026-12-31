@@ -579,7 +579,7 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     const cached=s.pending?.floor
     const floor=r.client.floor()?.snapshot()||(!r.client.floor()?.active()&&cached?.at?{...cached,history:undefined,revision:'previous',saved:true,previous:true}:null)
     const trail=r.client.coverage()?.trail(r.client.floor()?.active())??[]
-    const info={cloud,location,trail,history:r.client.floor()?.history()??null,backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
+    const info={cloud,location,trail,history:r.client.floor()?.history()??null,replays:r.client.coverage()?.replays(r.client.floor()?.active())??[],backup:ready?r.archive(q.backupVersion):{held:true},state:r.state,at:r.at,statusAgeMs:Math.max(0,now()-r.at),receiver:feed.status,coverage:r.client.coverage()?.snapshot(q.since)}
     if(remote&&!s.guest)info.remoteEnabled=true
     if(remote&&!s.guest&&r.late&&now()-r.late.at<60000)info.late=r.late.action
     if(remote&&!s.guest&&!r.pending){
@@ -617,6 +617,13 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      }
      return send(200,route)
     }catch(e){return send(400,{error:e.userMessage||'Check the selected rooms and their connections, then try again.'})}
+   }
+   if(q.op==='replay'){
+    // Exact positions leave only when a replay is opened, and only of the active floor.
+    if(!Number.isSafeInteger(q.run))return send(400)
+    if(!limit(hash('replays',r.id),60))return send(429)
+    const replay=r.client.coverage()?.replay(r.client.floor()?.active(),q.run)
+    return replay?send(200,{replay}):send(404,{error:'This replay is no longer available.'})
    }
    if(q.op==='edit'){
     // This browser's only copy may be of another floor. Leave it alone, and allow

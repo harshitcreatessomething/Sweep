@@ -153,3 +153,11 @@ After an acknowledged Start, Resume or room request, Sweep checks for up to 25 s
 Open **Checks → Cleaning history** or the layers menu in the iOS dashboard. Sweep keeps the latest 30 observations per floor in the encrypted floor backup, including on a confirmed floor without an outline. The date marks the first observation. A room number is an original target the Cube reported. It does not prove that the room was fully cleaned.
 
 Sweep reuses job status and any coverage readings already requested in Checks. Area and reported time are the last observed totals, which may precede the end of cleaning. When no duration was reported, observed time includes only intervals between consecutive cleaning readings. Missing values stay unknown. Pauses add no time. A gap longer than 75 seconds, a lost status or shutdown can leave a partial record. Runs entirely during server sleep are missing. Signing out leaves encrypted backups in place. **Delete my Sweep data** removes the history with the maps.
+
+### Replay a cleaning
+
+A run with a **Replay** button in **Checks → Cleaning history** keeps its reported positions. Sweep stores up to six of the latest runs per floor, at most 600 points each, inside the encrypted travel record. The oldest replay goes first if the backup would become too large. Names, edits and coverage are never dropped for it. Runs from before this version have no replay. An older Sweep reads the new record, but it stops keeping replays for that floor once it records again.
+
+The dots are reported positions. Sweep joins only readings that follow each other closely and never draws across a gap. Longer silences show as "No readings for 2 minutes". **Not seen here** shades floor more than about 15 cm from the reported path. It can be furniture or a missed reading, and it does not measure dirt. **Plan these rooms again** opens **Route** with rooms that are at least 30% not seen. It sends no command.
+
+**Save report picture** makes a PNG on the device. Room names are off by default. Paths leave the server only when a replay is opened, up to 60 times per Cube in ten minutes. **Delete my Sweep data** also deletes them.

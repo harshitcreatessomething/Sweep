@@ -499,6 +499,153 @@ def check_history(t):
     assert not errors and set(ops)=={'session','read'}, (errors,ops)
 
 
+def check_replay(t):
+    """Open a recorded run from the history. Synthetic positions, the hosted page policy, no commands."""
+    errors, ops = [], []
+    t.on('pageerror', lambda e: errors.append(str(e)))
+    t.set_default_timeout(6500)
+    at = 1704308400000
+    ring = lambda x, y, w, h: [[x, y], [x+w, y], [x+w, y+h], [x, y+h], [x, y]]
+    rooms = [dict(room='0', closed=True, points=ring(0, 0, 5000, 4000)), dict(room='1', closed=True, points=ring(5000, 0, 3000, 4000)),
+             dict(room='2', closed=True, points=ring(0, 4000, 8000, 1500))]
+    # Lanes over the first room, two silent minutes, then the hall. The third room is never reached.
+    spots = [(150 + (k if row % 2 == 0 else 6 - k) * 780, 150 + row * 200) for row in range(19) for k in range(7)]
+    walk = [(i * 3000, x, y) for i, (x, y) in enumerate(spots)]
+    after = walk[-1][0] + 120000
+    walk += [(after + i * 3000, x, y) for i, (x, y) in enumerate([(400 + (k if row % 2 == 0 else 9 - k) * 800, 4150 + row * 200) for row in range(7) for k in range(10)])]
+    seen = [n for row in range(38) for n in (row, 1, 47)] + [n for row in range(41, 54) for n in (row, 4, 73)]
+    path = dict(run=at, at=at, every=0, points=[n for p in walk for n in p], gaps=[len(spots)], seen=seen)
+    run = dict(at=at, seconds=732, area=27.5, rooms=[], partial=False, observed=False)
+    older = dict(at=at-90000000, seconds=60, area=None, rooms=[], partial=True, observed=True)
+    linked = [dict(id='0', name='Living room'), dict(id='1', name='Kitchen'), dict(id='2', name='Hall')]
+    floor = dict(revision=1, rooms=rooms, walls=[dict(points=[[5000, 0], [5000, 2800]]), dict(points=[[0, 4000], [3600, 4000]])], edits={}, at=99)
+    frame = dict(at=100, state=dict(clean='idle', dock='charging', battery=89), history=[run, older], replays=[at], remoteEnabled=True,
+                 coverage=dict(graph=9, revision=1, rooms=linked, floorVersion=2), floor=floor)
+    policy = open('hosted.cjs', encoding='utf8').read().split("setHeader('Content-Security-Policy',\"")[1].split('"')[0]
+
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html', body=HTML, headers={'Content-Security-Policy': policy})
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        ops.append(q['op'])
+        if q['op'] == 'replay':
+            assert q['run'] == at
+            return r.fulfill(json=dict(replay=path))
+        return r.fulfill(json=dict(session=dict(selected=True, binding='test', cacheId='fake'), read=frame)[q['op']])
+
+    def pixels(sample):
+        """Count canvas pixels that match, for example the shading or the dots."""
+        return t.evaluate('''test=>{const c=document.querySelector('#replayCanvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+          const hit={dot:(r,g,b)=>r<60&&g<90&&b>150,shade:(r,g,b)=>r>200&&g<170&&b<130}[test]
+          let n=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>200&&hit(d[i],d[i+1],d[i+2]))n++;return n}''', sample)
+
+    def fits():
+        assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+    t.route('**/*', stub)
+    t.goto('https://test.invalid/')
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('#cleaningHistory summary')
+    assert t.locator('#runHistory li').count() == 2 and t.locator('.replayRun').count() == 1
+    assert 'replay' not in ops
+    fits()
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    assert ops.count('replay') == 1
+    assert t.is_hidden('#plan') and t.is_visible('#replayCanvas') and t.is_visible('#deck [data-cmd=Stop]')
+    assert '12.2 min reported' in t.inner_text('#replayAbout') and '27.5 m²' in t.inner_text('#replayAbout')
+    until(t, "document.querySelector('#replayCanvas').width==document.querySelector('#replayCanvas').clientWidth")
+    whole = pixels('dot')
+    assert whole > 500 and pixels('shade') > 300
+    t.uncheck('#replayShade')
+    assert pixels('shade') < 20
+    t.check('#replayShade')
+    # Shares per room, worded as an estimate.
+    rows = t.locator('#replayRooms li')
+    assert rows.count() == 3 and 'Kitchen' in rows.first.inner_text() and '100%' in rows.first.inner_text()
+    assert 'furniture or missing readings' in t.inner_text('#replayScope') and '2 minutes' in t.inner_text('#replayScope')
+    # The scrub bar: clock time, a gap that is said and never drawn across.
+    start = t.inner_text('#replayTime')
+    t.evaluate("n=>{const s=document.querySelector('#replaySeek');s.value=n;s.oninput()}", walk[len(spots)-1][0] + 60000)
+    assert t.inner_text('#replayGap') == 'No readings for 2 minutes'
+    assert t.inner_text('#replayTime') != start and pixels('dot') < whole
+    assert 'No readings' in t.get_attribute('#replaySeek', 'aria-valuetext')
+    t.press('#replaySeek', 'Home')
+    until(t, "document.querySelector('#replaySeek').value=='0'")
+    assert not t.inner_text('#replayGap')
+    t.press('#replaySeek', 'ArrowRight')
+    assert t.input_value('#replaySeek') == '10000'
+    # Play and pause. A long gap passes quickly.
+    t.click('#replaySpeed [data-speed="30"]')
+    assert t.get_attribute('#replaySpeed [data-speed="30"]', 'aria-pressed') == 'true'
+    t.click('#replayPlay')
+    until(t, "Number(document.querySelector('#replaySeek').value)>14000")
+    assert t.get_attribute('#replayPlay', 'aria-label') == 'Pause replay'
+    t.click('#replayPlay')
+    held = t.input_value('#replaySeek')
+    t.wait_for_timeout(150)
+    assert t.input_value('#replaySeek') == held and held != str(walk[-1][0])
+    # A status read keeps the view open. Reduced motion steps from reading to reading.
+    t.evaluate('sync()')
+    t.emulate_media(reduced_motion='reduce')
+    t.click('#replayPlay')
+    until(t, "Number(document.querySelector('#replaySeek').value)>%s+3000" % held)
+    t.click('#replayPlay')
+    t.emulate_media(reduced_motion='no-preference')
+    assert t.is_visible('#replayStage')
+    fits()
+    # The picture is made here. Names only when ticked.
+    drawn = '''names=>{const seen=[],real=CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText=function(text,...rest){if(this.canvas.id!=='replayCanvas')seen.push(String(text));return real.call(this,text,...rest)}
+      return new Promise(done=>{const save=HTMLAnchorElement.prototype.click
+       document.querySelector('#replayNames').checked=names
+       HTMLAnchorElement.prototype.click=async function(){HTMLAnchorElement.prototype.click=save;CanvasRenderingContext2D.prototype.fillText=real
+        const blob=await(window.lastBlob),head=new Uint8Array(await blob.arrayBuffer())
+        done({file:this.download,text:seen.join('|'),png:head[1]===80&&head[2]===78,bytes:Array.from(head)})}
+       const make=URL.createObjectURL;URL.createObjectURL=b=>{window.lastBlob=b;URL.createObjectURL=make;return make.call(URL,b)}
+       document.querySelector('#replaySave').click()})}'''
+    plain, named = t.evaluate(drawn, False), t.evaluate(drawn, True)
+    assert plain['png'] and plain['file'] == 'Sweep-cleaning-2024-01-03.png'
+    assert '12.2 min reported' in plain['text'] and '27.5 m²' in plain['text'] and 'do not prove' in plain['text']
+    assert not any(name in plain['text'] for name in ('Living', 'Kitchen', 'Hall'))
+    assert all(name in named['text'] for name in ('Living', 'Kitchen', 'Hall'))
+    if os.getenv('SWEEP_REPLAY_SHOTS'):
+        size = os.environ['SWEEP_REPLAY_SHOTS'] + str(t.viewport_size['width'])
+        open(size + '-report.png', 'wb').write(bytes(named['bytes']))
+        t.screenshot(path=size + '-end.png', full_page=True)
+        t.evaluate("n=>{const s=document.querySelector('#replaySeek');s.value=n;s.oninput()}", walk[len(spots)-1][0] + 60000)
+        t.screenshot(path=size + '-gap.png')
+    # Escape returns to the history. A second opening asks again.
+    t.keyboard.press('Escape')
+    assert t.is_hidden('#replayStage') and t.is_visible('#cleaningHistory')
+    assert t.evaluate("document.activeElement.className=='replayRun'")
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    # Plan again only opens Route.
+    assert 'Kitchen' in t.inner_text('#replayPlanNote') and 'Living' not in t.inner_text('#replayPlanNote')
+    t.click('#replayPlan')
+    assert t.is_hidden('#replayStage') and t.is_visible('#routeView') and t.is_visible('#plan')
+    assert t.evaluate('chosen.join()') == '1' and t.is_hidden('#routine')
+    assert 'Nothing was sent' in t.inner_text('#result')
+    fits()
+    # Another floor, or signing out, ends the replay and drops its positions.
+    t.locator('#tabs button', has_text='Checks').click()
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    frame.update(coverage=dict(graph=10, revision=2, rooms=linked, floorVersion=3))
+    t.evaluate('sync()')
+    t.wait_for_selector('#replayStage', state='hidden')
+    assert 'floor changed' in t.inner_text('#replayNote')
+    t.click('.replayRun')
+    t.wait_for_selector('#replayStage')
+    t.evaluate('promptUser()')
+    assert t.is_hidden('#replayStage') and not t.text_content('#replayRooms')
+    assert t.evaluate("document.querySelector('#replayCanvas').width") == 0
+    assert not errors and set(ops) == {'session', 'read', 'replay'}, (errors, ops)
+
+
 def check_settings(t):
     """A successful write response alone must never mark a setting as selected."""
     t.set_default_timeout(5000)
@@ -923,10 +1070,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_replay, check_settings, check_erase)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result, check_history, check_replay, check_settings, check_erase)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')

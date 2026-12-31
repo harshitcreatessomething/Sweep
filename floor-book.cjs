@@ -131,6 +131,7 @@ function book(store,clock){
    return job=>{if(current===runs&&sample===order)current.sample(job)}
   },
   captureStats:()=>runs?.captureStats(),
+  running:()=>runs?.running()??null,
   active:()=>floor,
   reconcile(saved){
    if(!data||!saved)return true
