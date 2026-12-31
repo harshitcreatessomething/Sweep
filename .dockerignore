@@ -40,3 +40,9 @@
 !insights.cjs
 !web-insights.js
 !start-result.js
+!web-push.cjs
+!notice-rules.cjs
+!notice-files.cjs
+!notices.cjs
+!notice-worker.js
+!web-notices.html

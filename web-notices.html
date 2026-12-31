@@ -1,0 +1,148 @@
+<style>
+#notices{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #dbe3f0}
+#notices h2{margin:0 0 4px}
+#checksView #noticeState{margin:0 0 10px;font-size:16px;font-weight:600;color:#141f36;overflow-wrap:anywhere}
+#checksView #noticeNote{margin:8px 0;color:#19366b}
+#checksView #noticeNote[data-alert=true]{color:#a62a27}
+#checksView #noticeNote:empty{display:none}
+#noticeButtons{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#noticeButtons button{flex:1 1 180px;min-height:48px}
+#noticeButtons button[aria-disabled=true]{opacity:.55;cursor:default}
+#noticeSwitch[data-on=true]{background:#edf3ff;color:#1740ac}
+#notices label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px}
+#notices input{width:22px;height:22px;flex:none;margin:0;accent-color:#2455db}
+#notices small{display:block;font-size:13px;line-height:1.45;color:#52627a;margin-top:6px}
+</style>
+<script>
+;(()=>{
+ // Set by the server: does it fall asleep without visitors, and may it read more by itself?
+ const sleeps=/*SLEEPS*/,reads=/*READS*/
+ const store='sweep.notices'
+ const card=document.createElement('section')
+ card.id='notices';card.setAttribute('aria-labelledby','noticeTitle')
+ card.innerHTML=`<h2 id="noticeTitle">Notices</h2><p id="noticeState" role="status"></p>
+<div id="noticeAll"><p>Get a notice on this device when a cleaning ends, the Cube needs help, its battery is too low to go on, a start from Sweep did not work or a part needs replacing.</p>
+<div id="noticeButtons"><button type="button" class="primary" id="noticeSwitch"></button><button type="button" class="secondary" id="noticeTest">Send a test notice</button></div>
+<label id="noticeRooms"><input type="checkbox" id="noticeNames">Show room names in notices</label></div>
+<p id="noticeNote" role="status"></p><small id="noticeLimits"></small>`
+ $('checksView').prepend(card)
+ $('noticeLimits').textContent='Notices can be missed. '+
+  (sleeps?'This free server falls asleep about 15 minutes after the last open Sweep page and then sends nothing. For notices during a cleaning, keep Sweep open and on screen on one device. ':'After a server restart, open Sweep once. ')+
+  'Stay signed in on at least one device. A notice can come a minute or more late.'+(reads?'':' Part life is only read when you tap Run checks.')
+ $('eraseData').querySelector('p').append(' It also turns off notices on every device.')
+
+ let info=null,on=false,names=false,busy=false,loading=false,bound,turn=0
+ const plain=api
+ function unsupported(){
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1
+  if(window.webkit?.messageHandlers?.sweepFrame)return 'Not available in the Sweep app. Open Sweep in Safari and add it to the Home Screen instead.'
+  if('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)return ''
+  if(ios&&!navigator.standalone)return 'Not available in this browser tab. On iPhone and iPad (iOS 16.4 or later), tap Share, then Add to Home Screen. Open Sweep from there and sign in.'
+  if(ios)return 'Not available. Notices need iOS 16.4 or later.'
+  return 'Not available. This browser does not support notices.'
+ }
+ function note(text,alert=false){$('noticeNote').textContent=text;$('noticeNote').dataset.alert=String(alert)}
+ function draw(){
+  const reason=unsupported(),blocked=!reason&&Notification.permission==='denied'
+  const text=reason||(blocked?'Blocked in this browser. Allow notifications for this site in your browser or phone settings, then reload Sweep.':!info?(loading?'Checking…':'Not known yet'):on?'On for this device':'Off on this device')
+  if($('noticeState').textContent!==text)$('noticeState').textContent=text
+  $('noticeAll').hidden=$('noticeLimits').hidden=!!reason||blocked
+  // One button that changes its words, so that keyboard focus stays where it is.
+  const button=$('noticeSwitch')
+  button.textContent=on?'Turn off notices':'Turn on notices';button.dataset.on=String(on)
+  $('noticeTest').hidden=!on
+  for(const b of [button,$('noticeTest')])b.setAttribute('aria-disabled',String(busy||loading))
+  $('noticeNames').checked=names
+ }
+ const soon=(task,ms)=>Promise.race([task,new Promise((_,no)=>setTimeout(()=>no(Error('This browser did not answer. Try again.')),ms))])
+ const call=(q)=>plain({op:'notices',...q})
+ const said=e=>e.name==='Error'&&!/^The map changed/.test(e.message)?e.message:'Could not reach Sweep. Try again.'
+ async function existing(){return (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()}
+ function readMark(){try{return JSON.parse(localStorage.getItem(store))||undefined}catch{}}
+ function mark(value){try{if(value)localStorage.setItem(store,JSON.stringify(value));else localStorage.removeItem(store)}catch{}}
+ // Ends this browser's own address, so that nobody can send to it any more.
+ async function drop(){
+  mark(null);on=false
+  if(!unsupported())await soon(existing().then(sub=>sub?.unsubscribe()),2500).catch(()=>{})
+  draw()
+ }
+ async function save(sub){
+  const r=await call({do:'on',subscription:sub.toJSON(),names})
+  mark({account:r.account,at:r.at,names:r.names});names=r.names;on=true
+ }
+ async function open(){
+  const mine=++turn,binding=tabBinding
+  info=null;on=false;names=false;loading=!unsupported();note('');draw()
+  if(!loading)return
+  try{
+   const sub=await existing(),saved=readMark(),r=await call({do:'state',endpoint:sub?.endpoint,mark:saved})
+   if(mine!==turn||binding!==tabBinding)return
+   names=r.names
+   if(sub&&r.on)on=true
+   else if(sub&&r.again&&Notification.permission==='granted'){names=saved?.names===true;await save(sub)}
+   else if(sub)await drop() // It belongs to another account, or was turned off elsewhere.
+   if(mine===turn)info=r
+  }catch(e){if(mine===turn)note(said(e),true)}
+  if(mine===turn)loading=false
+  draw()
+ }
+ async function act(task){
+  if(busy)return
+  if(!info){if(!loading)await open();return}
+  busy=true;note('');draw()
+  try{await task()}catch(e){note(said(e),true)}
+  busy=false;draw()
+ }
+ async function turnOn(){
+  // Ask first. Safari only allows the question directly after a tap.
+  const answer=await Notification.requestPermission(),binding=tabBinding
+  if(answer==='denied')return
+  if(answer!=='granted')return note('Your browser did not get an answer. Tap again to decide.')
+  await navigator.serviceWorker.register('/notice-worker.js',{scope:'/',updateViaCache:'none'})
+  const worker=await soon(navigator.serviceWorker.ready,10000)
+  // Always a new address, so that an account used here earlier cannot reach it.
+  await (await worker.pushManager.getSubscription())?.unsubscribe()
+  const bytes=Uint8Array.from(atob(info.key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+  let sub
+  try{sub=await soon(worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes}),20000)}
+  catch{throw Error('This browser could not set up notices. A private window or a blocked connection can cause this.')}
+  try{
+   if(binding!==tabBinding)throw Error('Your session changed. Try again.')
+   await save(sub)
+  }catch(e){await sub.unsubscribe().catch(()=>{});throw e}
+  note('Notices are on. Send a test to check them.')
+ }
+ async function turnOff(){
+  const sub=await existing()
+  const endpoint=sub?.endpoint
+  await drop()
+  await call({do:'off',endpoint})
+  note('Notices are off on this device.')
+ }
+ $('noticeSwitch').onclick=()=>act(on?turnOff:turnOn)
+ $('noticeTest').onclick=()=>act(async()=>{
+  try{await call({do:'test',endpoint:(await existing())?.endpoint});note('Test sent. It should appear within a minute.')}
+  catch(e){await open();throw e}
+ })
+ $('noticeNames').onchange=()=>{
+  if(busy)return draw()
+  names=$('noticeNames').checked
+  if(on)act(async()=>{
+   const wanted=names
+   try{const sub=await existing();if(!sub)throw Error('Notices are off in this browser. Turn them on again.');await save(sub)}
+   catch(e){names=!wanted;throw e}
+  })
+ }
+ // The page keeps its own calls. This only listens for a new session, a sign-out and a deletion.
+ api=async q=>{
+  if(q.op==='logout')await drop()
+  const result=await plain(q)
+  if(q.op==='erase'&&result.erased)await drop()
+  if(q.op==='read'&&!main.hidden&&tabBinding!==bound){bound=tabBinding;void open()}
+  return result
+ }
+ // The answer can change in the browser's settings while the page is open.
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)draw()})
+ draw()
+})()
+</script>
