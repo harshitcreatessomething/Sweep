@@ -306,7 +306,7 @@ test('the documented recovery statement brings back a damaged cloud map',async t
  await b.name(proc,'1',['Office']);later()
  assert.equal((await b.read(proc)).cloud,'conflict')
  const [{day}]=net.db.prepare('SELECT day FROM sweep_history WHERE id=?').all(id('1'))
- const sql=fs.readFileSync('HOSTING.md','utf8').match(/```sql\n(UPDATE sweep_floors[^`]+)```/)[1]
+ const sql=fs.readFileSync('HOSTING.md','utf8').match(/```sql\r?\n(UPDATE sweep_floors[^`]+)```/)[1]
  net.db.exec(sql.replace("'ID'","'"+id('1')+"'").replace('DAY',day))
  later()
  assert.equal((await b.read(proc)).cloud,'saved')

@@ -1,7 +1,9 @@
 'use strict'
 const http=require('node:http'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path')
+// Page parts are joined by matching text, so a CRLF checkout must read the same.
+const source=file=>fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n')
 function page(demo=false){
- const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8')
+ const read=f=>source(path.join(__dirname,f))
  const html=read('studio.html').replace('/*MODEL*/',()=>read('model.cjs'))
  if(!demo)return html
  // The shareable demo contains no networking, pairing or device configuration.
@@ -63,4 +65,4 @@ function studio(current,port=0,origin=process.env.SWEEP_STUDIO_ORIGIN){
   close(){server.close()}
  }
 }
-module.exports={studio,page}
+module.exports={studio,page,source}
