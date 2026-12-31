@@ -26,7 +26,7 @@ Owners like the quick setup, simple layout, room cleaning, no-go zones, per-room
 | Stock app | Sweep | Switch |
 |---|---|---|
 | Schedules that run by themselves | Built. The Cube keeps them and starts by itself, so Sweep may sleep and stores no sign-in | `SWEEP_CUBE_SETTINGS` |
-| No-go and no-mop zones: add, move, delete | Shown today. Editing is being built. The older command it needs may not work on this Cube | `SWEEP_CUBE_SETTINGS` |
+| No-go and no-mop zones: add, move, delete | Built: draw, move, delete, with a check that no zone closes in the dock. The older command it needs may not work on this Cube | `SWEEP_CUBE_SETTINGS` |
 | Do Not Disturb, child lock, volume, resume after charging, more suction on carpet | Built | `SWEEP_CUBE_SETTINGS` |
 | Auto-empty, mop wash interval, drying time, wash, dry and empty now | Built | `SWEEP_CUBE_SETTINGS` |
 | Find the robot, reset a part counter | Built | `SWEEP_CUBE_SETTINGS` |

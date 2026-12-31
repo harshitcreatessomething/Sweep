@@ -37,6 +37,8 @@ Needs `SWEEP_CUBE_SETTINGS=1`. The first test passed. The Cube is on its dock an
 | 6 | **Empty the dust bin**. It is loud. | The station empties once. |
 | 7 | **Wash the mop**, **Dry the mop**, **Stop drying**. | The station does each one once. |
 | 8 | **Clean**, schedules: add one small room five minutes from now, only on today’s weekday. Stay beside the Cube. | It is in the Yeedi app too, and the Cube starts by itself at that time. Press **Stop**, then delete the schedule and check in the Yeedi app that it is gone. |
+| 9 | **Rooms**, **Edit zones**: add one small no-mop area far from the dock. | The same area in the Yeedi app. "Not confirmed" is possible, because this Cube never answered the older command. Then edit zones only in the Yeedi app. |
+| 10 | Delete that area again. | It is gone in both apps, and all other zones are unchanged. |
 
 Leave **Automatic firmware updates** as it is until everything else works. New firmware can change what works in Sweep and cannot be undone. Reset a part counter only after changing the part.
 

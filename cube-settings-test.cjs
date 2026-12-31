@@ -22,14 +22,22 @@ async function home(t,options={}){
   req.on('error',reject);req.end(body)
  })
  async function person(email){
-  let cookie='',binding
-  const ask=async(q,expected=200)=>{
+  let cookie='',binding,held
+  const ask=async(q,expected=200,manual=false)=>{
+   if(!manual&&![403,409].includes(expected)&&['cubeSet','cubeDo','cubeRenew'].includes(q.op)){
+    if(!held){const sent=cloud.sent.length;await ask({op:'cube'});cloud.sent.length=sent}
+    q={...q,pass:held};held=null
+   }
    const r=await call('POST','/floor',JSON.stringify({binding,...q}),{origin,'content-type':'application/json',cookie})
    assert.equal(r.status,expected,r.text)
    if(r.set)cookie=r.set.split(';')[0]
    const data=JSON.parse(r.text)
    if(data.binding)binding=data.binding
-   return data
+   if(manual)return data
+   // Most tests are about one change. They get their pass like the page does.
+   const {pass,...rest}=data
+   if('pass' in data)held=pass
+   return rest
   }
   await ask({op:'login',country:'ca',email,password:'fake'});await ask({op:'select',index:0})
   return ask
@@ -83,7 +91,9 @@ test('a schedule is added, changed, switched off and deleted on the Cube itself'
  view=await ask({op:'cubeSchedule',do:'edit',sid,time:'18:00',days:[0],rooms:null,confirm:true,version:view.version})
  assert.deepEqual([view.outcome,view.items[0].time,view.items[0].rooms,rows[0].mapNickName],['confirmed','18:00',null,'Sample'])
  view=await ask({op:'cubeSchedule',do:'delete',sid,confirm:true,version:view.version})
- assert.deepEqual([view.outcome,view.items,rows],['confirmed',[],[]])
+ // Without a list in the answer, nobody can say that the last one is gone. Reading again can.
+ assert.deepEqual([view,rows],[{outcome:'unknown'},[]])
+ assert.deepEqual((await ask({op:'cubeSchedule',do:'list'})).items,[])
  assert.deepEqual(cloud.writes(),['setSched_V2','setSched_V2','setSched_V2','setSched_V2'])
 })
 
@@ -114,6 +124,9 @@ test('a silent Cube, a lost answer and a refusal are told apart and never repeat
  let {version}=await ask({op:'cubeSchedule',do:'list'})
  cloud.data.setSched_V2=()=>({})
  let view=await ask({op:'cubeSchedule',...plan,version})
+ assert.deepEqual(view,{outcome:'unknown'})
+ cloud.data.getSched_V2=[]
+ view=await ask({op:'cubeSchedule',...plan,version:(await ask({op:'cubeSchedule',do:'list'})).version})
  assert.deepEqual([view.outcome,view.items],['different',[]])
  cloud.sent.length=0
  cloud.data.setSched_V2=()=>{cloud.silent.add('getSched_V2');return {}}
@@ -141,6 +154,13 @@ test('Stop cancels a schedule change that was not sent yet, and only the owner h
  assert.deepEqual(writes,[])
  const closed=await home(t,{cubeSettings:false}),off=await closed.person('one@example.com')
  await off({op:'cubeSchedule',do:'list'},403)
+})
+
+test('a log that arrives after the session has ended is not shown',async t=>{
+ let time=100000
+ const {person}=await home(t,{now:()=>time}),ask=await person('one@example.com')
+ cloud.data.GetCleanLogs=()=>{time+=400*86400000;return {ret:'ok',logs:[{ts:1700000000,last:60,area:2,type:'auto',stopReason:1}]}}
+ await ask({op:'cubeLog'},401)
 })
 
 test('the cleaning log is read only, bounded and free of addresses and IDs',async t=>{
@@ -203,7 +223,7 @@ test('each setting sends one exact write and reports what the Cube then says',as
 
 test('unknown keys, values and unconfirmed requests send nothing',async t=>{
  const {person}=await home(t),ask=await person('one@example.com');rests();const {writes}=stores()
- for(const [key,value] of [['volume',11],['volume','5'],['volume',2.5],['childLock',1],['washEvery',12],['dryFor',60],['updates','on'],['constructor',true],['__proto__',true],['quiet',{on:true,from:'9:00',to:'08:00'}],['quiet',{on:true,from:'08:00',to:'08:00'}],['quiet',{on:true,from:'08:00',to:'09:00',url:'x'}],['quiet',null]])
+ for(const [key,value] of [['volume',11],['volume','5'],['volume',2.5],['childLock',1],['washEvery',12],['dryFor',60],['updates','on'],['volume',null],['volume',undefined],['quiet',{on:true,from:null,to:'08:00'}],['quiet',{on:true,from:null,to:null}],['constructor',true],['__proto__',true],['quiet',{on:true,from:'9:00',to:'08:00'}],['quiet',{on:true,from:'08:00',to:'08:00'}],['quiet',{on:true,from:'08:00',to:'09:00',url:'x'}],['quiet',null]])
   assert.match((await ask({op:'cubeSet',key,value,was:start[key],confirm:true},400)).error,/Unknown setting/,key)
  await ask({op:'cubeSet',key:'childLock',value:true,was:false},400)
  await ask({op:'cubeSet',key:'childLock',value:true,was:false,confirm:true,cmd:'move'},400)
@@ -253,6 +273,37 @@ test('a lost answer is reported and never sent again',async t=>{
  assert.deepEqual(cloud.writes(),['setChildLock','playSound','resetLifeSpan'])
 })
 
+test('one pass allows one change, so a request that arrives twice does nothing the second time',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com'),again=await person('one@example.com');rests();const {writes}=stores()
+ const wash=pass=>({op:'cubeDo',action:'Wash',confirm:true,pass})
+ await ask(wash(undefined),400,true);await ask(wash('x'),400,true)
+ const {pass}=await ask({op:'cube'},200,true)
+ await again(wash(pass),400,true)
+ const {pass:second}=await ask(wash(pass),200,true)
+ for(const old of [pass,undefined])assert.match((await ask(wash(old),400,true)).error,/Read the settings again/)
+ assert.deepEqual(writes,[['setWashMop',{act:'start'}]])
+ // A wrong pass used up the right one too. The owner reads again and decides again.
+ await ask(wash(second),400,true)
+ // Refused before anything went out: the next press may follow at once.
+ let next=(await ask({op:'cube'},200,true)).pass
+ cloud.data.getChargeState={isCharging:0}
+ next=(await ask(wash(next),400,true)).pass
+ rests();next=(await ask(wash(next),200,true)).pass
+ // No answer from the Cube: nobody knows, so there is no pass.
+ cloud.silent.add('setWashMop')
+ assert.equal('pass' in await ask(wash(next),400,true),false)
+ assert.equal(cloud.writes().length,3)
+})
+
+test('a part counter counts as reset only when the number on the Cube went up',async t=>{
+ const {person}=await home(t),ask=await person('one@example.com');rests();stores()
+ const part={type:'brush',left:990,total:1000};cloud.data.getLifeSpan=()=>[{...part}]
+ cloud.data.resetLifeSpan={}
+ assert.equal((await ask({op:'cubeRenew',part:'brush',was:99,confirm:true})).done,false)
+ cloud.data.resetLifeSpan=()=>{part.left=1000;return {}}
+ assert.deepEqual(await ask({op:'cubeRenew',part:'brush',was:99,confirm:true}),{part:{type:'brush',name:'Main brush',left:100},sent:true,done:true})
+})
+
 test('a refused value is reported as it is on the Cube',async t=>{
  const {person}=await home(t),ask=await person('one@example.com');rests();stores()
  cloud.data.setWashInterval={}
@@ -261,13 +312,15 @@ test('a refused value is reported as it is on the Cube',async t=>{
 
 test('the owner resets one part once',async t=>{
  const {person}=await home(t),ask=await person('one@example.com');rests();const {writes}=stores()
- assert.deepEqual(await ask({op:'cubeRenew',part:'brush',was:5,confirm:true}),{part:{type:'brush',name:'Main brush',left:100},sent:true})
+ assert.deepEqual(await ask({op:'cubeRenew',part:'brush',was:5,confirm:true}),{part:{type:'brush',name:'Main brush',left:100},sent:true,done:true})
  assert.deepEqual(writes,[['resetLifeSpan',{type:'brush'}]])
 })
 
 for(const [name,q] of [['setting',{op:'cubeSet',key:'childLock',value:true,was:false,confirm:true}],['part',{op:'cubeRenew',part:'heap',was:56,confirm:true}]])
 test('Stop overtakes a '+name+' that is still being checked, and the change is dropped',async t=>{
  const {person}=await home(t),ask=await person('one@example.com');rests();stores()
+ await ask({op:'cube'})
+ cloud.sent.length=0
  const mockFetch=global.fetch,entered=Promise.withResolvers(),release=Promise.withResolvers(),waits=q.key?'getChildLock':'getLifeSpan'
  t.after(()=>{release.resolve();global.fetch=mockFetch})
  global.fetch=async(url,o)=>{

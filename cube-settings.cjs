@@ -15,10 +15,10 @@ const choice=(get,set,field,values)=>({get,read:d=>whole(d?.[field],0,1440),ok:v
 const settings={
  quiet:{get:'getBlock',
   read:d=>{const on=flag(d?.enable),from=clock(d?.start),to=clock(d?.end);return on===null?null:{on,from,to}},
-  ok:v=>v&&typeof v==='object'&&Object.keys(v).length===3&&typeof v.on==='boolean'&&clock(v.from)===v.from&&clock(v.to)===v.to&&v.from!==v.to,
+  ok:v=>v&&typeof v==='object'&&Object.keys(v).length===3&&typeof v.on==='boolean'&&[v.from,v.to].every(t=>typeof t==='string'&&clock(t)===t)&&v.from!==v.to,
   write:v=>['setBlock',{enable:v.on?1:0,start:v.from,end:v.to}]},
  childLock:simple('getChildLock','setChildLock','on'),
- volume:{get:'getVolume',read:d=>whole(d?.volume,0,10),ok:v=>whole(v,0,10)===v,write:v=>['setVolume',{volume:v}]},
+ volume:{get:'getVolume',read:d=>whole(d?.volume,0,10),ok:v=>Number.isInteger(v)&&v>=0&&v<=10,write:v=>['setVolume',{volume:v}]},
  resume:simple('getBreakPoint','setBreakPoint'),
  carpetBoost:simple('getCarpertPressure','setCarpertPressure'), // Protocol spelling
  autoEmpty:simple('getAutoEmpty','setAutoEmpty'),
@@ -40,7 +40,7 @@ const jobs={
 // Counters of parts the owner has replaced. Only parts that the Cube itself reports.
 const PARTS={brush:'Main brush',sideBrush:'Side brush',heap:'Filter',roundMop:'Mop pad',dustBag:'Dust bag',unitCare:'Unit care'}
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-const say=userMessage=>{throw Object.assign(Error(),{userMessage})}
+const say=(userMessage,sent=false)=>{throw Object.assign(Error(),{userMessage,sent})}
 const LATER='No confirmation. Read the settings again before you try again.'
 
 // `read(name,args)` gives the data of one answer. `send(name,data)` writes once. `current()`
@@ -52,7 +52,7 @@ async function verified({look,write,was,value,send,current,resting}){
  if(same(before,value))return {value:before,sent:false}
  if(resting&&!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
  if(!current())say('Cancelled. Nothing was sent.')
- try{await send(...write)}catch{say(LATER)}
+ try{await send(...write)}catch{say(LATER,true)}
  return {value:await look().catch(()=>null),sent:true}
 }
 function cube({read,send}){
@@ -76,26 +76,29 @@ function cube({read,send}){
    if(!Object.hasOwn(jobs,name))say('Unknown action.')
    if(jobs[name].rest&&!await resting())say('The Cube has to be idle on its dock for this. Nothing was sent.')
    if(!current())say('Cancelled. Nothing was sent.')
-   try{await send(...jobs[name].send)}catch{say('No confirmation. Check the Cube before trying again.')}
+   try{await send(...jobs[name].send)}catch{say('No confirmation. Check the Cube before trying again.',true)}
    return {ack:true}
   },
   async parts(){
    const list=await read('getLifeSpan',[]),out=[]
    for(const p of Array.isArray(list)?list:[]){
     const left=whole(p?.left,0,1e6)??Number(p?.left),total=Number(p?.total)
-    if(Object.hasOwn(PARTS,p?.type)&&Number.isFinite(left)&&total>0&&left>=0&&left<=total&&!out.some(o=>o.type===p.type))out.push({type:p.type,name:PARTS[p.type],left:Math.round(left/total*100)})
+    if(Object.hasOwn(PARTS,p?.type)&&Number.isFinite(left)&&total>0&&left>=0&&left<=total&&!out.some(o=>o.type===p.type))out.push({type:p.type,name:PARTS[p.type],left:Math.round(left/total*100),raw:left})
    }
    return out
   },
   async renew(type,was,{current}){
    const find=async()=>(await this.parts()).find(p=>p.type===type)??null
+   // Percentages are rounded. Only the Cube's own number tells whether the counter went up.
+   const shown=part=>{if(!part)return null;const {raw,...rest}=part;return rest}
    if(!Object.hasOwn(PARTS,type))say('Unknown part.')
    const before=await find().catch(()=>null)
    if(!before)say('Your Cube does not report this part. Nothing was sent.')
-   if(before.left!==was)return {part:before,sent:false,changed:true}
+   if(before.left!==was)return {part:shown(before),sent:false,changed:true}
    if(!current())say('Cancelled. Nothing was sent.')
-   try{await send('resetLifeSpan',{type})}catch{say(LATER)}
-   return {part:await find().catch(()=>null),sent:true}
+   try{await send('resetLifeSpan',{type})}catch{say(LATER,true)}
+   const after=await find().catch(()=>null)
+   return {part:shown(after),sent:true,done:!!after&&after.raw>before.raw&&after.left===100}
   }
  }
 }

@@ -147,11 +147,13 @@ function build(rows,map,change,sid){
 
 // A write acknowledgement proves nothing about storage. Compare requested
 // fields to a separate read, allowing metadata added by the Cube on creation.
-function result(command,rows,map){
+// Every other schedule has to be there too. A list that lost one is not a full list.
+function result(command,rows,map,before=[]){
  try{
   const view=list(rows,map),{act,sid,...expected}=command.data
   if(command.name!=='setSched_V2'||!isSid(sid)||!['add','mod','del'].includes(act))refuse()
   const matches=rows.filter(r=>r?.sid===sid)
+  if(before.some(old=>old?.sid!==sid&&!rows.some(r=>r?.sid===old?.sid)))refuse('UNREADABLE')
   let outcome='different'
   if(act==='del'){
    if(!matches.length)outcome=view.unsupported?'unknown':'confirmed'

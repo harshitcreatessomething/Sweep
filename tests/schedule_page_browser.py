@@ -188,8 +188,11 @@ def demo(t):
     t.click('#tryDemo')
     frame = t.wait_for_selector('#demoFrame').content_frame()
     frame.wait_for_selector('#go')
-    assert not frame.locator('#schedulePart,#cubeSchedules,#scheduleBody').count()
-    assert frame.evaluate('typeof window.SweepSchedule==="undefined"')
+    # The sample Cube answers from memory. No request may follow the demo itself.
+    frame.locator('#tabs button', has_text='Clean').click()
+    frame.click(SUMMARY)
+    frame.wait_for_selector('#scheduleBody time')
+    assert frame.locator('#scheduleBody time').all_inner_texts() == ['09:30', '18:00']
     assert not errors and seen == [SITE, SITE+'floor', SITE+'demo'], (errors, seen)
 
 

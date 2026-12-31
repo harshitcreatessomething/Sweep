@@ -791,18 +791,27 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
     if(!limit(hash('cube-log',r.gate.id),12))return send(429)
     const rows=await r.client.log().catch(()=>null)
-    if(sessions.get(token)!==s)return send(401)
+    if(sessions.get(token)!==s||s.until<=now())return send(401)
     return rows?send(200,{rows}):send(503,{error:'Yeedi did not send the log. Try again later.'})
    }
    // Settings, sounds and station jobs of the Cube itself. Owner only, one at a time. They
    // never hold back Stop: a Stop ends the wait and drops a change that was not sent yet.
    if(['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op)){
     if(!cubed||s.role!=='owner'||s.verify||!r.users.has(s))return send(403)
-    const fields={cube:[],cubeSet:['key','value','was','confirm'],cubeDo:['action','confirm'],cubeRenew:['part','was','confirm'],
-     cubeZones:[],cubeZone:['act','kind','corners','line','id','was','view','dock','confirm']}[q.op],reads=['cube','cubeZones'].includes(q.op)
+    const fields={cube:[],cubeSet:['key','value','was','confirm','pass'],cubeDo:['action','confirm','pass'],cubeRenew:['part','was','confirm','pass'],
+     cubeZones:[],cubeZone:['act','kind','corners','line','id','was','view','confirm']}[q.op],reads=['cube','cubeZones'].includes(q.op)
     if(Object.keys(q).some(k=>!['op','binding',...fields].includes(k)))return send(400)
     if(!reads&&q.confirm!==true)return send(400,{error:'Confirm this change first.'})
-    if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.'})
+    // Each answer carries one pass for one change. A request that arrives twice, or after a
+    // lost answer, finds its pass used and sends nothing. Zones and schedules compare their
+    // whole list instead.
+    const passes=['cube','cubeSet','cubeDo','cubeRenew'].includes(q.op),pass=s.cubePass
+    if(r.gate.pending||r.gate.cubeBusy)return send(409,{error:'Another request is running. Nothing was sent.',...(passes&&!reads&&{pass:q.pass})})
+    if(passes&&!reads){
+     s.cubePass=null
+     if(!pass||pass.id!==q.pass||pass.robot!==r)return send(400,{error:'Read the settings again first. Nothing was sent.'})
+    }
+    const next=()=>passes?{pass:(s.cubePass={id:crypto.randomUUID(),robot:r}).id}:{}
     if(!limit(hash(reads?'cube-read':'cube-write',r.gate.id),reads?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch
     const current=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&r.gate.epoch===epoch&&!retired&&!r.erasing
@@ -818,15 +827,19 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
       const view=()=>hash('zone-map',r.id,client.floor()?.active())
       if(q.op==='cubeZone'&&q.view!==view())return send(400,{error:'The map changed. Read the zones again. Nothing was sent.'})
       const result=q.op==='cubeZones'?await client.cubeZones.list():await client.cubeZones.change(q,{current,resting})
-      if(sessions.get(token)!==s)return send(401)
+      if(sessions.get(token)!==s||s.until<=now())return send(401)
       return send(200,reads?{...result,view:view()}:result)
      }
-     const result=q.op==='cube'?{values:await cube.settings(),parts:await cube.parts().catch(()=>[])}:
+     const result=q.op==='cube'?{values:await cube.settings(),parts:(await cube.parts().catch(()=>[])).map(({raw,...part})=>part)}:
       q.op==='cubeSet'?await cube.change(q,{current,resting}):
       q.op==='cubeDo'?await cube.job(q.action,{current,resting}):await cube.renew(q.part,q.was,{current})
-     if(sessions.get(token)!==s)return send(401)
-     return send(200,result)
-    }catch(e){return send(400,{error:e.userMessage||'No answer from your Cube. Check that it is online.'})}
+     if(sessions.get(token)!==s||s.until<=now())return send(401)
+     return send(200,{...result,...next()})
+    }catch(e){
+     // Refused before anything went out: the owner may press again. After a write without an
+     // answer only a new reading gives another pass.
+     return send(400,{error:e.userMessage||'No answer from your Cube. Check that it is online.',...(e.sent===false&&sessions.get(token)===s&&next())})
+    }
     finally{r.gate.cubeBusy=false}
    }
    // Schedules that the Cube keeps and starts by itself. The page never sends a stored row or
@@ -842,20 +855,28 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
     if(!limit(hash(listing?'cube-read':'cube-write',r.gate.id),listing?20:40))return send(429)
     const client=r.client,epoch=r.gate.epoch,{direct}=client.cube
     const open=()=>sessions.get(token)===s&&s.until>now()&&!res.destroyed&&r.client===client&&!r.erasing
-    // An answer without content is an empty list. No answer at all throws before this.
-    const rows=async()=>{const {name,data}=schedules.read(),got=await direct.read(name,data);return got&&typeof got==='object'&&!Object.keys(got).length?[]:got}
+    // The real Cube reported that it knows schedules and had none, without a list. That is
+    // enough to show an empty one. It is not enough to prove what a change did.
+    const rows=async()=>{const {name,data}=schedules.read();return direct.plain(name,data)}
+    const shape=got=>Array.isArray(got)?'list':String(got&&typeof got)
+    const none=got=>got==null||typeof got==='object'&&!Array.isArray(got)&&!Object.keys(got).length
     const present=view=>{
      if(!view.version)return view
-     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client}
+     s.schedules={token:crypto.randomUUID(),fingerprint:view.version,robot:r,client,shape:seen}
      return {...view,version:s.schedules.token}
     }
+    let seen
     r.gate.cubeBusy=true
     try{
-     const [before,map]=await Promise.all([rows(),direct.map()])
+     const [first,map]=await Promise.all([rows(),direct.map()]),before=none(first)?[]:first
+     seen=shape(first)
      if(!open())return send(401)
      if(listing)return send(200,present(schedules.list(before,map)))
      let command
-     try{command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
+     try{
+      // An empty answer of another kind than the one on the page is no confirmation of it.
+      if(none(first)&&seen!==shown.shape)throw Object.assign(Error(),{code:'STALE'})
+      command=schedules.build(before,map,{...change,version:shown.fingerprint},schedules.newSid(Date.now(),crypto.randomInt(10)))}
      catch(e){
       if(e.code!=='STALE')throw e
       return send(200,present({...schedules.list(before,map),outcome:'stale'}))
@@ -865,7 +886,8 @@ function create({origin,key,dir,listen=subscribe,now=Date.now,testEmail=null,gue
      await direct.send(command.name,command.data).catch(()=>{})
      const after=await rows().catch(()=>null)
      if(!open())return send(401)
-     return send(200,present(schedules.result(command,after,map)))
+     seen=shape(after)
+     return send(200,present(schedules.result(command,after,map,before)))
     }catch(e){return send(400,{error:e.code==='INVALID'?'Check the time, days and rooms. Nothing was sent.':e.code==='UNREADABLE'?'Sweep can’t read the schedules on this Cube. Nothing was changed.':'No answer from your Cube. Check that it is online.'})}
     finally{r.gate.cubeBusy=false}
    }

@@ -636,6 +636,13 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    if(!bot||!verified)fail('Select your Cube first.')
    return reply(await transport(bot,name,data,AbortSignal.timeout(6500)))
   },
+  // The data as it came. A reading that has none must not look like one that lists nothing.
+  async plain(name,args){
+   if(!bot||!verified)fail('Select your Cube first.')
+   const answer=await exchange(bot,name,args,AbortSignal.timeout(6500))
+   reply(answer)
+   return answer.resp.body.data
+  },
   // The floor in use and its rooms, fresh from the Cube. Null while it does not report them.
   async map(){
    const found=await planner.rooms((name,data)=>direct.read(name,data),true).catch(()=>null)

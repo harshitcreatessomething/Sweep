@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Settings that live on the Cube, sounds, station jobs and part counters. Owner only.
 // Every press sends one request. The page then shows what the Cube reports, not what was asked.
 const cubePanel=(()=>{
@@ -14,7 +13,7 @@ const cubePanel=(()=>{
 <button type="button" class="link" id="cubeRead">Read again</button></details>`
  $('robotChecks').after(part)
  const box=$('cubeSettings'),note=$('cubeNote'),rows=$('cubeRows'),ask=$('cubeAsk'),jobs=$('cubeJobs'),partsBox=$('cubeParts')
- let values=null,parts=[],busy=false,turn=0,agreed=null
+ let values=null,parts=[],busy=false,turn=0,agreed=null,pass=null
  const minutes=n=>n+' minutes',hours=n=>n/60+' hours'
  const list=[
   ['quiet','Do Not Disturb','quiet'],
@@ -42,9 +41,16 @@ const cubePanel=(()=>{
  async function run(q,working,done){
   if(busy)return
   const mine=++turn
-  question('');lock(true);tell(working)
-  try{const data=await api(q);if(mine===turn)done(data)}
-  catch(e){if(mine===turn)tell(e.message,true)}
+  question('')
+  // One pass, one change. After a lost answer only a new reading gives another one.
+  if(q.op!=='cube'){
+   if(!pass){tell('Read the settings again first. Nothing was sent.',true);return draw()}
+   q.pass=pass
+  }
+  pass=null
+  lock(true);tell(working)
+  try{const data=await(q.op==='cube'?api(q):whileChanging(()=>api(q)));if(mine===turn){pass=data.pass;done(data)}}
+  catch(e){if(mine===turn){pass=e.pass??null;tell(e.message,true)}}
   finally{if(mine===turn){lock(false);draw()}}
  }
  function set(key,value){
@@ -114,7 +120,7 @@ const cubePanel=(()=>{
     run({op:'cubeRenew',part:p.type,was:p.left,confirm:true},'Changing the counter…',data=>{
      if(data.part)parts=parts.map(o=>o.type===p.type?data.part:o)
      if(data.changed)tell('This was changed somewhere else. Here is what the Cube reports now.',true)
-     else if(data.part?.left>=99)tell('Saved. Confirmed by your Cube')
+     else if(data.done)tell('Saved. Confirmed by your Cube')
      else tell('The Cube did not confirm the change. Read again before you try again.',true)
     }))
    partsBox.lastChild.append(button)
@@ -130,7 +136,6 @@ const cubePanel=(()=>{
  $('cubeRead').onclick=load
  return {
   read(result){part.hidden=result.cubeEnabled!==true||!ownsMap();if(part.hidden&&values)this.reset()},
-  reset(){turn++;values=null;parts=[];part.hidden=true;box.open=false;question('');lock(false);tell('');draw()}
+  reset(){turn++;pass=null;values=null;parts=[];part.hidden=true;box.open=false;question('');lock(false);tell('');draw()}
  }
 })()
-/*END_LIVE*/

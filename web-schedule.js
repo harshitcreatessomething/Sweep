@@ -1,4 +1,3 @@
-/*LIVE_ONLY*/
 // Mount only for the selected owner with Cube settings enabled. refresh() is
 // the first read. Call reset() on any session, account or device change.
 ;(()=>{
@@ -375,7 +374,7 @@ const schedulePanel=(()=>{
  const widget=window.SweepSchedule.mount($('scheduleBody'),{language,api:async request=>{
   if(request.do!=='list'&&reviewed!==labels())
    throw Object.assign(Error('This list is out of date. Read the schedules again.'),{scheduleError:true})
-  const view=await api(request)
+  const view=await(request.do==='list'?api(request):whileChanging(()=>api(request)))
   if(!Array.isArray(view.rooms))return view
   // Match the labels used in Route, including Sweep's private split names.
   // A schedule still targets the original room, never a subdivision.
@@ -409,4 +408,3 @@ const schedulePanel=(()=>{
   part.hidden=false
  }}
 })()
-/*END_LIVE*/

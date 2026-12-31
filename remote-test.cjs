@@ -438,19 +438,19 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
  for(const type of ['pointer','Enter',' ']){
   // Pressed as Pause, released as Clean all, long after any short lock.
   const p=make(),go=button('Pause')
-  down(p,go,type);p.wait(4000);p.set(idle);go.dataset.cmd='Start';p.wait(4000);p.end()
+  down(p,go,type);p.wait(4000);p.set(idle);go.dataset.cmd='Start';p.wait(4000);p.end({type:'keyup'})
   assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),false)
   // A fresh press is a new decision.
-  down(p,go,type);p.end()
+  down(p,go,type);p.end({type:'keyup'})
   assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Start'),true)
   // Start is also cancelled when the robot changed and changed back.
-  down(p,go,type);p.set({...idle,dock:'not charging'});p.set(idle);p.end()
+  down(p,go,type);p.set({...idle,dock:'not charging'});p.set(idle);p.end({type:'keyup'})
   assert.equal(p.intended({detail:0},go,'Start'),false)
  }
  // A different job can have the same Pause label.
  for(const type of ['pointer','Enter',' ']){
   const p=make(),go=button('Pause')
-  down(p,go,type);p.set(idle);p.set({clean:'cleaning',dock:'not charging'});p.end()
+  down(p,go,type);p.set(idle);p.set({clean:'cleaning',dock:'not charging'});p.end({type:'keyup'})
   assert.equal(p.intended({detail:type==='pointer'?1:0},go,'Pause'),false)
  }
  // The same job goes on when the Cube leaves its dock or one reading is missed.
@@ -459,16 +459,16 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
  for(const steps of [[docked,away],[null,away],[{dock:'not charging'},away]]){
   const p=make(),go=button('Pause')
   down(p,go,'pointer');for(const s of steps)p.set(s)
-  p.end();assert.equal(p.intended({detail:1},go,'Pause'),true)
+  p.end({type:'keyup'});assert.equal(p.intended({detail:1},go,'Pause'),true)
  }
  for(const steps of [[{...idle,dock:'not charging'},idle],[null,idle]]){
   const p=make(),go=button('Start')
   p.set(idle);down(p,go,'pointer');for(const s of steps)p.set(s)
-  p.end();assert.equal(p.intended({detail:1},go,'Start'),false)
+  p.end({type:'keyup'});assert.equal(p.intended({detail:1},go,'Start'),false)
  }
  // A new name for the same running job does not cancel Pause.
  const p=make(),go=button('Pause')
- down(p,go,'pointer');p.set({clean:'clean',dock:'not charging'});p.end()
+ down(p,go,'pointer');p.set({clean:'clean',dock:'not charging'});p.end({type:'keyup'})
  assert.equal(p.intended({detail:1},go,'Pause'),true)
  // A held Enter key clicks again and again. Only its first click counts.
  down(p,go,'Enter')
@@ -481,15 +481,15 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
   assert.equal(clicks,0)
  }
  assert.equal(p.intended({detail:0},go,'Pause'),false)
- p.end()
+ p.end({type:'keyup'})
  // A press that began on a disabled button never becomes a start.
  const locked=button('Start');locked.disabled=true
- down(p,locked,'pointer');locked.disabled=false;p.end()
+ down(p,locked,'pointer');locked.disabled=false;p.end({type:'keyup'})
  assert.equal(p.intended({detail:1},locked,'Start'),false)
  // Stop is never held back, whatever changed. Assistive technology clicks without a press.
  for(const a of ['Stop','Brake','StopAll']){
   const stop=button(a==='StopAll'?'Stop':a)
-  down(p,stop,'pointer');p.set(idle);p.set({clean:'cleaning'});p.end()
+  down(p,stop,'pointer');p.set(idle);p.set({clean:'cleaning'});p.end({type:'keyup'})
   assert.equal(p.intended({detail:1},stop,a),true)
  }
  p.drop();assert.equal(p.intended({detail:0},go,'Start'),true)
@@ -499,9 +499,9 @@ return {begin:beginPress,end:endPress,drop:()=>{press=null},intended,commandOf:p
  assert.equal(p.commandOf(stop),'Stop');p.view(4)
  for(const s of [idle,{clean:'cleaning'},null]){p.set(s);assert.equal(p.commandOf(stop),'StopAll')}
  // It stays that action if the screen changes during the press.
- down(p,stop,'pointer');p.view(0);p.end()
+ down(p,stop,'pointer');p.view(0);p.end({type:'keyup'})
  assert.equal(p.commandOf(stop),'StopAll')
- down(p,stop,'pointer');p.end()
+ down(p,stop,'pointer');p.end({type:'keyup'})
  assert.equal(p.commandOf(stop),'Stop')
 })
 test('room jobs require a single-use plan, owner, matching map and docked Cube',async t=>{

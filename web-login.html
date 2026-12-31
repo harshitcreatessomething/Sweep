@@ -1300,8 +1300,14 @@ nearStop.id='nearStop';nearStop.hidden=true
 nearStop.innerHTML='<span></span><button type="button" data-cmd="Stop" aria-label="Stop the Cube">'+glyph('M5 5H19V19H5Z')+'Stop</button>'
 document.body.append(nearStop)
 let stopSeen=true
+// A change on the Cube that is still on its way can be cancelled with Stop.
+let changing=0
+async function whileChanging(work){
+ changing++;placeStop()
+ try{return await work()}finally{changing--;placeStop()}
+}
 function placeStop(){
- const quiet=remoteState?.clean==='idle'&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
+ const quiet=remoteState?.clean==='idle'&&!changing&&!busy&&!expect&&$('feedback').dataset.alert!=='true'&&controlTicket&&Date.now()<ticketUntil
  // The steering screen has its own Brake under the thumb.
  // Viewers have no Drive tab or ticket. Keep their only action in reach.
  // While zones are edited the map fills a phone, and Stop also cancels a change.
@@ -1785,9 +1791,29 @@ function beginPress(e){
   if(e.repeat&&e.key==='Enter'&&button)e.preventDefault()
   if(e.repeat||e.key!=='Enter'&&e.key!==' ')return
  }
- press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled}:null
+ press=button?{button,action:commandOf(button),job:job(),state:robotState(),ready:!button.disabled,x:e.clientX,y:e.clientY}:null
 }
-function endPress(){if(press)press.released=performance.now()}
+function endPress(e){
+ if(!press)return
+ press.released=performance.now()
+ // The page can move under a finger that rests on Stop. The browser then sends the click
+ // somewhere else, or nowhere. The press began on Stop and ended in the same place, so it
+ // is a Stop. A finger that slid away has changed its mind.
+ const p=press
+ if(e.type==='pointerup'&&stopping(p.action)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<24)setTimeout(()=>{
+  if(p.sent)return
+  const same=p.action==='Brake'?[]:document.querySelectorAll('[data-cmd=Stop]')
+  const button=[p.button,...same].find(b=>!b.disabled&&!b.closest('[hidden]'))
+  if(!button)return
+  if(press===p)press={...p,button}
+  void operate({target:button})
+  p.sent=true
+ },60)
+}
+// That click must not press what has moved under the finger instead.
+document.addEventListener('click',e=>{
+ if(press&&stopping(press.action)&&e.detail&&!press.button.contains(e.target)&&performance.now()-press.released<1000){e.preventDefault();e.stopPropagation()}
+},true)
 function intended(e,button,action){
  // Nothing may hold back a stop.
  if(stopping(action))return true
@@ -1955,6 +1981,11 @@ async function operate(e){
  if(button.disabled||initial!==button.dataset.cmd)return
  if(activeView===1&&['Start','Resume','Dock'].includes(button.dataset.cmd))return
  const action=pressedAction(button)
+ // One press sends one Stop, also when its click arrives late.
+ if(stopping(action)&&press?.button===button){
+  if(press.sent&&e.detail&&performance.now()-press.released<1000)return
+  press.sent=true
+ }
  if(action==='ZoneRun'){zoneReady();if(button.disabled||!zoneReview?.plan||$('zoneReview').hidden)return}
  if(action==='RoomRun'){runReady();if(button.disabled||!$('reviewRun').open)return}
  if(!intended(e,button,action)){feedback('Nothing was sent. The button or the Cube’s status changed. Check it and press again.',true);return}
@@ -2046,7 +2077,7 @@ function historyDate(time){
 function historyLanguage(){
  for(const time of $('runHistory').querySelectorAll('time'))historyDate(time)
  if(runLog)showWeeks()
- /*LIVE_ONLY*/cubeLog.language()/*END_LIVE*/
+ cubeLog.language()
  window.sweepReplay?.language?.()
 }
 function showHistory(rows,replays=[]){
@@ -2078,7 +2109,7 @@ function showHistory(rows,replays=[]){
   historyDate(time)
   list.append(item)
  }
- /*LIVE_ONLY*/cubeLog.draw()/*END_LIVE*/
+ cubeLog.draw()
 }
 // Keep the bridge bounded and omit device identifiers, map details and arbitrary metadata.
 function historyRows(rows){
@@ -2186,6 +2217,8 @@ newVersion.id='newVersion';newVersion.hidden=true;newVersion.setAttribute('role'
 newVersion.innerHTML='<span>A new version of Sweep is ready.</span><button type="button" id="getVersion">Update now</button>'
 main.before(newVersion)
 function noticeVersion(build){
+ // It moves the page down. Never do that under a finger or while the Cube is cleaning.
+ if(press&&!press.released||job()==='running')return
  newVersion.hidden=!/^[0-9a-f]{12}$/.test(pageBuild)||!/^[0-9a-f]{12}$/.test(build||'')||build===pageBuild
 }
 $('getVersion').onclick=()=>{
@@ -2282,7 +2315,12 @@ async function api(q){
   throw Object.assign(Error(error||(result.status===409?'Another request is running. Nothing was sent.':'')),{scheduleError:true})
  }
  if(result.status===409&&q.op==='settings')throw Error('Settings check interrupted.')
- if(result.status===409&&['cube','cubeSet','cubeDo','cubeRenew','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
+ if(['cubeSet','cubeDo','cubeRenew'].includes(q.op)&&(result.status===400||result.status===409)){
+  const {error,pass}=await result.json()
+  if(binding!==tabBinding)throw Error('Session changed')
+  throw Object.assign(Error(error||'Another request is running. Nothing was sent.'),{pass})
+ }
+ if(result.status===409&&['cube','cubeZones','cubeZone'].includes(q.op))throw Error('Another request is running. Nothing was sent.')
  if(result.status===409&&q.op==='select')throw Error('Another tab is connecting. Reload Sweep.')
  if(result.status===409&&q.op==='replay')throw Error('Sweep is busy with another request. Try again.')
  if((result.status===400||result.status===409)&&['invite','removeInvite'].includes(q.op)){
@@ -2311,7 +2349,7 @@ async function sync(){
   const sent=Date.now(),sessionAtRead=fwSession,epoch=fileEpoch
   const before=floor?.revision,result=await api({op:'read',revision:before,since:cover.revision,backupVersion})
   if(epoch!==fileEpoch||sessionAtRead!==fwSession||result.reconnected||before!==floor?.revision||main.hidden)return
-  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);cubePanel.read(result);zoneEditor.read(result)/*END_LIVE*/
+  doctor.read(result);/*LIVE_ONLY*/noticeVersion(result.build);/*END_LIVE*/cubePanel.read(result);zoneEditor.read(result)
   if(result.role&&result.role!==accessRole){setAccess(result.role);render()}
   showCloud(result.cloud)
   if(refreshImport&&result.backup?.value)clearFile('Map refreshed. Newer edits were kept.')
@@ -2330,7 +2368,7 @@ async function sync(){
   if(floor?.previous)$('backupStatus').textContent='Saved map · Waiting for floor confirmation'
   $('badge').textContent=selected&&!result.same?'Map changed':(result.remoteEnabled||result.ticket||result.canStop)?'Cube':'Read only'
   updateRemote(result,sent)
-  /*LIVE_ONLY*/schedulePanel.read(result)/*END_LIVE*/
+  schedulePanel.read(result)
   const point=result.location
   fix=point&&!floor?.previous&&!(selected&&!result.same)?{x:point.x,y:point.y,time:sent-point.age,heading:point.heading}:null
   positionView();publishFrame(result,sent)
