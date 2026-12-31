@@ -9,7 +9,7 @@ def swap(old, new):
 start = source.index('def check_press(t):')
 head, press = source[:start], source[start:]
 source = press
-swap("    touch = t.context.new_cdp_session(t)\n", "    touch = None\n")
+swap("    touch = t.context.new_cdp_session(t)\n\n    def point", "    touch = None\n\n    def point")
 swap("for kind in ('mouse', 'touch', 'Space'):", "for kind in ('mouse', 'Space'):")
 swap("    # A held Enter key clicks again and again. Only the first click counts.\n", """    for clean, label, action in (('cleaning', 'Pause', 'Pause'), ('paused', 'Resume', 'Resume'), ('idle', 'Clean all', 'Start')):
         settle(clean, 'charging' if clean == 'idle' else 'not charging')
@@ -26,7 +26,9 @@ swap("    # A held Enter key clicks again and again. Only the first click counts
     # A held Enter key clicks again and again. Only the first click counts.
 """)
 swap("playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))", "playwright.webkit.launch()")
-swap("checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result, check_history, check_settings, check_erase)", "checks = (check_press,)")
+import re
+source, count = re.subn(r'checks = \(check_controls, check_press[^)]*\)', 'checks = (check_press,)', source)
+assert count == 1
 import sys
 RULE = ' if(changed){\n  go.dataset.cmd=next'
 swap("                try:\n                    check(page)\n                    print(check.__name__, width, 'passed', flush=True)\n", """                try:
