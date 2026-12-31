@@ -15,6 +15,20 @@ function wire(action,actions){
  if(Object.hasOwn(moves,action))return ['move',{act:moves[action]}]
  return actions[action]
 }
+// All tabs share one status sample. A brief alert can clear between page
+// polls, so retain the evidence for this start only, separately from live codes.
+async function sampleStatus(r,now,current){
+ const watch=r.startWatch?.until>now()?r.startWatch:null
+ const state=await r.client.handle({op:'read',startCheck:!!watch}).catch(()=>null)
+ if(!current())return
+ if(watch&&state&&watch.until>now()){
+  if(state.clean==='error')watch.alert=true
+  for(const code of state.faults||[])if(watch.codes.size<32)watch.codes.add(code)
+  if(watch.codes.size)state.startFaults=[...watch.codes]
+  if(watch.alert)state.startAlert=true
+ }
+ r.state=state;r.at=now()
+}
 async function control(r,q,current,now,plan){
  const a=q.action,halt=interrupt(a),manual=Object.hasOwn(moves,a)
  const roomRun=a==='RoomRun'
@@ -30,6 +44,7 @@ async function control(r,q,current,now,plan){
   if(manual&&q.nearby!==true)reject('Confirm you can see the robot.')
  }
  const id=r.epoch=(r.epoch||0)+1
+ r.startWatch=null
  const client=r.client
  const valid=()=>id===r.epoch&&current()&&r.client===client
  const send=async action=>{
@@ -98,6 +113,7 @@ async function control(r,q,current,now,plan){
   // Only a confirmed newer stop, pause or start settles that question.
   if(!late&&['Pause','Stop','StopAll','RoomRun','Start','Resume'].includes(a)&&r.late?.at<began)r.late=null
   if(!halt&&!valid())reject('Control interrupted. Check the Cube before trying again.')
+  if(roomRun||a==='Start'||a==='Resume')r.startWatch={until:now()+25000,codes:new Set()}
   if(a==='Start'&&q.survey===true)client.coverage()?.beginSurvey(began)
   return {ack:true}
  }finally{
@@ -108,11 +124,11 @@ async function control(r,q,current,now,plan){
    const refresh=async()=>{
     if(r.epoch!==epoch||!r.users.size||r.client!==client)return
     const request=r.sample=(r.sample||0)+1
-    const state=await client.handle({op:'read'}).catch(()=>null)
-    if(request===r.sample&&r.epoch===epoch&&client===r.client&&r.users.size){r.state=state;r.at=now()}
+    await sampleStatus(r,now,()=>request===r.sample&&r.epoch===epoch&&client===r.client&&r.users.size)
    }
-   for(const ms of [850,6500,17000])setTimeout(refresh,ms).unref()
+   const delays=r.startWatch?[850,4000,8000,13000,17000,21500]:[850,6500,17000]
+   for(const ms of delays)setTimeout(refresh,ms).unref()
   }
  }
 }
-module.exports={wire,control,interrupt}
+module.exports={wire,control,interrupt,sampleStatus}

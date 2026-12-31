@@ -427,7 +427,7 @@ test('paused motion blocks a new job even if top-level status says idle',async()
  const {handle,job}=await withRooms()
  cloud.data.getCleanInfo_V2={state:'idle',cleanState:{motionState:'pause',content:{type:'spotArea',value:'3,1'}}}
  cloud.data.getError={code:['101']}
- assert.deepEqual(await handle({op:'job'}),{state:'paused',ids:['3','1'],faults:[101]})
+ assert.deepEqual(await handle({op:'job'}),{state:'paused',ids:['3','1'],faults:[101],dock:'charging'})
  await assert.rejects(handle(job))
  await assert.rejects(handle({op:'act',action:'Start'}))
  await assert.rejects(handle({op:'profile',profile:'Daily'}))

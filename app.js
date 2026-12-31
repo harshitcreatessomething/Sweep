@@ -504,45 +504,43 @@ async function interrupt(t){
   }
  }
 }
-async function watchStart(requested,start,area){
+async function watchStart(requested,start,area,action=requested.length?'RoomRun':'Start'){
  const until=Date.now()+25000
  if(start!==revision)return
- const faults=new Set()
- let last
+ const watch={action,roomIds:requested.length?requested:null,checksLabel:'Report'}
  device.clean=undefined
  drawBar()
  feedback('Request received. Checking for cleaning…')
+ function report({text,alert}){
+  record(text)
+  if(alert)notice(text)
+  feedback(alert?'':text)
+ }
  while(start===revision&&Date.now()<until){
   let sample
-  try{sample=await api({op:'job'})}catch{break}
+  // Losing a reading does not mean the Cube stopped. Never repeat the action.
+  try{sample=await api({op:'job'})}catch{sample={}}
   if(start!==revision)return
-  for(const n of [].concat(sample.faults??[]))if(Number(n))faults.add(n)
-  const suffix=faults.size?' · Fault '+[...faults].join(', '):''
-  if(['clean','working','cleaning'].includes(sample.state)){
-   const ids=sample.ids||[]
-   const mismatch=requested.length&&ids.length&&(ids.length!==requested.length||!requested.every(id=>ids.includes(id)))
+  const state={clean:sample.state,dock:sample.dock,jobIds:sample.ids||[],faults:sample.faults}
+  const result=startResult(watch,state)
+  if(['clean','working','cleaning'].includes(state.clean)){
+   update({...device,clean:state.clean,jobIds:state.jobIds,dock:state.dock})
+   drawMap()
    if(area){
     // The robot must repeat the same corners. Anything else is not the area that was asked for.
-    const wrong=ids.length||sample.zone&&area.some((v,i)=>Math.abs(v-sample.zone[i])>100),text=(wrong?'Area mismatch. Check the Cube now.':sample.zone?'Cleaning your area.':'Cleaning reported. Area unconfirmed.')+suffix
-    update({...device,clean:sample.state,jobIds:ids,dock:undefined});drawMap();record(text);if(wrong||faults.size)notice(text);feedback(text);return
+    const wrong=state.jobIds.length||sample.zone&&area.some((v,i)=>Math.abs(v-sample.zone[i])>100)
+    const detail=wrong?'Area mismatch. Check the Cube now.':sample.zone?'Cleaning your area.':'Area unconfirmed.'
+    return report({text:result.text+' '+detail,alert:result.alert||wrong})
    }
-   const message=mismatch?'Room mismatch. Check the Cube now.':requested.length&&!ids.length?'Cleaning reported. Rooms unconfirmed.':'Cleaning started.'
-   update({...device,clean:sample.state,jobIds:ids,dock:undefined})
-   drawMap()
-   record(message+suffix)
-   if(mismatch||faults.size)notice(message+suffix)
-   feedback(message+suffix)
-   return
   }
-  if(faults.size)feedback('Checking start'+suffix)
-  last=sample.state
-  if(['paused','pause','washing'].includes(last))break
+  if(result.done)return report(result)
+  if(result.text)feedback(result.text)
   await new Promise(resolve=>setTimeout(resolve,Math.min(1000,Math.max(0,until-Date.now()))))
  }
  if(start!==revision)return
- const message=(last==='idle'&&Date.now()>=until?'Robot still reported idle.':'Start unconfirmed.')+(faults.size?' Fault '+[...faults].join(', ')+'.':'')+' Check the Cube before retrying.'
- record(message);notice(message);feedback('')
- await refresh()
+ report(startResult(watch,null,true))
+ // Keep the result visible even if the post-watch status refresh fails.
+ await refresh().catch(()=>{})
 }
 function command(t){
  if(local&&!online)return login()
@@ -552,7 +550,7 @@ function command(t){
   const start=revision
   try{await api({op:'act',action:t});if(start!==revision)return
    record(t+' acknowledged')
-   if(t==='Start'||t==='Resume')return await watchStart([],start)
+   if(t==='Start'||t==='Resume')return await watchStart([],start,null,t)
    feedback(t+' acknowledged by Yeedi.');await refresh()
    if(!['Start','Stop','Dock','Pause','Resume','Wash','Empty','Dry','Stop drying'].includes(t)){await readSettings();render()}
   }catch(e){feedback('Check the device before retrying.');throw e}

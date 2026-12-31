@@ -1137,7 +1137,12 @@ function expireControls(){
  if(!$('routine').hidden)runReady()
  const now=Date.now()
  if(expect&&now-expect.time>=25000){
-  feedback(expect.roomIds?'Room cleaning unconfirmed. Check the Cube before trying again.':'No matching status in 25 seconds. Check the Cube before trying again.',true)
+  if(expect.start){
+   // An early idle sample followed by silence cannot establish a failed start.
+   const stale=!(expect.sampleAt-expect.at>=15000)||now-expect.received>11000
+   const result=startResult(expect,stale?{clean:'unknown'}:null,true)
+   feedback(result.text,result.alert)
+  }else feedback('No matching status in 25 seconds. Check the Cube before trying again.',true)
   expect=null
   controlTicket=null
   disarm()
@@ -1181,16 +1186,19 @@ function updateRemote(result,sent){
  $('saveDrawing').hidden=!cover.survey
  $('surveyButton').textContent=cover.survey?'Remap home':'Set up mapping'
  if(expect){
-  if(result.at>expect.at&&result.state?.clean==='error'){
+  if(expect.start){
+   if(result.at>(expect.sampleAt??expect.at)){
+    expect.sampleAt=result.at;expect.received=Date.now()
+    const outcome=startResult(expect,result.state||{clean:'unknown'})
+    feedback(outcome.text,outcome.alert)
+    if(outcome.done)expect=null
+   }
+   expireControls()
+  }else if(result.at>expect.at&&result.state?.clean==='error'){
    feedback('The Cube reported a fault. Open Checks for details.',true);expect=null
   }else if(result.at>expect.at&&(expect.states.includes(result.state?.clean)||expect.action==='Dock'&&result.state?.dock==='charging')){
-   const ids=result.state.jobIds
-   if(expect.roomIds&&!ids?.length)feedback('Cleaning started. The Cube has not confirmed the rooms.',true)
-   else if(expect.roomIds&&ids.join()!==expect.roomIds.join())feedback('Different room order reported. Check the Cube and stop if needed.',true)
-   else feedback(statusLine(result.state))
-   if(!expect.roomIds||ids?.length)expect=null
-  }
-  else expireControls()
+   feedback(statusLine(result.state));expect=null
+  }else expireControls()
  }
  // Never cover a fault or a command that is being sent.
  if(result.late&&!busy&&result.state?.clean!=='error'){
@@ -1219,9 +1227,10 @@ async function operate(e){
   const response=await api(request)
   if(id!==serial)return
   if(!response.ack)throw Error('No confirmation. Check the Cube.')
-  const states={RoomRun:['clean','cleaning','working'],Start:['clean','cleaning','working'],Resume:['clean','cleaning','working'],Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
-  if(states)expect={action,states,roomIds,at:response.at,time:Date.now()}
-  feedback(states?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
+  const start=['Start','Resume','RoomRun'].includes(action)
+  const states={Pause:['paused'],Stop:['idle'],StopAll:['idle'],Dock:['goCharging','goCharge']}[action]
+  if(start||states)expect={action,start,states,roomIds,at:response.at,time:Date.now()}
+  feedback(expect?'Sent. Checking robot status…':action==='Brake'?'Brake acknowledged. Check the Cube.':drivePane.contains(button)?'Move and brake acknowledged. Check the Cube.':action+' acknowledged.')
   if(survey){$('dismiss').click();preferMap=true}
  }catch(err){if(id===serial)feedback(err.name==='Error'?err.message:'Connection lost. Check the Cube now.',true)}
  finally{if(id===serial){busy=false;buttons();setTimeout(sync,1200)}}

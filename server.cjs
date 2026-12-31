@@ -171,10 +171,12 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
  }
  let lastState,lastDock,lastBattery,stats
  let remember=false,saved=false,lastCheck=null
- const status=async()=>{
+ const status=async(startCheck=false)=>{
   let installed
-  const [b,c,d]=await Promise.allSettled(['getBattery','getCleanInfo_V2','getChargeState'].map(async n=>{
-   const msg=await exchange(bot,n)
+  const reads=['getBattery','getCleanInfo_V2','getChargeState']
+  if(startCheck)reads.push('getError')
+  const [b,c,d,f]=await Promise.allSettled(reads.map(async n=>{
+   const msg=await exchange(bot,n,{},n==='getError'?AbortSignal.timeout(1200):undefined)
    const data=reply(msg)
    if(n==='getBattery')installed=versionLabel(msg.resp?.header?.fwVer)
    return data
@@ -182,13 +184,14 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   const battery=b.value?.value??b.value?.level??b.value?.battery
   if(b.status!=='fulfilled'||!['number','string'].includes(typeof battery)||!/^(?:100|[0-9]{1,2})$/.test(String(battery))){lastState='unknown';coverage?.state(lastState);verified=0;fail('No current battery reading. Check Yeedi.')}
   verified=Date.now()
+  const faults=f&&project('Faults',f.value).code
   const currentJob=job(c.value)
   lastState=currentJob.state;lastDock=charging(d.value);lastBattery=Number(battery)
   book?.state(lastState);coverage?.state(lastState)
   if(driving(lastState))follow()
   return {...(installed?{installed}:{}),battery:Number(battery),clean:lastState,...(currentJob.ids.length?{jobIds:currentJob.ids}:{}),
    ...(['spotArea','customArea'].includes(c.value?.cleanState?.content?.type)&&!currentJob.ids.length?{pendingArea:true}:{}),
-   dock:lastDock,monitor:lastCheck}
+   ...(faults&&{faults}),dock:lastDock,monitor:lastCheck}
  }
  const list=async()=>{
   devices=await api.devices()
@@ -411,8 +414,8 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
   }else if(q.op==='job'){
    if(!bot)fail('Select your robot first.')
    const signal=AbortSignal.timeout(2000)
-   const [clean,faults]=await Promise.allSettled(['getCleanInfo_V2','getError'].map(n=>request(bot,n,{},signal)))
-   return {...job(clean.value),faults:project('Faults',faults.value).code}
+   const [clean,faults,dock]=await Promise.allSettled(['getCleanInfo_V2','getError','getChargeState'].map(n=>request(bot,n,{},signal)))
+   return {...job(clean.value),faults:project('Faults',faults.value).code,dock:charging(dock.value)}
   }else if(['rooms','audit','optimize','roomStart','zoneStart','profile'].includes(q.op)){
    await check()
    const deadline=q.op==='rooms'?AbortSignal.timeout(8000):undefined
@@ -505,7 +508,7 @@ function controller(vault=require('./vault.cjs'),storage,readOnly=inspectOnly,li
    return {...(trace?{trace}:{}),position:project('Position',pos),mid:String(pos.mid??'')}
   }
   if(!bot)fail('Select your Cube first.')
-  const result=await status()
+  const result=await status(hosted?.remote&&q.op==='read'&&q.startCheck===true)
   if(q.op==='select')startFeed(bot)
   return result
  }
@@ -597,6 +600,7 @@ if(require.main===module){
   if(req.method==='GET'&&req.url==='/'+secret)return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(fs.readFileSync(__dirname+'/index.html'))
   if(req.method==='GET'&&req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<title>Sweep</title><main style="max-width:28rem;margin:12vh auto;padding:24px;font:18px/1.5 system-ui"><h1>Sweep</h1>Open the full private browser link printed in your current Start.cmd window, including everything after the port. If the window is closed, run Start.cmd again.</main>')
   if(req.method==='GET'&&req.url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(fs.readFileSync(__dirname+'/style.css'))
+  if(req.method==='GET'&&req.url==='/start-result.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end(fs.readFileSync(__dirname+'/start-result.js'))
   if(req.method==='GET'&&req.url==='/floor.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end(fs.readFileSync(__dirname+'/floor.js'))
   if(req.method==='GET'&&req.url==='/app.js')return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'}).end('window.sweepLocal=true;window.sweepReadOnly='+inspectOnly+';\n'+fs.readFileSync(__dirname+'/app.js','utf8'))
   if(req.headers['x-sweep-session']!==secret||req.method!=='POST'||req.url!=='/api'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return res.writeHead(403).end()

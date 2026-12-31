@@ -376,6 +376,67 @@ def check_routine(t):
     frame.update(at=102)
     t.evaluate('sync()')
     assert 'Different room order' in t.inner_text('#feedback')
+    assert 'Cleaning started' not in t.inner_text('#feedback') and 'dock' in t.inner_text('#feedback')
+    state.update(dock='not charging')
+    frame.update(at=103)
+    t.evaluate('sync()')
+    assert 'Cleaning started' in t.inner_text('#feedback') and 'Different room order' in t.inner_text('#feedback')
+    assert len(actions) == 1
+    assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+
+def check_start_result(t):
+    """Use real buttons with synthetic timestamps. No device or live transport."""
+    actions = []
+    frame = dict(at=100, ticket='test', state=dict(clean='idle',dock='charging',battery=80),
+                 coverage=dict(revision=1,rooms=[]),floor=dict(revision=1,rooms=[],walls=[],edits={}))
+    def stub(r):
+        if r.request.url == 'https://test.invalid/':
+            return r.fulfill(content_type='text/html',body=HTML)
+        if r.request.url != 'https://test.invalid/floor':
+            return r.abort()
+        q = r.request.post_data_json
+        if q['op']=='control':
+            actions.append(q['action'])
+            return r.fulfill(json=dict(ack=True,at=frame['at']+1))
+        return r.fulfill(json=dict(session=dict(selected=True,binding='test',cacheId='fake'),read=frame)[q['op']])
+    def report(clean,delta,**extra):
+        frame['at'] += delta
+        frame['state'] = dict(clean=clean,dock='charging',battery=80) | extra
+        t.evaluate('async()=>{while(reading)await new Promise(r=>setTimeout(r,10));await sync()}')
+    def finish():
+        t.evaluate('expect.time-=25001;expireControls()')
+        return t.inner_text('#feedback')
+    t.set_default_timeout(6000)
+    t.route('**/*',stub)
+    t.goto('https://test.invalid/')
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('cleaning',0)
+    assert 'Cleaning started' not in t.inner_text('#feedback')
+    report('idle',21000)
+    note = finish()
+    assert 'The Cube did not start' in note and 'dock' in note, note
+    report('paused',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('paused',21000)
+    assert 'paused' in finish()
+    report('idle',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('error',2000,faults=[109])
+    assert 'main brush' in t.inner_text('#feedback').lower()
+    report('idle',19000,faults=[])
+    note = finish().lower()
+    assert 'cleared' in note and '109' in note and 'did not start' in note
+    report('idle',1000)
+    t.click('#go')
+    t.wait_for_function('!!expect')
+    report('working',3000,dock='not charging',startFaults=[101],faults=[])
+    note = t.inner_text('#feedback').lower()
+    assert 'cleaning started' in note and 'battery' in note and 'cleared' in note
+    assert actions == ['Start','Resume','Start','Start'], actions
     assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
 
 
@@ -643,10 +704,10 @@ def check_press(t):
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
-        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview)
+        checks = (check_controls, check_press, check_editor, check_route, check_routine, check_preview, check_start_result)
         if sys.argv[1:] == ['--webkit']:
             browser = playwright.webkit.launch()
-            checks = (check_controls, check_route, check_routine, check_preview)
+            checks = (check_controls, check_route, check_routine, check_preview, check_start_result)
             print('WebKit subset. Held presses and editor drag checks need Chromium CDP.')
         elif sys.argv[1:]:
             raise SystemExit('Usage: python tests/browser_checks.py [--webkit]')
