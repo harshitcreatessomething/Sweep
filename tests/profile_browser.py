@@ -100,7 +100,7 @@ def check_areas(t, solid):
     t.click('#compare')
     t.click('#reviewRun summary')
     rows = t.locator('#roomProfiles li').all_inner_texts()
-    assert len(rows)==1 and rows[0].startswith('Sofa corner / Dining / Hall (#1)'), rows
+    assert len(rows)==1 and rows[0].startswith('Sofa corner / Dining / Hall') and '#' not in rows[0], rows
     assert 'Max suction · High water · 2 passes' in rows[0], rows
     assert 'Split rooms are cleaned as one original room' in t.inner_text('#reviewRun')
     t.check('#runConsent')

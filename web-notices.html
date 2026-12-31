@@ -1,5 +1,4 @@
 <style>
-#notices{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 #notices h2{margin:0 0 4px}
 #checksView #noticeState{margin:0 0 10px;font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 #checksView #noticeNote{margin:8px 0;color:var(--info)}
@@ -25,7 +24,7 @@
 <div id="noticeButtons"><button type="button" class="primary" id="noticeSwitch"></button><button type="button" class="secondary" id="noticeTest">Send a test notice</button></div>
 <label id="noticeRooms"><input type="checkbox" id="noticeNames">Show room names in notices</label></div>
 <p id="noticeNote" role="status"></p><small id="noticeLimits"></small>`
- $('checksView').prepend(card)
+ $('linkPart').before(card)
  $('noticeLimits').textContent='Notices can be missed. '+
   (sleeps?'This free server falls asleep about 15 minutes after the last open Sweep page and then sends nothing. For notices during a cleaning, keep Sweep open and on screen on one device. ':'After a server restart, open Sweep once. ')+
   'Stay signed in on at least one device. A notice can come a minute or more late.'+(reads?'':' Part life is only read when you tap Run checks.')
