@@ -167,7 +167,7 @@ def check_page(t):
 def check_public(browser):
     pages=json.loads(subprocess.check_output(['node','-p',"""
         JSON.stringify(['en','fr','es','de','hi','gu'].map(language=>
-          require('./public-pages.cjs').documents({language,archive:true,render:true})))"""]))
+          require('./public-pages.cjs').documents({language,archive:true,render:true,notices:true})))"""]))
     t=browser.new_page(viewport=dict(width=320,height=568),service_workers='block')
     t.route('**/*',lambda r:r.abort())
     for code,pair in zip(CODES,pages):
@@ -175,7 +175,15 @@ def check_public(browser):
             t.set_content(body)
             t.evaluate('document.querySelectorAll("details").forEach(d=>d.open=true)')
             assert t.get_attribute('html','lang')==code
-            assert t.evaluate("document.documentElement.scrollWidth<=innerWidth"),(code,route)
+            if route=='/support':
+                assert t.locator('main a[href="/about"]').count()==1
+                assert t.locator('a[href="/privacy#delete"]').count()==1
+                assert t.locator('script,iframe,form').count()==0
+            for scheme in ('light','dark'):
+                t.emulate_media(color_scheme=scheme)
+                for width in (320,1366):
+                    t.set_viewport_size(dict(width=width,height=768))
+                    assert t.evaluate("document.documentElement.scrollWidth<=innerWidth"),(code,route,scheme,width)
     t.close()
 
 
