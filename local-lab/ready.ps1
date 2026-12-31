@@ -20,6 +20,7 @@ $app = Split-Path $PSScriptRoot
 $address = '192.168.137.1'
 $group = 'SweepLocalTest'; $mark = '# Sweep Local test'
 $again = 'powershell -ExecutionPolicy RemoteSigned -File local-lab\ready.ps1 -Restore'
+$limit = 1500  # seconds, for the helper and for the local server
 $script:missing = New-Object System.Collections.ArrayList
 $script:notes = New-Object System.Collections.ArrayList
 
@@ -70,10 +71,17 @@ function Get-Rules {
   $all | Where-Object { "$($_.Group)" -like "$group*" }
 }
 function Get-HostsState {
-  $data = [IO.File]::ReadAllBytes((Join-Path ([Environment]::SystemDirectory) 'drivers\etc\hosts'))
+  $path = Join-Path ([Environment]::SystemDirectory) 'drivers\etc\hosts'
+  $latin = [Text.Encoding]::GetEncoding(28591)
+  $data = [IO.File]::ReadAllBytes($path); $text = $latin.GetString($data)
   $sha = [Security.Cryptography.SHA256]::Create()
-  try { $hash = [BitConverter]::ToString($sha.ComputeHash($data)) } finally { $sha.Dispose() }
-  return @{ hash = $hash; ours = [Text.Encoding]::GetEncoding(28591).GetString($data).Contains($mark) }
+  try { $hash = [BitConverter]::ToString($sha.ComputeHash([byte[]]($data + $latin.GetBytes((Get-Acl -LiteralPath $path).Sddl)))) } finally { $sha.Dispose() }
+  # Lines for names of Yeedi, whoever wrote them.
+  $names = foreach ($line in @($text -split '\r\n|\n|\r') -match 'ecouser\.net') {
+    $word = @(($line -replace '^\xEF\xBB\xBF' -replace '#.*').Trim() -split '\s+')
+    for ($i = 1; $i -lt $word.Count; $i++) { if ($word[$i] -like '*.ecouser.net') { "$($word[0]) $($word[$i])" } }
+  }
+  return @{ hash = $hash; ours = $text.Contains($mark); names = @($names) -join '|' }
 }
 # What there was before the test, for the case that this window dies: no name, no password, no address.
 function Get-NotePath { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Sweep\ready-before.json' }
@@ -82,7 +90,7 @@ function Read-Note {
   if (-not (Test-Path -LiteralPath $path)) { return $null }
   try { $n = [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $n = $null }
   if (-not $n -or $n.hotspotOn -isnot [bool] -or -not $n.hosts) { return @{ damaged = $true } }
-  return @{ run = "$($n.run)"; hotspotOn = $n.hotspotOn; hosts = "$($n.hosts)"; way = "$($n.way)" }
+  return @{ run = "$($n.run)"; hotspotOn = $n.hotspotOn; hosts = "$($n.hosts)"; names = "$($n.names)"; way = "$($n.way)"; server = "$($n.server)" }
 }
 function Save-Note($Note, [bool]$First) {
   $path = Get-NotePath
@@ -113,7 +121,32 @@ function Get-StartTicks { (Get-Process -Id $PID).StartTime.ToUniversalTime().Tic
 function Send-Stop([string]$Id) { Set-Content -LiteralPath (Join-Path $PSScriptRoot "ready-stop-$Id.tmp") -Value 'stop' }
 function Clear-Stop([string]$Id) { Remove-Item -LiteralPath (Join-Path $PSScriptRoot "ready-stop-$Id.tmp") -ErrorAction SilentlyContinue }
 function Get-Answer([string]$Name) { @(Resolve-DnsName -Name $Name -Server $address -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }) }
-function Start-Sweep([string[]]$Arguments) { Start-Process -FilePath $script:node -ArgumentList $Arguments -WorkingDirectory $app -NoNewWindow -PassThru }
+# This window holds the input of the server open and never writes to it. When the window dies, Windows closes
+# the input, and the server ends itself. See guard in local-server.cjs.
+function Start-Sweep([string[]]$Arguments) {
+  $info = New-Object Diagnostics.ProcessStartInfo($script:node, ($Arguments -join ' '))
+  $info.WorkingDirectory = $app; $info.UseShellExecute = $false; $info.RedirectStandardInput = $true
+  [Diagnostics.Process]::Start($info)
+}
+function Get-ServerId($Process) { "$($Process.Id) $($Process.StartTime.ToUniversalTime().Ticks)" }
+# The server of that test, if it still runs. An ID can be used again, so the start time must match as well.
+function Get-Server([string]$Server) {
+  $id, $ticks = $Server -split ' '
+  Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { "$($_.Id)" -eq $id -and -not $_.HasExited -and "$($_.StartTime.ToUniversalTime().Ticks)" -eq $ticks }
+}
+# The ports of the test that Node.js holds on the address of the hotspot. With an ID: only that process.
+function Get-ServerPorts([int]$Id) {
+  $all = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in 443, 8883 }) + @(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalPort -in 53, 123 })
+  $ids = if ($Id) { $Id } else { @(Get-Process -Name node -ErrorAction SilentlyContinue).Id }
+  $all | Where-Object { "$($_.LocalAddress)" -eq $address -and $_.OwningProcess -in $ids } | ForEach-Object { [int]$_.LocalPort }
+}
+function Test-Listening($Process) { $open = @(Get-ServerPorts $Process.Id); return 443 -in $open -and 8883 -in $open }
+# One window of Sweep at a time on this PC, from its first look to its last. Windows frees the name when the window dies.
+function Enter-Alone {
+  try { $script:alone = New-Object Threading.Mutex($false, 'Global\SweepLocalWindow'); return $script:alone.WaitOne(0) }
+  catch { return $_.Exception.GetBaseException() -is [Threading.AbandonedMutexException] }
+}
+function Exit-Alone { $script:alone.ReleaseMutex(); $script:alone.Dispose() }
 function Ask-Owner([string]$Text) { Read-Host $Text }
 # --- end of the Windows parts ---
 
@@ -205,11 +238,20 @@ function Invoke-Check {
       if ($on) { Test-Ports } elseif (-not $mine) { Missing 'The port check. It needs the hotspot to be on.' }
     }
   } finally {
-    if ($mine) { if (Set-Hotspot $false) { Write-Host '  The hotspot is off again.' } else { Write-Host '  Turn the hotspot off in Settings.' -ForegroundColor Yellow } }
+    if ($mine) {
+      try { $off = Set-Hotspot $false } catch { $off = $false }
+      if ($off) { Write-Host '  The hotspot is off again.' } else { Missing 'The hotspot did not go off again. Turn it off in Settings > Network & internet > Mobile hotspot, then run this check once more.' }
+    }
   }
   return (Show-Result)
 }
 
+# From Yeedi's manual of the plain Cube. The same two buttons, held longer, erase the robot.
+function Show-Buttons {
+  Write-Host '      For that, press SPOT and HOME on the Cube together and let go at the first tone, after about 2 seconds.'
+  Write-Host '      NEVER hold them for 5 seconds. That is a factory reset. It can erase the map and more.'
+  Write-Host '      This is not confirmed for the Cube Pro S1. If the Cube says or shows anything else, let go and stop.'
+}
 function Say([string]$Text) { Write-Host $Text -ForegroundColor Yellow }
 
 # The test itself. $t remembers what Complete-Test has to put back.
@@ -219,7 +261,8 @@ function Invoke-Steps($t) {
   $spot = Test-Wifi
   if ($spot -and -not $script:missing.Count) {
     # First the note, then the first change.
-    $t.before = @{ run = $t.run; hotspotOn = $spot.state -eq 'On'; hosts = (Get-HostsState).hash; way = '' }
+    $now = Get-HostsState
+    $t.before = @{ run = $t.run; hotspotOn = $spot.state -eq 'On'; hosts = $now.hash; names = $now.names; way = ''; server = '' }
     try { Save-Note $t.before $true } catch { $t.before = $null; Missing 'A note about how this PC was before. Another Sweep test may have started just now.' }
     if ($t.before -and -not $t.before.hotspotOn -and -not (Set-Hotspot $true)) { Missing 'Windows could not turn the hotspot on.' }
   }
@@ -227,35 +270,43 @@ function Invoke-Steps($t) {
   if ($script:missing.Count) { return (Show-Result) }
   Write-Host ''
   Write-Host 'A. How does the Cube get onto the hotspot?' -ForegroundColor Cyan
-  Write-Host '   1  The hotspot has the same name and password as your home Wi-Fi. Nothing in the Cube changes.'
+  Write-Host '   1  Recommended. The hotspot has the same name and password as your home Wi-Fi. Nothing in the Cube changes.'
   Write-Host '      Other devices near this PC may join it by mistake and have no internet until the test ends.'
-  Write-Host '   2  You change the Wi-Fi of the Cube in the Yeedi app. That needs a SHORT press on its reset button.'
-  Write-Host '      Never hold that button. Holding it can erase the Cube, and it could not be set up without Yeedi.'
+  Write-Host '   2  Only if 1 is not possible. You change the Wi-Fi of the Cube in the Yeedi app, now and once more at the end.'
+  Show-Buttons
   $way = "$(Ask-Owner '   Type 1 or 2, or q to stop')".Trim()
   if ($way -notin '1', '2') { Write-Host 'Stopped.'; return 2 }
   $t.before.way = $way
   Save-Note $t.before $false
   if ($way -eq '2') {
     Write-Host '   Change the Wi-Fi now. Yeedi still works normally through the hotspot.'
+    Show-Buttons
     if ((Ask-Owner '   Press Enter when the Yeedi app shows the Cube online again, or type q to stop') -match '^[qQ]') { return 2 }
   }
-  $extra = @('-Run', $t.run, '-ParentId', "$PID", '-ParentStart', "$(Get-StartTicks)", '-Node', ('"' + $script:node + '"'))
+  $extra = @('-Run', $t.run, '-ParentId', "$PID", '-ParentStart', "$(Get-StartTicks)", '-Node', ('"' + $script:node + '"'), '-Seconds', "$limit")
   if (-not $script:nameService) { $extra += '-Hosts' }
   if ($t.before.hotspotOn) { $extra += '-HotspotWasOn' }
   try { $t.admin = Start-Admin $extra } catch { Say 'Windows did not get your permission.'; return 2 }
-  $null = Wait-For { (Test-Ended $t.admin) -or "$((Get-HelperStatus $t.run).state)" -eq 'ready' } 90
-  if ((Test-Ended $t.admin) -or @(Get-Rules | Where-Object { $_.Group -eq "$group-$($t.run)" }).Count -ne 2) { Say 'The firewall rules did not appear. Stopping.'; return 1 }
+  # A little earlier than the helper, which starts to count at about this moment.
+  $until = [DateTimeOffset]::UtcNow.AddSeconds($limit - 5).ToUnixTimeMilliseconds()
+  $ready = Wait-For { (Test-Ended $t.admin) -or "$((Get-HelperStatus $t.run).state)" -eq 'ready' } 90
+  if (-not $ready -or (Test-Ended $t.admin)) { Say 'The helper with administrator rights did not say that it is ready. Stopping.'; return 1 }
+  if (@(Get-Rules | Where-Object { $_.Group -eq "$group-$($t.run)" }).Count -ne 2) { Say 'The firewall rules did not appear. Stopping.'; return 1 }
   if ($script:nameService) { $env:SWEEP_LOCAL_DNS = 'on' }
   else {
     $env:SWEEP_LOCAL_DNS = 'off'
     # Do not trouble the Cube if the hotspot does not use the hosts file.
     if (-not (Wait-For { $a = @(Get-Answer 'mq-ww.ecouser.net'); $a.Count -eq 1 -and $a[0] -eq $address } 10)) { Say 'STOP. The hotspot does not use the hosts file. There is no way to lead the Cube to this PC.'; return 1 }
   }
-  $arguments = @('server.cjs', '--local')
+  $arguments = @('server.cjs', '--local', '--until', "$until")
   if (-not $Commands) { $arguments += '--inspect-robot' }
   $t.sweep = Start-Sweep $arguments
+  $t.before.server = Get-ServerId $t.sweep
+  Save-Note $t.before $false
+  $null = Wait-For { $t.sweep.HasExited -or (Test-Listening $t.sweep) } 15
+  if ($t.sweep.HasExited -or -not (Test-Listening $t.sweep)) { Say 'The local server did not start. Leave the Cube alone. Stopping.'; return 1 }
   Write-Host ''
-  Write-Host 'B. Next to this PC, switch the Cube off with its power switch, wait ten seconds, switch it on.' -ForegroundColor Cyan
+  Write-Host 'B. Next to this PC, switch the Cube off with its power switch (O), wait ten seconds, switch it on (I).' -ForegroundColor Cyan
   Write-Host '   Watch the numbered lines below. A line with STOP ends the test. After 25 minutes the PC closes itself to the Cube.'
   $null = Ask-Owner '   Press Enter to end the test'
   return 0
@@ -268,32 +319,49 @@ function Restore-Hotspot([string]$Way, [bool]$WasOn, [bool]$Moved) {
     # It must go off for a moment even if it was on before, or the Cube stays with this PC.
     if ((Get-Hotspot).state -ne 'Off') { $null = Set-Hotspot $false }
     Write-Host 'C. Put the Cube back.' -ForegroundColor Cyan
-    Write-Host '   Switch the Cube off, wait ten seconds, switch it on. It joins your home Wi-Fi by itself.'
+    Write-Host '   Switch the Cube off (O), wait ten seconds, switch it on (I). It joins your home Wi-Fi by itself.'
     Write-Host '   Check that the Yeedi app shows it online. Then give the hotspot its own name again.'
     if ($WasOn) { $null = Ask-Owner '   Press Enter when both are done. The hotspot was on before, so it goes on again' }
   } elseif ($Way -eq '2') {
     if ((Get-Hotspot).state -ne 'On') { $null = Set-Hotspot $true }
     Write-Host 'C. Put the Cube back.' -ForegroundColor Cyan
-    if ($Moved) { Write-Host '   Switch the Cube off, wait ten seconds, switch it on. It finds Yeedi through the hotspot.' }
+    if ($Moved) { Write-Host '   Switch the Cube off (O), wait ten seconds, switch it on (I). It finds Yeedi through the hotspot.' }
     Write-Host '   In the Yeedi app, change its Wi-Fi back to your home Wi-Fi and check that it shows online.'
+    Show-Buttons
     $null = Ask-Owner '   Press Enter when the Cube is back on your home Wi-Fi'
   }
   if (((Get-Hotspot).state -eq 'On') -ne $WasOn) { $null = Set-Hotspot $WasOn }
 }
 
-# Looks at this PC itself, whatever the helper said. Answers with what is not as before.
+# Ends the server of that test and no other program. Answers with what is still open.
+function Stop-Server([string]$Server) {
+  $next = 'Restart Windows (Restart, not Shut down).'
+  try {
+    if ($Server) {
+      foreach ($p in @(Get-Server $Server)) { try { $p.Kill(); $null = $p.WaitForExit(10000) } catch { } }
+      if (@(Get-Server $Server).Count) { return "The local server of the test is still running. $next" }
+    }
+    if (-not (Wait-For { -not @(Get-ServerPorts).Count } 5)) { return "Node.js still listens on the hotspot of this PC (port $(@(Get-ServerPorts | Sort-Object -Unique) -join ', ')). $next" }
+  } catch { return "Windows did not show whether the local server has ended. $next" }
+}
+# Looks at this PC itself, whatever the helper said. Answers with what is not as before. The hotspot comes later.
 function Get-Differences($Before) {
+  Stop-Server "$($Before.server)"
   try { if (@(Get-Rules).Count) { 'A firewall rule of Sweep is still there.' } } catch { 'Windows did not show its firewall rules.' }
   try {
     $now = Get-HostsState
     if ($now.ours) { 'The hosts file still has lines of Sweep.' }
-    elseif ($Before -and $now.hash -ne $Before.hosts) { 'The hosts file is not the same as before. No line of Sweep is in it, so another program or person changed it.' }
+    elseif (@(Compare-Object @("$($Before.names)" -split '\|') @("$($now.names)" -split '\|') | Where-Object { $_.InputObject -and $_.SideIndicator -eq '=>' }).Count) {
+      "The hosts file has lines for names of Yeedi (ecouser.net) $(if ($Before) { 'that were not there before' } else { 'and no note says who wrote them' }). They can keep the Cube and its app away from Yeedi. If you did not write them, open Notepad as administrator, open $(Join-Path ([Environment]::SystemDirectory) 'drivers\etc\hosts'), take them out and save."
+    }
+    elseif ($Before -and $now.hash -ne $Before.hosts) { "$foreign. No line of Sweep is in it, so another program or person changed it." }
   } catch { 'The hosts file could not be read.' }
-  if ($Before) {
-    $want = if ($Before.hotspotOn) { 'On' } else { 'Off' }
-    try { $good = Wait-For { (Get-Hotspot).state -eq $want } 10 } catch { $good = $false }
-    if (-not $good) { "The hotspot was $($want.ToLowerInvariant()) before. Turn it $($want.ToLowerInvariant()) in Settings > Network & internet > Mobile hotspot." }
-  }
+}
+$foreign = 'The hosts file or its permissions are not the same as before'
+function Get-HotspotDifference($Before) {
+  $want = if ($Before.hotspotOn) { 'On' } else { 'Off' }
+  try { $good = Wait-For { (Get-Hotspot).state -eq $want } 10 } catch { $good = $false }
+  if (-not $good) { "The hotspot was $($want.ToLowerInvariant()) before. Turn it $($want.ToLowerInvariant()) in Settings > Network & internet > Mobile hotspot." }
 }
 function Get-HelperProblem($Code, [string]$Id) {
   if ($null -eq $Code) { return 'The helper with administrator rights is still at work. It ends by itself 25 minutes after its start.' }
@@ -302,15 +370,22 @@ function Get-HelperProblem($Code, [string]$Id) {
   if ($Code -eq 3 -and $said.Count) { return $said }
   return "The helper with administrator rights ended without a result ($Code). Windows repeats the cleanup by itself at the next start."
 }
-function Show-Pending([string[]]$Problems) {
+function Show-Pending([string[]]$Problems, [string]$Way) {
   Write-Host ''
   Say 'Recovery pending.'
   foreach ($p in $Problems) { Write-Host "  - $p" }
   Write-Host "  Next: do what is said above, if anything. Wait one minute, then run: $again"
+  if ($Way) { Write-Host '  Leave the Cube and its Wi-Fi as they are until then. When this PC is clean, that line tells you how to put the Cube back.' }
+}
+# While lines or rules of Sweep may be left, the Cube must not go through this PC to Yeedi, and nobody is asked to try.
+# With way 1 the hotspot goes off, so that the Cube can only find the home Wi-Fi. With way 2 it is needed later.
+function Stop-Pending([string[]]$Problems, $Before) {
+  Show-Pending $Problems $Before.way
+  if ($Before.way -eq '1') { try { if ((Get-Hotspot).state -ne 'Off') { $null = Set-Hotspot $false } } catch { } }
 }
 
 function Complete-Test($t) {
-  if ($t.sweep -and -not $t.sweep.HasExited) { $t.sweep.Kill() }
+  if ($t.sweep) { try { if (-not $t.sweep.HasExited) { $t.sweep.Kill() } } catch { } }  # looked at below
   Remove-Item Env:SWEEP_LOCAL_DNS -ErrorAction SilentlyContinue
   if (-not $t.before) { return $true }  # nothing was changed
   $problems = @()
@@ -324,13 +399,15 @@ function Complete-Test($t) {
     if ($code -eq 4) { Say 'The helper could not make its changes. It says that it took back what it had begun.' }
     $problems += @(Get-HelperProblem $code $t.run)
   }
-  try { Restore-Hotspot $t.before.way $t.before.hotspotOn ([bool]$t.sweep) } catch { }  # compared below
   $problems += @(Get-Differences $t.before)
+  if ($problems.Count) { Stop-Pending $problems $t.before; return $false }
+  try { Restore-Hotspot $t.before.way $t.before.hotspotOn ([bool]$t.sweep) } catch { }  # compared below
+  $problems = @(Get-HotspotDifference $t.before)
   if ($problems.Count) { Show-Pending $problems; return $false }
   Remove-Note
   Write-Host ''
   Write-Host 'Everything is as before.' -ForegroundColor Green
-  Write-Host '  Checked: no firewall rule of Sweep, the hosts file is the same byte for byte, the hotspot is as it was.'
+  Write-Host '  Checked: the local server has ended, no firewall rule of Sweep, the hosts file is the same byte for byte, the hotspot is as it was.'
   return $true
 }
 
@@ -351,19 +428,28 @@ function Invoke-Restore {
   $problems = @(Get-HelperProblem $code $id)
   if ($code -eq 4) { $problems += 'The helper did not get administrator rights.' }
   $before = if ($note -and -not $note.damaged) { $note } else { $null }
-  if ($before) { try { Restore-Hotspot $before.way $before.hotspotOn $true } catch { } }
   $changed = @(Get-Differences $before)
   # With the helper's proof that the lines of Sweep are out, somebody else's change is not ours to undo.
-  $foreign = @($changed | Where-Object { $_ -like 'The hosts file is not the same as before.*' })
-  $problems += @($changed | Where-Object { $foreign -notcontains $_ })
-  if ($problems.Count) { Show-Pending $problems; return 1 }
+  $kept = @($changed | Where-Object { $_ -like "$foreign.*" })
+  $problems += @($changed | Where-Object { $kept -notcontains $_ })
+  if ($problems.Count) { Stop-Pending $problems $before; return 1 }
+  if ($before) {
+    try { Restore-Hotspot $before.way $before.hotspotOn $true } catch { }
+    $problems = @(Get-HotspotDifference $before)
+    if ($problems.Count) { Show-Pending $problems; return 1 }
+  }
   Remove-Note
   Write-Host ''
-  if ($before -and -not $foreign.Count) { Write-Host 'Everything is as before.' -ForegroundColor Green; return 0 }
+  if ($before -and -not $kept.Count) { Write-Host 'Everything is as before.' -ForegroundColor Green; return 0 }
   Write-Host 'No firewall rule and no hosts line of Sweep is left on this PC.' -ForegroundColor Green
-  if ($foreign.Count) { Write-Host "  $($foreign[0]) That change was kept." }
+  if ($kept.Count) { Write-Host "  $($kept[0]) That change was kept." }
   if (-not $before) { Write-Host '  There is no note of an unfinished test, so the hotspot was not compared. Look at it in Settings.' }
   return 0
+}
+
+function Invoke-Alone([scriptblock]$Do) {
+  if (-not (Enter-Alone)) { Say 'Another window of Sweep is at work on this PC. This one changed nothing. Finish or close the other one first.'; return 1 }
+  try { & $Do } finally { Exit-Alone }
 }
 
 if ($Library) { return }
@@ -376,5 +462,5 @@ if ($PSVersionTable.PSVersion.Major -gt 5) {
 }
 Write-Host ''
 Write-Host 'Sweep without Yeedi''s cloud' -ForegroundColor Cyan
-$result = @(if ($Restore) { Invoke-Restore } elseif ($Run) { Invoke-Test } else { Invoke-Check })
+$result = @(Invoke-Alone { if ($Restore) { Invoke-Restore } elseif ($Run) { Invoke-Test } else { Invoke-Check } })
 exit $result[-1]

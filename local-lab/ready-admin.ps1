@@ -15,7 +15,7 @@ param(
   [switch]$Hosts, [switch]$HotspotWasOn,
   [switch]$Restore,
   [ValidateRange(5, 1500)][int]$Seconds = 1500,
-  [string]$PauseAfter                  # for recovery-windows.ps1: stand still after this step
+  [string]$PauseAfter                  # for recovery-windows.ps1: stand still at this step, until ready-go-<run>.tmp appears
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -59,18 +59,24 @@ function Open-Base {
 # One small file that the window without administrator rights may read: state and what to do, nothing private.
 function Write-Status([string]$State, [string[]]$Text) {
   Open-Base
-  Write-Through $status ([Text.Encoding]::UTF8.GetBytes((@{ run = $Run; state = $State; text = @($Text) } | ConvertTo-Json -Compress)))
+  $data = [Text.Encoding]::UTF8.GetBytes((@{ run = $Run; state = $State; text = @($Text) } | ConvertTo-Json -Compress))
+  # The window reads this file twice a second. A read at the same moment must not end the test.
+  for ($i = 0; ; $i++) { try { Write-Through $status $data; break } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 100 } }
   $acl = New-Object Security.AccessControl.FileSecurity
   $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;BU)')
   [IO.File]::SetAccessControl($status, $acl)
 }
 
 # --- The hosts file ---
+# Two names beside the hosts file for a swap: the file that came out, and one that came out when that was put back.
+function Get-Spares([string]$Id) { "$file.sweep-$Id.out", "$file.sweep-$Id.later" }
 function Read-Hosts { if (Test-Path -LiteralPath $file) { return , [IO.File]::ReadAllBytes($file) }; return $null }
 # Swaps the whole file in one step. A reader sees the old file or the new one, never a part.
-# Other programs cannot write to it between the comparison and the swap. False: someone else changed it first.
-function Set-Hosts([string]$Id, [byte[]]$Expected, [byte[]]$New, [string]$Access) {
-  $temporary = "$file.sweep-$Id.tmp"
+# Other programs cannot write to it between the comparison and the swap, but they can put another file in its
+# place, or change its permissions. So the file that came out is compared as well, and goes back if it is not the
+# expected one. False: someone else changed it, and their file is in place.
+function Set-Hosts([string]$Id, [byte[]]$Expected, [string]$Access, [byte[]]$New) {
+  $temporary = "$file.sweep-$Id.tmp"; $out, $later = Get-Spares $Id
   $lock = $null
   try {
     for ($i = 0; -not $lock; $i++) {
@@ -79,17 +85,30 @@ function Set-Hosts([string]$Id, [byte[]]$Expected, [byte[]]$New, [string]$Access
     }
     $memory = New-Object IO.MemoryStream
     $lock.CopyTo($memory)
-    if ((Get-Hash $memory.ToArray()) -ne (Get-Hash $Expected)) { return $false }
+    if ((Get-Hash $memory.ToArray()) -ne (Get-Hash $Expected) -or (Get-Access $file) -ne $Access) { return $false }
     Write-Through $temporary $New
     Set-Access $temporary $Access
-    [IO.File]::Replace($temporary, $file, [NullString]::Value)
+    Halt 'compare'
+    [IO.File]::Replace($temporary, $file, $out)
+    $ours = Get-Access $file  # Windows mixes in what the other file had
   } finally {
     if ($lock) { $lock.Dispose() }
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    # Windows can stop halfway, with the old file moved away and no new one in its place.
+    if ((Test-Path -LiteralPath $out) -and -not (Test-Path -LiteralPath $file)) { [IO.File]::Move($out, $file) }
   }
-  Set-Access $file $Access
+  Halt 'swap'
+  $theirs = Get-Access $out
+  $same = (Get-Hash ([IO.File]::ReadAllBytes($out))) -eq (Get-Hash $Expected) -and $theirs -eq $Access
+  if ($same) { Remove-Item -LiteralPath $out -Force }
+  else {
+    [IO.File]::Replace($out, $file, $later)
+    Set-Access $file $theirs
+    # Only the file that Sweep wrote may go. Anything else is a second change by somebody and stays for Undo-Hosts.
+    if ((Get-Hash ([IO.File]::ReadAllBytes($later))) -eq (Get-Hash $New) -and (Get-Access $later) -eq $ours) { Remove-Item -LiteralPath $later -Force }
+  }
   Clear-DnsClientCache -ErrorAction SilentlyContinue
-  return $true
+  return $same
 }
 function Get-Access([string]$Path) { [IO.File]::GetAccessControl($Path).GetSecurityDescriptorSddlForm('Owner, Group, Access') }
 # The swap takes the owner from the new file, and hosts belongs to Windows itself. An administrator may only
@@ -103,6 +122,20 @@ function Set-Access([string]$Path, [string]$Access) {
   $null = $kind.GetMethod('Enable').Invoke($right, $null)
   try { [IO.File]::SetAccessControl($Path, $acl) } finally { $null = $kind.GetMethod('Revert').Invoke($right, $null) }
 }
+# Every line for a name of Yeedi, with its address, and how often it is there. With or without the marks of Sweep.
+function Get-Names([string]$Text) {
+  $found = @{}
+  foreach ($line in @($Text -split '\r\n|\n|\r') -match 'ecouser\.net') {
+    $word = @(($line -replace '^\xEF\xBB\xBF' -replace '#.*').Trim() -split '\s+')
+    for ($i = 1; $i -lt $word.Count; $i++) { if ($word[$i] -like '*.ecouser.net') { $found["$($word[0]) $($word[$i])"]++ } }
+  }
+  return $found
+}
+# Does the file have such a line more often than the file from before? Lines that were there already are not of Sweep.
+function Test-Added([string]$Text, [string]$Before) {
+  $was = Get-Names $Before; $is = Get-Names $Text
+  return [bool]@($is.Keys | Where-Object { $is[$_] -gt [int]$was[$_] }).Count
+}
 function Get-Count([string]$Text, [string]$Part) { [regex]::Matches($Text, [regex]::Escape($Part)).Count }
 # The file without the block of this run, or nothing when the block is not exactly as Sweep wrote it.
 function Remove-Block([string]$Text, $Record) {
@@ -111,9 +144,9 @@ function Remove-Block([string]$Text, $Record) {
   $from = $Text.IndexOf($open, [StringComparison]::Ordinal); $to = $Text.IndexOf($end, [StringComparison]::Ordinal)
   if ($to -lt $from -or ($from -gt 0 -and $Text[$from - 1] -ne "`n")) { return $null }
   $inside = $Text.Substring($from + $open.Length, $to - $from - $open.Length) -split "`r?`n"
-  if ($inside.Count -lt 2 -or $inside[0] -ne '' -or $inside[-1] -ne '') { return $null }
+  if ($inside[0] -ne '' -or $inside[-1] -ne '') { return $null }
   $ours = @($Record.names | ForEach-Object { "$address $_" })
-  for ($i = 1; $i -lt $inside.Count - 1; $i++) { if ($ours -cnotcontains $inside[$i]) { return $null } }
+  if ($inside.Count -ne $ours.Count + 2 -or ($inside[1..$ours.Count] -join "`n") -cne ($ours -join "`n")) { return $null }
   $before = $Text.Substring(0, $from); $after = $Text.Substring($to + $end.Length)
   if ($after -ne '') {
     if ($after -notmatch '\A\r?\n') { return $null }
@@ -123,26 +156,46 @@ function Remove-Block([string]$Text, $Record) {
   if ($Record.lineEnd -and $after -eq '') { $before = $before -replace '\r?\n\z', '' }
   return $before + $after
 }
+# A swap that was cut off can leave a file beside hosts. Is everything in it also in the backup or in hosts?
+function Test-Known([string]$Path, [byte[]]$Now, $Record) {
+  if ((Get-Access $Path) -ne (Get-Access $file)) { return $false }
+  $data = [IO.File]::ReadAllBytes($Path)
+  if ((Get-Hash $data) -in $Record.original, $Record.applied) { return $true }
+  $clean = Remove-Block $bytes.GetString($data) $Record
+  return $null -ne $clean -and (Get-Hash $bytes.GetBytes([string]$clean)) -eq (Get-Hash $Now)
+}
 function Undo-Hosts($Record, [string]$Backup) {
   $hint = "The copy from before the test is $Backup. Open Notepad as administrator, open $file, compare the two, take out the lines of Sweep and save. Then run: $again"
   $saved = if (Test-Path -LiteralPath $Backup) { [IO.File]::ReadAllBytes($Backup) } else { $null }
   if ($null -ne $saved -and (Get-Hash $saved) -ne $Record.original) { $saved = $null }
-  $temporary = "$file.sweep-$($Record.run).tmp"
+  $before = if ($null -ne $saved) { $bytes.GetString($saved) } else { '' }
+  $temporary = "$file.sweep-$($Record.run).tmp"; $spares = @(Get-Spares $Record.run)
   if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
   for ($try = 0; $try -lt 5; $try++) {
     $now = Read-Hosts
+    if ($null -eq $now -and (Test-Path -LiteralPath $spares[0])) { [IO.File]::Move($spares[0], $file); continue }
     if ($null -eq $now) {
       if ($null -eq $saved) { return "The hosts file is missing. $hint" }
       Write-Through $temporary $saved; Set-Access $temporary $Record.access; [IO.File]::Move($temporary, $file)
       continue
     }
-    $text = $bytes.GetString($now)
-    if ((Get-Count $text "$mark $($Record.run),") -eq 0) { Set-Access $file $Record.access; return $null }
+    foreach ($s in @($spares | Where-Object { Test-Path -LiteralPath $_ })) {
+      if (-not (Test-Known $s $now $Record)) { return "Another program changed the hosts file at the same moment as Sweep. Both files were kept: $file and $s. Open Notepad as administrator and compare the two. Put into the first what is missing there, and delete the second. $hint" }
+      Remove-Item -LiteralPath $s -Force
+    }
+    $text = $bytes.GetString($now); $access = Get-Access $file
+    if ($text.Contains("`0")) { return "The hosts file was left alone, because it is not plain text any more. $hint" }
+    # Permissions that are not as before are somebody else's choice. Every swap of Sweep keeps them.
+    if ((Get-Count $text "$mark $($Record.run),") -eq 0) {
+      if (Test-Added $text $before) { return "The hosts file was left alone. The marks of Sweep are gone, but it has lines for names of Yeedi (ecouser.net) that were not there before. $hint" }
+      return $null
+    }
     $clean = Remove-Block $text $Record
     if ($null -eq $clean) { return "The hosts file was left alone, because the lines of Sweep in it are not as the test wrote them. $hint" }
     $new = $bytes.GetBytes([string]$clean)
     if ((Get-Hash $now) -eq $Record.applied -and (Get-Hash $new) -ne $Record.original) { return "The hosts file was left alone, because the result would not be the file from before. $hint" }
-    $null = Set-Hosts $Record.run $now $new $Record.access
+    if (Test-Added $clean $before) { return "The hosts file was left alone, because it also has lines for names of Yeedi (ecouser.net) outside the part that Sweep wrote. $hint" }
+    $null = Set-Hosts $Record.run $now $access $new
   }
   return "Another program keeps changing the hosts file. $hint"
 }
@@ -178,6 +231,7 @@ function New-Recovery([string]$Folder) {
 function Remove-Run([string]$Folder, [string]$Id) {
   # The task first. A folder without a task does nothing, and the next start of this helper removes it.
   if (Get-ScheduledTask | Where-Object { $_.TaskName -eq (Get-TaskName $Id) }) { Unregister-ScheduledTask -TaskName (Get-TaskName $Id) -Confirm:$false }
+  Halt 'undo-task'
   Remove-Item -LiteralPath $Folder -Recurse -Force
 }
 
@@ -188,8 +242,10 @@ function Undo-Run([string]$Folder) {
   $record = Read-Record $Folder $id
   if (-not $record) {
     $now = Read-Hosts
-    $left = $null -eq $now -or (Get-Count $bytes.GetString($now) "$mark $id,") -or @(Get-SweepRules | Where-Object { $_.Group -eq "$group-$id" }).Count
-    if ($left) { return "The record of the test in $Folder is damaged or missing, so nothing was changed. Restart Windows: its firewall rules go then. If the hosts file has lines of Sweep, open Notepad as administrator, open $file, take them out and save. The copy from before the test is $backup. Then run: $again" }
+    $text = if ($null -ne $now) { $bytes.GetString($now) } else { "`0" }
+    $old = if (Test-Path -LiteralPath $backup) { $bytes.GetString([IO.File]::ReadAllBytes($backup)) } else { '' }
+    $left = $text.Contains("`0") -or (Get-Count $text "$mark $id,") -or (Test-Added $text $old) -or @(Get-Spares $id | Where-Object { Test-Path -LiteralPath $_ }).Count -or @(Get-SweepRules | Where-Object { $_.Group -eq "$group-$id" }).Count
+    if ($left) { return "The record of the test in $Folder is damaged or missing, so nothing was changed. Restart Windows: its firewall rules go then. If the hosts file has lines of Sweep, or for names of Yeedi (ecouser.net) that were not there before, open Notepad as administrator, open $file, take them out and save. The copy from before the test is $backup. Then run: $again" }
     Remove-Run $Folder $id  # it never came to a change, or somebody has put it right by hand
     return
   }
@@ -198,8 +254,10 @@ function Undo-Run([string]$Folder) {
     if ($record.rules -ccontains $r.Name) { Remove-NetFirewallRule -PolicyStore ActiveStore -Name $r.Name -ErrorAction SilentlyContinue }
   }
   if (@(Get-SweepRules | Where-Object { $_.Group -eq "$group-$id" }).Count) { $open += "A firewall rule of Sweep is still there. Restart Windows (Restart, not Shut down), then run: $again" }
+  Halt 'undo-rules'
   if ($record.hosts) { $problem = Undo-Hosts $record $backup; if ($problem) { $open += $problem } }
   if ($open.Count) { return $open }
+  Halt 'undo-hosts'
   Remove-Run $Folder $id
 }
 function Undo-All {
@@ -243,8 +301,10 @@ function Complete-Undo([string[]]$Open) {
 }
 function Step([string]$Name) {
   Write-Status $(if ($PauseAfter -eq $Name) { "paused $Name" } else { "after $Name" }) @()
-  while ($PauseAfter -eq $Name) { Start-Sleep -Seconds 1 }
+  while ($PauseAfter -eq $Name -and -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "ready-go-$Run.tmp"))) { Start-Sleep -Milliseconds 200 }
 }
+# A step that only matters to recovery-windows.ps1.
+function Halt([string]$Name) { if ($PauseAfter -eq $Name) { Step $Name } }
 
 function Start-Run {
   if ($Run -cnotmatch $idShape) { throw 'No run ID' }
@@ -284,7 +344,7 @@ function Start-Run {
   Step 'recovery'
   # 3. Change.
   if ($Hosts) {
-    if (-not (Set-Hosts $Run $original $changed $access)) { throw 'The hosts file changed at the same moment.' }
+    if (-not (Set-Hosts $Run $original $access $changed)) { throw 'The hosts file changed at the same moment.' }
     Step 'hosts'
   }
   $rule = @{ PolicyStore = 'ActiveStore'; Group = "$group-$Run"; Direction = 'Inbound'; Action = 'Allow'; Program = $Node; LocalAddress = $address; RemoteAddress = $near }

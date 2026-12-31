@@ -39,7 +39,11 @@ test('rules live in the store that a restart empties, and only named ones are re
 test('the hosts file is only ever swapped as a whole', () => {
   assert.doesNotMatch(admin, /AppendAll|WriteAll|Set-Content|Add-Content|Out-File/)
   assert.doesNotMatch(admin, /Write-Through \$file\b/)
-  assert.match(part(admin, 'Set-Hosts'), /Get-Hash \$Expected[\s\S]+Write-Through \$temporary \$New\n\s+Set-Access \$temporary \$Access\n\s+\[IO\.File\]::Replace\(\$temporary, \$file/)
+  const swap = part(admin, 'Set-Hosts')
+  assert.match(swap, /Get-Hash \$Expected[\s\S]+Write-Through \$temporary \$New\n\s+Set-Access \$temporary \$Access\n[\s\S]+\[IO\.File\]::Replace\(\$temporary, \$file, \$out\)/)
+  // What came out is compared, and put back when it is somebody else's.
+  assert.match(swap, /ReadAllBytes\(\$out\)[\s\S]+\$theirs -eq \$Access[\s\S]+\[IO\.File\]::Replace\(\$out, \$file, \$later\)/)
+  assert.doesNotMatch(admin, /Set-Access \$file \$Record\.access/)
 })
 
 test('time limit, owner by start time, one stop flag per run, one run at a time', () => {
@@ -51,10 +55,31 @@ test('time limit, owner by start time, one stop flag per run, one run at a time'
 
 test('"Everything is as before." needs the launcher\'s own comparison', () => {
   const end = part(ready, 'Complete-Test')
-  assert.match(end, /\$problems \+= @\(Get-Differences \$t\.before\)\n\s+if \(\$problems\.Count\) \{ Show-Pending \$problems; return \$false \}/)
+  assert.match(end, /\$problems \+= @\(Get-Differences \$t\.before\)\n\s+if \(\$problems\.Count\) \{ Stop-Pending \$problems \$t\.before; return \$false \}/)
+  assert.match(end, /Restore-Hotspot[\s\S]+Get-HotspotDifference \$t\.before\)\n\s+if \(\$problems\.Count\) \{ Show-Pending \$problems; return \$false \}/)
   assert.ok(end.indexOf('Everything is as before.') > end.indexOf('Show-Pending'))
-  assert.match(part(ready, 'Get-Differences'), /Get-Rules[\s\S]+Get-HostsState[\s\S]+Get-Hotspot/)
+  assert.match(part(ready, 'Get-Differences'), /Stop-Server[\s\S]+Get-Rules[\s\S]+Get-HostsState/)
   assert.equal(ready.match(/Everything is as before\./g).length, 2)
+})
+
+test('a failure is told before any word about the Wi-Fi of the Cube', () => {
+  for (const name of ['Complete-Test', 'Invoke-Restore']) {
+    const text = part(ready, name)
+    assert.ok(text.indexOf('Stop-Pending') > 0 && text.indexOf('Stop-Pending') < text.indexOf('Restore-Hotspot'), name)
+  }
+})
+
+test('one window at a time, and the same limit for the helper and the server', () => {
+  assert.match(ready, /\$result = @\(Invoke-Alone \{ if \(\$Restore\)/)
+  assert.match(ready, /\$limit = 1500\b/)
+  assert.match(part(ready, 'Invoke-Steps'), /'-Seconds', "\$limit"[\s\S]+Start-Admin \$extra[\s\S]+AddSeconds\(\$limit - 5\)[\s\S]+-not \$ready[\s\S]+'--until', "\$until"[\s\S]+Test-Listening[\s\S]+B\. Next to/)
+})
+
+test('every way-2 instruction says two seconds, never five', () => {
+  assert.equal(ready.match(/^ +Show-Buttons$/gm).length, 3)
+  const guide = readFileSync(join(__dirname, '..', 'docs', 'LOCAL-TEN-MINUTES.md'), 'utf8')
+  assert.doesNotMatch(ready + guide, /reset button/i)
+  assert.match(guide, /SPOT and HOME together and let go at the first tone, after about 2 seconds[\s\S]+Never hold them for 5 seconds/)
 })
 
 test('the Windows proof refuses to run on anybody\'s own PC', () => {

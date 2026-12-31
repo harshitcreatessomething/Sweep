@@ -1,6 +1,7 @@
 # Proves the cleanup of ready-admin.ps1 with the real firewall, the real hosts file and the real Task Scheduler.
 # Only for a disposable Windows machine of GitHub. It refuses to run anywhere else. No robot, no hotspot.
-# The process that "started" the helper is made up, and so are the server names.
+# The process that "started" the helper is made up, and so are the server names. The server is a stand-in that only
+# holds the four ports, with the real time limit and the real watch over its launcher.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:OS -ne 'Windows_NT') { Write-Output 'Only for a disposable machine of GitHub. Nothing was done.'; exit 1 }
@@ -11,7 +12,14 @@ $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1)
 $lab = Join-Path $env:RUNNER_TEMP 'sweep lab\local-lab'   # with a space, as in many real paths
 $null = New-Item -ItemType Directory -Force $lab
 Copy-Item (Join-Path $PSScriptRoot 'ready-admin.ps1'), (Join-Path $PSScriptRoot 'ready.ps1') $lab
-[IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'local-server.cjs'), "console.log('fake-one.ecouser.net\nfake-two.ecouser.net\nnot a name')")
+[IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'local-server.cjs'), "if(process.argv.includes('--names'))console.log('fake-one.ecouser.net\nfake-two.ecouser.net\nnot a name')")
+$standIn = @"
+const {guard}=require($(ConvertTo-Json (Join-Path (Split-Path $PSScriptRoot) 'local-server.cjs')));guard()
+const host='192.168.137.1',exclusive=true
+for(const port of [443,8883])require('node:net').createServer().listen({port,host,exclusive})
+for(const port of [53,123])require('node:dgram').createSocket('udp4').on('error',()=>{}).bind({port,address:host,exclusive})
+"@
+[IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'server.cjs'), $standIn)
 $helper = Join-Path $lab 'ready-admin.ps1'
 $latin = [Text.Encoding]::GetEncoding(28591)
 $first = [IO.File]::ReadAllBytes($hostsFile)
@@ -58,7 +66,8 @@ function Wait-State([string]$Id, [string]$State, $Process) {
   return $false
 }
 function Get-Ours([string]$Id) { @(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object { $_.Group -eq "SweepLocalTest-$Id" }) }
-function Get-Task([string]$Id) { Get-ScheduledTask | Where-Object { $_.TaskName -eq "Sweep recovery $Id" } }
+# A task that removes itself while Windows lists all of them is an error for Windows, not for this test.
+function Get-Task([string]$Id) { Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq "Sweep recovery $Id" } }
 # Starts the task that the helper registered, as Windows does at a start, and waits for it to remove itself.
 function Start-Recovery([string]$Id) {
   Start-ScheduledTask -TaskName "Sweep recovery $Id"
@@ -72,10 +81,24 @@ function Stop-At([string]$Step, [string[]]$More = @('-Hosts')) {
   $script:id = New-Id; $p = New-Parent
   $h = Start-Helper $script:id $p ($More + @('-PauseAfter', $Step))
   $there = Wait-State $script:id "paused $Step" $h
-  Stop-Process -Id $h.Id -Force; $h.WaitForExit()
+  Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue; $h.WaitForExit()
   Stop-Process -Id $p.Id -Force
   if (-not $there) { Check "reached step $Step" $false (Get-Log $h) }
 }
+# The two functions of the helper that read and set owner and permissions.
+$tree = [Management.Automation.Language.Parser]::ParseFile($helper, [ref]$null, [ref]$null)
+$tree.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -in 'Get-Access', 'Set-Access' }, $true) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
+$goodAccess = Get-Access $hostsFile
+function Reset-Hosts([string]$Text) { Set-Text $Text; Set-Access $hostsFile $goodAccess }
+# What a careful editor does: a new file, swapped in by name. It has another owner.
+function Switch-Hosts([string]$Text) { [IO.File]::WriteAllBytes("$hostsFile.theirs", $latin.GetBytes($Text)); [IO.File]::Replace("$hostsFile.theirs", $hostsFile, [NullString]::Value) }
+function Edit-Access { $null = & icacls.exe $hostsFile /grant '*S-1-5-32-546:(R)'; if ((Get-Access $hostsFile) -eq $goodAccess) { throw 'the permissions did not change' } }
+function Get-Beside { @(Get-ChildItem -Force (Split-Path $hostsFile) -Filter 'hosts.sweep-*').Name -replace '^.*\.' -join ' ' }
+function Get-Left([string]$Id) { "$(@(Get-Ours $Id).Count) rules, $([int](Get-Text).Contains("$Id, end")) block, $(@(Get-Task $Id).Count) task, folder $(Test-Path "$base\run-$Id"), beside hosts: $(Get-Beside)" }
+# A restore that stands still at that step. Send-Go lets it go on.
+function Start-Paused([string]$Step) { $script:pause = New-Id; $script:paused = Start-Script @('-Restore', '-Run', $script:pause, '-PauseAfter', $Step); Wait-State $script:pause "paused $Step" $script:paused }
+function Send-Go([string]$Id) { Set-Content (Join-Path $lab "ready-go-$Id.tmp") 'go' }
+function Clear-Go { Remove-Item (Join-Path $lab 'ready-go-*.tmp') }
 function Case([string]$Name) { Write-Output ''; Write-Output "$Name" }
 
 try {
@@ -136,10 +159,10 @@ try {
   Check 'ends by itself with 0' ((Get-Exit $h 60) -eq 0 -and -not $parent.HasExited) (Get-Log $h)
   Check-Same 'after the deadline' $before
 
-  foreach ($step in 'record', 'recovery', 'hosts', 'rule1', 'rule2') {
+  foreach ($step in 'record', 'recovery', 'compare', 'swap', 'hosts', 'rule1', 'rule2') {
     Case "The helper is killed after this step: $step"
     Stop-At $step
-    $want = @{ record = 0, 0; recovery = 0, 0; hosts = 0, 1; rule1 = 1, 1; rule2 = 2, 1 }[$step]
+    $want = @{ record = 0, 0; recovery = 0, 0; compare = 0, 0; swap = 0, 1; hosts = 0, 1; rule1 = 1, 1; rule2 = 2, 1 }[$step]
     $now = @(Get-Ours $id).Count, [int](Get-Text).Contains("# Sweep Local test $id, end")
     Check "left behind: $($now[0]) rules, $($now[1]) hosts block" ("$now" -eq "$want")
     if ($step -eq 'record') { Check 'no change was made and no recovery is registered yet; a restore clears the record' (-not (Get-Task $id) -and (Restore-Exit) -eq 0) $script:said }
@@ -147,21 +170,36 @@ try {
     Check-Same 'after the recovery' $before
   }
 
-  Case 'The helper is killed during its own cleanup, at different moments'
-  $caught = 0
-  foreach ($wait in 200, 600, 1000, 1500, 2000, 2500, 3000, 4000) {
-    $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts'); $null = Wait-State $id 'ready' $h
-    Set-Content (Join-Path $lab "ready-stop-$id.tmp") 'stop'; Start-Sleep -Milliseconds $wait
-    $alive = -not $h.HasExited
-    Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue; $h.WaitForExit()
-    Remove-Item (Join-Path $lab "ready-stop-$id.tmp")
-    $left = "$(@(Get-Ours $id).Count) rules, $([int](Get-Text).Contains($id)) hosts block, $(@(Get-Task $id).Count) task, folder $(Test-Path $base)"
-    if ($alive) { $caught++ }
-    $code = Restore-Exit
-    Check "killed after $wait ms ($(if ($alive) { "at work: $left" } else { 'it had already ended' })), then a restore ends with 0" ($code -eq 0) $script:said
+  Case 'The helper is killed during its own cleanup, after each step'
+  foreach ($c in @(@('undo-rules', '0 rules, 1 block, 1 task, folder True, beside hosts: '), @('undo-hosts', '0 rules, 0 block, 1 task, folder True, beside hosts: '), @('undo-task', '0 rules, 0 block, 0 task, folder True, beside hosts: '))) {
+    $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts', '-PauseAfter', $c[0])
+    $ready = Wait-State $id 'ready' $h; $full = Get-Left $id
+    Set-Content (Join-Path $lab "ready-stop-$id.tmp") 'stop'
+    $there = Wait-State $id "paused $($c[0])" $h
+    Stop-Process -Id $h.Id -Force; $h.WaitForExit(); Remove-Item (Join-Path $lab "ready-stop-$id.tmp")
+    $left = Get-Left $id
+    Check "$($c[0]): from two rules and the block to exactly this: $($c[1])" ($ready -and $there -and $full -eq '2 rules, 1 block, 1 task, folder True, beside hosts: ' -and $left -eq $c[1]) @($full, $left)
+    if ($c[0] -eq 'undo-task') { Check 'a restore ends with 0' ((Restore-Exit) -eq 0) $script:said } else { Check 'the registered recovery ends it' (Start-Recovery $id) @(Get-Status) }
     Check-Same 'after that' $before
   }
-  Check 'at least two of these kills hit the cleanup' ($caught -ge 2)
+  foreach ($c in @(@('compare', '0 rules, 1 block, 1 task, folder True, beside hosts: tmp'), @('swap', '0 rules, 0 block, 1 task, folder True, beside hosts: out'))) {
+    Stop-At 'rule2'
+    $there = Start-Paused $c[0]; Stop-Process -Id $script:paused.Id -Force; $script:paused.WaitForExit()
+    $left = Get-Left $id
+    Check "in the middle of the swap ($($c[0])): exactly this is left: $($c[1])" ($there -and $left -eq $c[1]) $left
+    Check 'the registered recovery ends it' (Start-Recovery $id) @(Get-Status)
+    Check-Same 'after that' $before
+  }
+  # And without any arrangement, at three moments. What is left differs from machine to machine and is only shown.
+  foreach ($wait in 1000, 1500, 2000) {
+    $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts'); $null = Wait-State $id 'ready' $h
+    Set-Content (Join-Path $lab "ready-stop-$id.tmp") 'stop'; Start-Sleep -Milliseconds $wait
+    Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue; $h.WaitForExit()
+    Remove-Item (Join-Path $lab "ready-stop-$id.tmp")
+    $left = Get-Left $id; $code = Restore-Exit
+    Check "killed after $wait ms (left: $left), then a restore ends with 0" ($code -eq 0) $script:said
+    Check-Same 'after that' $before
+  }
 
   Case 'A new test after a killed one puts the old one back first'
   Stop-At 'rule2'; $old = $id
@@ -183,6 +221,13 @@ try {
   Check 'at the same moment: one runs, one ends with 2' ($ended.Count -eq 1 -and $ended[0].ExitCode -eq 2 -and @(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object { $_.Group -like 'SweepLocalTest*' }).Count -eq 2) @($both | ForEach-Object { Get-Log $_ })
   Stop-Process -Id $parent.Id -Force; $both | ForEach-Object { $null = Get-Exit $_ }
   Check-Same 'after both' $before
+
+  Case 'The status file is being read at the moment it is written'
+  $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts', '-PauseAfter', 'recovery'); $there = Wait-State $id 'paused recovery' $h
+  $reader = [IO.File]::Open((Join-Path $base 'status.json'), 'Open', 'Read', 'Read'); Send-Go $id; Start-Sleep -Milliseconds 1000; $reader.Dispose()
+  Check 'the helper waits a moment and still says that it is ready' ($there -and (Wait-State $id 'ready' $h)) (Get-Log $h)
+  Clear-Go; Stop-Process -Id $parent.Id -Force; $null = Get-Exit $h
+  Check-Same 'after that' $before
 
   Case 'Two restores at once and one more'
   Stop-At 'rule2'
@@ -210,9 +255,17 @@ try {
   foreach ($damage in @(
     @('without its end', { param($t) $t.Replace("# Sweep Local test $id, end`r`n", '') }),
     @('with a line of somebody else inside', { param($t) $t.Replace("192.168.137.1 fake-two", "10.0.0.9 theirs.invalid`r`n192.168.137.1 fake-two") }),
-    @('with its start twice', { param($t) $t + "# Sweep Local test $id, start`r`n" }))) {
+    @('with its start twice', { param($t) $t + "# Sweep Local test $id, start`r`n" }),
+    @('without its marks, the lines still work', { param($t) $t -replace '(?m)^# Sweep Local test [^\n]*\n' }),
+    @('without its marks and one line', { param($t) $t -replace '(?m)^# Sweep Local test [^\n]*\n' -replace '(?m)^192[^\n]*fake-one[^\n]*\n' }),
+    @('with a line missing', { param($t) $t -replace '(?m)^192[^\n]*fake-one[^\n]*\n' }),
+    @('with a line twice', { param($t) $t -replace '(?m)^(192[^\n]*fake-one[^\n]*\n)', '$1$1' }),
+    @('with its lines in another order', { param($t) $t -replace '(?m)^(192[^\n]*fake-one[^\n]*\n)(192[^\n]*\n)', '$2$1' }),
+    @('with a copy of a line outside', { param($t) $t + "192.168.137.1`tfake-one.ecouser.net  # copy`r`n" }),
+    @('saved as another kind of text', { param($t) $latin.GetString([Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes($t)) }))) {
     Stop-At 'rule2'
-    $broken = & $damage[1] (Get-Text); Set-Text $broken
+    $whole = Get-Text; $broken = & $damage[1] $whole; Set-Text $broken
+    if ($broken -ceq $whole) { Check "$($damage[0]): the damage was made" $false }
     $backup = Join-Path $base "run-$id\hosts.original"
     $code = Restore-Exit; $s = Get-Status
     Check "$($damage[0]): exit code 3, the file is untouched, the message names the backup and the next step" ($code -eq 3 -and (Get-Text) -ceq $broken -and $s.state -eq 'pending' -and "$($s.text)".Contains($backup) -and "$($s.text)" -match 'Notepad' -and $script:said -contains 'Recovery pending.') @($code, $s, $script:said)
@@ -223,6 +276,55 @@ try {
     Check 'after the repair by hand the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
     Check-Same 'after that' $before
   }
+
+  Case 'Lines for the same names that were there before the test'
+  $prior = "192.168.137.1 fake-one.ecouser.net`r`n10.0.0.4 fake-two.ecouser.net`r`n$hard"
+  Set-Text $prior; $middle = @(Get-Machine)
+  Stop-At 'rule2'; Check 'the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
+  Check-Same 'they are still there' $middle
+  Stop-At 'rule2'; $broken = (Get-Text) -replace '(?m)^# Sweep Local test [^\n]*\n'; Set-Text $broken
+  Check 'without the marks, the lines of the test are still told apart from them: exit code 3, nothing changed, backup kept' ((Restore-Exit) -eq 3 -and (Get-Text) -ceq $broken -and $latin.GetString([IO.File]::ReadAllBytes("$base\run-$id\hosts.original")) -ceq $prior) $script:said
+  Set-Text $prior; Check 'after the repair by hand the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
+  Check-Same 'they are still there' $middle
+  Set-Text $hard; Check-Same 'after they are taken out' $before
+
+  Case 'Somebody else changes the hosts file or its permissions in the moment of the swap'
+  $new = "10.0.0.5 theirs.invalid`r`n"
+  foreach ($way in 'another file', 'other permissions') {
+    Stop-At 'rule2'
+    $there = Start-Paused 'compare'
+    if ($way -eq 'another file') { Switch-Hosts ($new + (Get-Text)); $want = $new + $hard } else { Edit-Access; $want = $hard }
+    $access = Get-Access $hostsFile
+    Send-Go $script:pause; $code = Get-Exit $script:paused; Clear-Go
+    Check "$($way), cleanup: only the block is gone, theirs is kept with its owner and permissions" ($there -and $code -eq 0 -and (Get-Text) -ceq $want -and (Get-Access $hostsFile) -eq $access -and $access -ne $goodAccess -and -not (Get-Beside)) @($there, $code, (Get-Text), $access, (Get-Access $hostsFile), (Get-Log $script:paused))
+    Reset-Hosts $hard; Check-Same 'after their change is taken back' $before
+    $parent = New-Parent; $id = New-Id; $h = Start-Helper $id $parent @('-Hosts', '-PauseAfter', 'compare')
+    $there = Wait-State $id 'paused compare' $h
+    if ($way -eq 'another file') { Switch-Hosts $want } else { Edit-Access }
+    $access = Get-Access $hostsFile
+    Send-Go $id; $code = Get-Exit $h; Clear-Go
+    Check "$($way), start: the test does not start, theirs is kept" ($there -and $code -eq 4 -and (Get-Text) -ceq $want -and (Get-Access $hostsFile) -eq $access -and -not (Get-Beside)) @($there, $code, (Get-Text), (Get-Log $h))
+    Reset-Hosts $hard; Check-Same 'after their change is taken back' $before
+  }
+  # Twice in one swap: the file that came out is not the expected one, and neither is the one in its place.
+  foreach ($way in 'go', 'kill') {
+    Stop-At 'rule2'; $backup = Join-Path $base "run-$id\hosts.original"
+    $there = Start-Paused 'swap'
+    [IO.File]::WriteAllBytes("$hostsFile.sweep-$id.out", $latin.GetBytes("# one`r`n" + $hard)); Switch-Hosts ("# two`r`n" + $hard)
+    if ($way -eq 'go') { Send-Go $script:pause; $code = Get-Exit $script:paused; Clear-Go } else { Stop-Process -Id $script:paused.Id -Force; $script:paused.WaitForExit(); $code = Restore-Exit }
+    $beside = if ($way -eq 'go') { "$hostsFile.sweep-$id.later" } else { "$hostsFile.sweep-$id.out" }
+    $all = @((Get-Text), $(if (Test-Path $beside) { $latin.GetString([IO.File]::ReadAllBytes($beside)) })) | Sort-Object
+    Check "changed twice ($way): exit code 3, both files and the backup are kept and named" ($there -and $code -eq 3 -and $all[0] -ceq "# one`r`n$hard" -and $all[1] -ceq "# two`r`n$hard" -and (Test-Path $backup) -and (Get-Task $id) -and "$((Get-Status).text)".Contains($beside) -and "$((Get-Status).text)".Contains($backup)) @($there, $code, $all, (Get-Status))
+    Check 'a second restore changes nothing' ((Restore-Exit) -eq 3 -and (Test-Path $beside) -and (Test-Path $backup)) $script:said
+    Remove-Item $beside -Force; Reset-Hosts $hard  # what the message asks for
+    Check 'after the repair by hand the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
+    Check-Same 'after that' $before
+  }
+  Stop-At 'rule2'; Edit-Access; $access = Get-Access $hostsFile
+  Check 'other permissions during the test are kept' ((Restore-Exit) -eq 0 -and (Get-Text) -ceq $hard -and (Get-Access $hostsFile) -eq $access) @($script:said, (Get-Access $hostsFile))
+  Stop-At 'rule2'; Set-Text $hard
+  Check 'also when the block is already gone' ((Restore-Exit) -eq 0 -and (Get-Access $hostsFile) -eq $access) @($script:said, (Get-Access $hostsFile))
+  Reset-Hosts $hard; Check-Same 'after they are taken back' $before
 
   Case 'A damaged or missing record'
   foreach ($damage in 'cut off', 'of another run', 'missing') {
@@ -238,6 +340,11 @@ try {
     Check 'then the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
     Check-Same 'after that' $before
   }
+  Stop-At 'rule2'; [IO.File]::WriteAllText((Join-Path $base "run-$id\record.json"), '{')
+  Get-Ours $id | Remove-NetFirewallRule; Set-Text ((Get-Text) -replace '(?m)^# Sweep Local test [^\n]*\n')
+  Check 'a damaged record and lines without marks: exit code 3, the backup is kept' ((Restore-Exit) -eq 3 -and (Test-Path "$base\run-$id\hosts.original") -and (Get-Text) -match 'fake-two') $script:said
+  Set-Text $hard; Check 'then the restore ends with 0' ((Restore-Exit) -eq 0) $script:said
+  Check-Same 'after that' $before
   Stop-At 'rule2'; $there = Get-Text
   Unregister-ScheduledTask -TaskName "Sweep recovery $id" -Confirm:$false; Remove-Item $base -Recurse -Force
   $code = Restore-Exit
@@ -295,7 +402,10 @@ Set-Content '$seen' `$o
   Stop-Process -Id $parent.Id -Force; $null = Get-Exit $h
   Check-Same 'after that' $before
 
-  Case 'The launcher itself, with a made-up hotspot and made-up answers'
+  Case 'The launcher itself, with a made-up hotspot, made-up answers and a stand-in for the server'
+  # The address of the hotspot, on the inner network of this machine. It leads nowhere and is gone with the machine.
+  $null = New-NetIPAddress -InterfaceIndex 1 -IPAddress 192.168.137.1 -PrefixLength 32 -PolicyStore ActiveStore
+  for ($i = 0; $i -lt 60 -and "$((Get-NetIPAddress -IPAddress 192.168.137.1).AddressState)" -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
   . (Join-Path $lab 'ready.ps1') -Library -Run -Hosts
   $script:said = New-Object System.Collections.ArrayList
   function Write-Host { param($Object, $ForegroundColor, [switch]$NoNewline) $null = $script:said.Add("$Object") }
@@ -304,13 +414,13 @@ Set-Content '$seen' `$o
   function Set-Hotspot([bool]$On) { $script:spot = if ($On) { 'On' } else { 'Off' }; $true }
   function Test-Software { $script:node = $node }
   function Test-Ports { $script:nameService = $false }
-  function Start-Sweep([string[]]$Arguments) { $p = New-Object psobject -Property @{ HasExited = $false }; $p | Add-Member -MemberType ScriptMethod -Name Kill -Value { } -PassThru }
   function Get-Answer([string]$Name) { @(Resolve-DnsName fake-one.ecouser.net -Type A | ForEach-Object { $_.IPAddress }) }
-  function Ask-Owner([string]$Text) { if ($Text -match 'Type 1') { return '1' }; if ($Text -match 'end the test') { $script:inside = @(Get-Rules).Count; . $script:during } }
+  function Ask-Owner([string]$Text) { if ($Text -match 'Type 1') { return '1' }; if ($Text -match 'end the test') { $script:inside = @(Get-Rules).Count; $script:ports = @(Get-ServerPorts $t.sweep.Id); . $script:during } }
   foreach ($was in 'Off', 'On') {
     $script:spot = $was; $script:said.Clear(); $script:missing.Clear(); $script:inside = 0
     $r = @(Invoke-Test)[-1]
     Check "hotspot $($was): the test ran, then 'Everything is as before.'" ($r -eq 0 -and $script:inside -eq 2 -and $script:said -contains 'Everything is as before.' -and $script:spot -eq $was -and -not (Read-Note)) $script:said
+    Check "the server had its ports ($($script:ports -join ', ')), now none is open" (443 -in $script:ports -and 8883 -in $script:ports -and -not @(Get-ServerPorts).Count)
     Check-Same 'after the launcher' $before
   }
   $script:spot = 'Off'; $script:said.Clear(); $script:missing.Clear()
@@ -331,11 +441,93 @@ Set-Content '$seen' `$o
   $script:said.Clear(); $r = @(Invoke-Restore)[-1]
   Check 'the restore names that change and keeps it' ($r -eq 0 -and "$($script:said)" -match 'That change was kept' -and (Get-Text) -match '10\.0\.0\.3 theirs\.invalid') $script:said
   Set-Text $hard; Check-Same 'after the edit is taken out by hand' $before
+  $script:said.Clear(); $script:missing.Clear(); $script:during = { Edit-Access }
+  $r = @(Invoke-Test)[-1]
+  Check 'somebody else changes the permissions: named, not "as before"' ($r -eq 1 -and "$($script:said)" -match 'Recovery pending\.[\s\S]*permissions are not the same' -and $script:said -notcontains 'Everything is as before.') $script:said
+  $script:said.Clear(); $r = @(Invoke-Restore)[-1]
+  Check 'the restore keeps them' ($r -eq 0 -and "$($script:said)" -match 'That change was kept' -and (Get-Access $hostsFile) -ne $goodAccess) $script:said
+  Reset-Hosts $hard; Check-Same 'after they are taken back' $before
+  $script:said.Clear(); $script:missing.Clear(); $script:during = { Set-Text ((Get-Text) -replace '(?m)^# Sweep Local test [^\n]*\n') }
+  $r = @(Invoke-Test)[-1]
+  Check 'the marks are gone, the lines still work: pending' ($r -eq 1 -and $script:said -contains 'Recovery pending.' -and $script:said -notcontains 'Everything is as before.') $script:said
+  $script:said.Clear(); $r = @(Invoke-Restore)[-1]
+  Check 'the restore says the same, and the note and the backup stay' ($r -eq 1 -and "$($script:said)" -match 'Recovery pending\.[\s\S]*hosts\.original' -and "$($script:said)" -notmatch 'is left on this PC' -and (Read-Note) -and @(Get-ChildItem "$base\run-*\hosts.original").Count -eq 1 -and (Get-Text) -match 'fake-two') $script:said
+  Set-Text $hard; $script:said.Clear(); $r = @(Invoke-Restore)[-1]
+  Check 'after the repair by hand it is clean' ($r -eq 0 -and -not (Read-Note)) $script:said
+  Check-Same 'after that' $before
+
+  Case 'Nobody presses Enter'
+  $limit = 40; $script:said.Clear(); $script:missing.Clear(); $script:seen = $null
+  $script:during = {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $running = -not $t.sweep.HasExited
+    $ended = $t.sweep.WaitForExit(60000); $after = [int]$clock.Elapsed.TotalSeconds
+    $rules = @(Get-Rules).Count; $open = @(Get-ServerPorts).Count
+    $script:seen = "running $running, ended $ended with $($t.sweep.ExitCode), ports $open"; $script:when = "after $after seconds, with $rules rules still there"
+    $script:helperEnded = $t.admin.WaitForExit(60000); $script:rulesLeft = @(Get-Rules).Count
+  }
+  $r = @(Invoke-Test)[-1]; $limit = 1500
+  Check "the server ends by itself and its ports close, not later than the helper ($($script:when))" ($script:seen -eq 'running True, ended True with 0, ports 0' -and $script:helperEnded -and $script:rulesLeft -eq 0) @($script:seen, $script:said)
+  Check 'with Enter much later: everything is as before' ($r -eq 0 -and $script:said -contains 'Everything is as before.') $script:said
+  Check-Same 'after that' $before
+
+  Case 'A server that exits at once'
+  [IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'server.cjs'), 'process.exit(1)')
+  $script:said.Clear(); $script:missing.Clear(); $script:inside = 'not asked'
+  $r = @(Invoke-Test)[-1]
+  Check 'the test stops before step B and puts everything back' ($r -eq 1 -and $script:inside -eq 'not asked' -and "$($script:said)" -match 'local server did not start' -and $script:said -contains 'Everything is as before.') $script:said
+  [IO.File]::WriteAllText((Join-Path (Split-Path $lab) 'server.cjs'), $standIn)
+  Check-Same 'after that' $before
+
+  Case 'A restore ends the server of that test and no other program'
+  $child = Start-Sweep @('server.cjs', '--local', '--until', "$([DateTimeOffset]::UtcNow.AddMinutes(20).ToUnixTimeMilliseconds())"); $script:started += $child
+  Check 'it listens' (Wait-For { Test-Listening $child } 15)
+  $now = Get-HostsState; $note = @{ run = New-Id; hotspotOn = $false; hosts = $now.hash; names = $now.names; way = ''; server = "$($child.Id) $($child.StartTime.ToUniversalTime().Ticks - 10000000)" }
+  $script:spot = 'Off'; Save-Note $note $true; $script:said.Clear(); $r = @(Invoke-Restore)[-1]
+  Check 'the same ID with another start time: not ended, but its open ports are pending' ($r -eq 1 -and -not $child.HasExited -and "$($script:said)" -match 'Recovery pending\.[\s\S]*still listens[^\n]*443, 8883' -and (Read-Note)) $script:said
+  $note.server = Get-ServerId $child; Save-Note $note $false; $script:said.Clear(); $r = @(Invoke-Restore)[-1]
+  Check 'the very same process: ended, ports closed, then "as before"' ($r -eq 0 -and $child.HasExited -and -not @(Get-ServerPorts).Count -and $script:said -contains 'Everything is as before.' -and -not (Read-Note)) $script:said
+  Check-Same 'after that' $before
+
+  Case 'Two windows, and a window that is killed'
+  $drive = Join-Path $lab 'drive.ps1'; $signs = Join-Path $env:RUNNER_TEMP 'signs'; $null = New-Item -ItemType Directory $signs
+  Set-Content $drive @"
+. '$lab\ready.ps1' -Library -Run -Hosts
+`$script:spot = 'Off'
+function Get-Hotspot { @{ state = `$script:spot; band = 'TwoPointFourGigahertz'; manager = 'made up' } }
+function Set-Hotspot([bool]`$On) { `$script:spot = if (`$On) { 'On' } else { 'Off' }; `$true }
+function Test-Software { `$script:node = '$node' }
+function Test-Ports { `$script:nameService = `$false }
+function Get-Answer([string]`$Name) { '192.168.137.1' }
+function Ask-Owner([string]`$Text) {
+  if (`$Text -match 'Type 1') { Set-Content '$signs\A' 'x'; while (-not (Test-Path '$signs\go')) { Start-Sleep -Milliseconds 200 }; return '1' }
+  Set-Content '$signs\B' 'x'; Start-Sleep 900
+}
+Invoke-Alone { Invoke-Test }
+"@
+  function Wait-Sign([string]$Name) { for ($i = 0; $i -lt 300; $i++) { if (Test-Path "$signs\$Name") { return $true }; if ($window.HasExited) { return $false }; Start-Sleep -Milliseconds 200 }; $false }
+  function Start-Window([string[]]$More) { & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $lab 'ready.ps1') @More | Out-String; $LASTEXITCODE }
+  $window = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$drive`"" -WindowStyle Hidden -PassThru; $null = $window.Handle; $script:started += $window
+  Check 'the first window waits at question A, before any administrator' ((Wait-Sign 'A') -and (Read-Note) -and -not @(Get-Rules).Count -and -not (Test-Path $base))
+  $noteText = [IO.File]::ReadAllText((Get-NotePath))
+  foreach ($more in '-Restore', '-Run', '-NoHotspot') {
+    $out = @(Start-Window $more)
+    Check "a second window ($more) says so and changes nothing" ($out[-1] -eq 1 -and "$out" -match 'Another window of Sweep is at work' -and "$out" -notmatch 'Windows asks for permission|ok  ' -and [IO.File]::ReadAllText((Get-NotePath)) -ceq $noteText -and -not $window.HasExited) $out
+  }
+  Set-Content "$signs\go" 'x'
+  $atB = Wait-Sign 'B'; $id, $ticks = "$((Read-Note).server)" -split ' '
+  Check 'the first one goes on to step B, with its server' ($atB -and @(Get-Rules).Count -eq 2 -and @(Get-ServerPorts $id).Count -ge 2)
+  $server = Get-Process -Id $id; $null = $server.Handle
+  Stop-Process -Id $window.Id -Force
+  Check 'the window is killed: its server ends by itself and the ports close' ($server.WaitForExit(10000) -and -not @(Get-ServerPorts).Count)
+  Check 'the helper ends as well' (Wait-For { -not @(Get-Rules).Count -and -not (Test-Path $base) } 60) @(Get-Status)
+  $script:spot = 'Off'; $script:said.Clear(); $r = @(Invoke-Alone { Invoke-Restore })[-1]
+  Check 'the name of the dead window is free, and a restore ends with "as before"' ($r -eq 0 -and $script:said -contains 'Everything is as before.' -and -not (Read-Note)) $script:said
+  Remove-Item $drive; Check-Same 'after both windows' $before
   Remove-Item Function:\Write-Host
 
   Case 'The default of ready.ps1 only looks'
   $out = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'ready.ps1') -NoHotspot | Out-String
-  Check 'it ran and found this machine not ready' ($LASTEXITCODE -eq 1 -and $out -match 'Nothing is left from an earlier test' -and $out -match 'NOT READY') $out
+  Check 'it ran and found this machine not ready' ($LASTEXITCODE -eq 1 -and $out -match 'The local server passed its safety test' -and $out -match 'Nothing is left from an earlier test' -and $out -match 'NOT READY') $out
   Check-Same 'after the inspection' $before
 
   Case 'Nobody does anything: Windows starts the recovery itself, 5 minutes after the time limit'

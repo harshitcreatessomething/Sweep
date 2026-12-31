@@ -3,7 +3,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),net=require('node:net'),tls=require('node:tls'),path=require('node:path'),dgram=require('node:dgram'),https=require('node:https'),crypto=require('node:crypto'),{spawn,spawnSync}=require('node:child_process')
 const mqtt=require('mqtt')
-const {start,isolation,lookup,timeReply,failure,tidy,HOTSPOT}=require('./local-server.cjs'),{authority}=require('./local-cert.cjs')
+const {start,guard,isolation,lookup,timeReply,failure,tidy,HOTSPOT}=require('./local-server.cjs'),{authority}=require('./local-cert.cjs')
 const {brain,cube,ID}=require('./local-lab/cube.cjs')
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
 const until=async(check,ms=4000)=>{for(const end=Date.now()+ms;Date.now()<end;await wait(10))if(await check())return;assert.fail('waited too long')}
@@ -171,4 +171,33 @@ test('read only means read only over the local link as well',{timeout:30000},asy
  await api({op:'restore'});({binding}=await api({op:'select',index:0}))
  assert.equal((await api({op:'read'})).battery,87);await until(async()=>(await api({op:'mapFeed',since:-1})).drawing?.lines.length,8000)
  for(const q of [{op:'act',action:'Start'},{op:'act',action:'Stop'},{op:'profile',profile:'Daily'}])assert.match((await api(q)).error,/Read-only/)
+})
+// ready.ps1 runs these on the owner's PC as well. The helper of the firewall and the server have the same limit.
+const listed=async(port)=>new Promise(ok=>{const c=net.connect(port,'127.0.0.1');c.once('connect',()=>{c.destroy();ok(true)}).once('error',()=>ok(false))})
+const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}}
+const page=/127\.0\.0\.1:(\d+)\/[a-f0-9-]+/
+test('the local server ends at the deadline with nobody pressing a key',{timeout:30000},async t=>{
+ const p=spawn(process.execPath,['server.cjs','--local','--simulate','--inspect-robot','--until',String(Date.now()+12000)],{cwd:__dirname,env:{...process.env,SWEEP_TEST:'1'}});let text='',code;p.stdout.on('data',d=>text+=d);t.after(()=>p.kill())
+ p.once('exit',c=>code=c)
+ await until(()=>page.test(text),11500);const port=Number(text.match(page)[1]);assert.equal(await listed(port),true);assert.equal(code,undefined)
+ await until(()=>code!==undefined,15000)
+ assert.equal(code,0);assert.match(text,/time of this test is over/);assert.equal(await listed(port),false)
+})
+test('the local server ends when the window that started it is killed',{timeout:30000},async t=>{
+ // The launcher in the middle keeps the input of the server open, as ready.ps1 does, and says nothing to it.
+ const between=`const p=require('node:child_process').spawn(process.execPath,['server.cjs','--local','--simulate','--inspect-robot','--until',String(Date.now()+600000)],{stdio:['pipe','inherit','inherit']});console.log('child '+p.pid)`
+ const launcher=spawn(process.execPath,['-e',between],{cwd:__dirname,env:{...process.env,SWEEP_TEST:'1'},stdio:['ignore','pipe','ignore']});let text='';launcher.stdout.on('data',d=>text+=d);t.after(()=>launcher.kill())
+ await until(()=>page.test(text)&&/child \d+/.test(text),15000);const port=Number(text.match(page)[1]),pid=Number(text.match(/child (\d+)/)[1])
+ t.after(()=>{if(alive(pid))process.kill(pid)})
+ assert.equal(await listed(port),true)
+ launcher.kill('SIGKILL')
+ await until(()=>!alive(pid),5000);assert.equal(await listed(port),false)
+})
+test('no deadline that is over, unreadable or longer than 25 minutes',t=>{
+ for(const bad of [String(Date.now()-1),'soon',''])assert.throws(()=>guard(['--local','--until',bad]),{userMessage:/Nothing was started/})
+ t.mock.timers.enable({apis:['setInterval','Date'],now:1e12});let ended=0;const end=()=>ended++
+ process.once('SIGTERM',end);t.after(()=>process.off('SIGTERM',end))
+ const said=[];guard(['--local'],x=>said.push(x)) // Started by hand: the same limit.
+ t.mock.timers.tick(25*60*1000-1000);assert.equal(ended,0);t.mock.timers.tick(1000);assert.equal(ended,1);assert.equal(said.length,1)
+ assert.equal(guard(['--local','--simulate']),undefined);t.mock.timers.tick(1e8);assert.equal(ended,1)
 })

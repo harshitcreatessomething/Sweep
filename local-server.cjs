@@ -186,6 +186,7 @@ function parts(line,{vault,storage}){
 const hosts=[...['ww','na','us','ca'].flatMap(r=>['mq-'+r,'portal-'+r,'iotin-'+r,'msg-'+r,'jmq-ngiot-'+r+'.area.ww','jmq-ngiot-'+r+'.dc.ww']),'jmq-ngiot-na.dc.robotww','lb','lbo','lb-ww','lb-na','mq','portal','api-app.dc-na.ww','api-ngiot.dc-na.ww','api-rop.dc-na.ww'].map(h=>h+'.ecouser.net')
 // For server.cjs --local. --simulate adds a made-up Cube on this PC and needs no network.
 async function open(argv=process.argv,env=process.env,print=console.log){
+ guard(argv,print)
  const simulate=argv.includes('--simulate')
  const free={mqtt:0,web:0,dns:0,time:0}
  const server=await start({address:simulate?'127.0.0.1':HOTSPOT,...(simulate&&{ports:free}),dns:env.SWEEP_LOCAL_DNS!=='off',say:text=>print((simulate?'  [simulated] ':'  ')+text)})
@@ -215,6 +216,30 @@ async function open(argv=process.argv,env=process.env,print=console.log){
  function close(){for(const x of timers)clearInterval(x);cube?.close();server.close();if(simulate)fs.rmSync(dir,{recursive:true,force:true})}
  return {...parts(server.link,{vault,storage:dir}),server,cube,ready,close}
 }
+// The local server never outlives its test, whatever happens to the window that started it. ready.ps1 passes
+// the end of the test (--until, ms since 1970) and holds the input open. Windows closes that input when the
+// launcher dies. Started by hand, there is only the limit. --simulate alone is not limited.
+const LIMIT=25*60*1000
+function guard(argv=process.argv,print=console.log){
+ const at=argv.indexOf('--until')
+ if(at<0&&argv.includes('--simulate'))return
+ const left=at<0?LIMIT:Math.min(Number(argv[at+1])-Date.now(),LIMIT)
+ if(!(left>0))stop('The time of this test is over. Nothing was started.')
+ // The clock on the wall also counts while the PC sleeps. The other one cannot be set back.
+ const until=Date.now()+left,began=performance.now()
+ let done=false
+ const end=text=>{
+  if(done)return
+  done=true
+  try{print(text)}catch{}
+  // server.cjs closes the local server and exits on this. Before that there is nothing to close.
+  if(!process.emit('SIGTERM'))process.exit(0)
+ }
+ setInterval(()=>{if(Date.now()>=until||performance.now()-began>=left)end('  The time of this test is over. The local server has closed. Press Enter in this window to put everything back.')},500).unref()
+ if(at<0)return
+ for(const gone of ['end','close','error'])process.stdin.on(gone,()=>end('  The window that started the local server is gone. The local server has closed.'))
+ process.stdin.resume();process.stdin.unref?.() // A failed start still ends by itself.
+}
 // Which ports are free on the hotspot? Opens each one for a moment and closes it again.
 async function probe(address=HOTSPOT){
  isolation(address);const result={}
@@ -229,4 +254,4 @@ if(require.main===module){
  else if(process.argv.includes('--ports'))probe().then(r=>console.log(JSON.stringify(r)),e=>{console.error(e.userMessage||'Could not check.');process.exitCode=1})
  else{console.error('Use server.cjs --local, or --ports or --names here.');process.exitCode=1}
 }
-module.exports={hosts,probe,start,open,parts,isolation,lookup,timeReply,failure,tidy,HOTSPOT}
+module.exports={hosts,probe,guard,start,open,parts,isolation,lookup,timeReply,failure,tidy,HOTSPOT}
