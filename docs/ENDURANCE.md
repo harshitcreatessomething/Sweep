@@ -23,6 +23,10 @@ All 40 runs completed. The first history entry was marked partial because the in
 
 The busiest hour used 1,154 Worker requests. Even at that rate for 24 hours, this household would use 27,696 requests. The projection covers this household and map only.
 
+## With settings, schedules and zones
+
+The larger page of 31 December, 7:40, ran the same six hours. Without a heap limit on a computer with 8 GB, collection starts late and the peak was 411 MB. With `node --max-old-space-size=256 endurance-test.cjs`, close to what Node chooses by itself in a 512 MB container, the peak stayed flat at 299 MB, and 302 MB with a limit of 160. The number of cloud requests did not change, because the new panels read only when the owner opens them.
+
 ## Reproduce
 
 Run the rehearsal separately from the fast checks, in a fresh Node 24 process. It runs locally and does not need credentials.

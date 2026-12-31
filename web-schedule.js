@@ -12,6 +12,7 @@
   empty:'The Cube reports no schedules.',
   readOnly:'Check this schedule in the Yeedi app.',
   unsupported:'Sweep can’t show every schedule. Check the Yeedi app for the others.',
+  silent:'The Cube did not say whether it has schedules. Add the first one in the Yeedi app, then read again.',
   add:'Add schedule',
   edit:'Edit',
   delete:'Delete',
@@ -183,7 +184,7 @@
   }
   function list(){
    if(data.unsupported)body.append(element('div',t('unsupported'),'csNote csWarn'))
-   if(!data.items.length&&!data.unsupported)body.append(element('div',t('empty'),'csNote'))
+   if(!data.items.length&&!data.unsupported)body.append(element('div',t(data.silent?'silent':'empty'),'csNote'))
    const ul=element('ul')
    for(const item of data.items){
     const li=element('li')
