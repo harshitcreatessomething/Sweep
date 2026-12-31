@@ -50,7 +50,7 @@ def check_theme(b, theme):
         rows = [dict(key='Battery', status='reported', values=dict(value=80)), dict(key='Station', status='unavailable', values={}),
                 dict(key='Consumables', status='reported', values={'Filter': 4, 'Main brush': 60})]
         return r.fulfill(json=dict(session=session, read=frame, diagnostics=dict(rows=rows, more=False),
-                                   route=dict(ids=q.get('ids'), before=2, after=2, legs=[], plan='opaque'), cubeLog=dict(rows=[]))[q['op']])
+                                   route=dict(ids=q.get('ids'), before=2, after=2, legs=[], plan='opaque'), cubeLog=dict(rows=[]), visit=dict(on=False))[q['op']])
 
     def audit(where):
         t.wait_for_timeout(120)

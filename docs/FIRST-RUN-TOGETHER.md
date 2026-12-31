@@ -47,10 +47,10 @@ Leave **Automatic firmware updates** as it is until everything else works. New f
 
 ## Going live: the order
 
-1. Harshit says yes to this release and to the Cloudflare Worker update.
+1. Harshit says yes to this release.
 2. Check that the Cube is idle on its dock. Close Sweep on every device. **Nobody uses Sweep during the deploy and for two minutes after Render reports it live.** Old and new server run side by side for about a minute and do not know of each other’s commands. If the Cube has to stop in that time, use its power button.
-3. Note the D1 recovery bookmark. Deploy `cloud/worker.mjs` first. With the older Worker, **Delete my Sweep data** refuses and changes nothing. Everything else keeps working with both versions.
-4. Merge the release into `main`, move `codex/render-pilot` to the same commit, deploy once in Render. Change no setting.
+3. The Cloudflare Worker can wait for another day. Until `cloud/worker.mjs` is deployed there, **Delete my Sweep data** refuses and changes nothing. Everything else works with both versions. Note the D1 recovery bookmark before that update.
+4. Merge the release into `main`, move `codex/render-pilot` to the same commit, deploy once in Render. Change no setting, apart from step 5.
 5. If both visits happen on one day, set `SWEEP_CUBE_SETTINGS=1` with this same deploy. It saves a second restart next to the Cube, and it sends nothing until the owner presses a button. Leave these switches off: `SWEEP_ZONE_RUNS`, `SWEEP_NOTICES`, `SWEEP_NOTICE_READS`, and all schedule settings.
 6. Check without any command: `/health` on both addresses, the page equals the commit, the login is still there, the map and all room names are there, the position arrives.
 7. Reload every open Sweep page.
